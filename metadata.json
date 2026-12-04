@@ -1,0 +1,6 @@
+{
+  "name": "GharTak — Pune Metro Line 3",
+  "description": "Last-mile transit assistant for Pune Metro Line 3 (Pink Line) with verified exits, live 30-minute commuter alerts, multimodal camera sign guidance, Gemini Live voice, and Pune RTA fair auto fares.",
+  "requestFramePermissions": ["camera", "microphone", "geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

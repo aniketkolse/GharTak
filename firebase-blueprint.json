@@ -1,0 +1,198 @@
+{
+  "entities": {
+    "Report": {
+      "title": "Live Transit Report",
+      "description": "Ephemeral 30-minute commuter report for a Pune Metro station exit (zero PII).",
+      "type": "object",
+      "properties": {
+        "stationId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-z0-9-]+$" },
+        "stationName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "exit": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "problemType": {
+          "type": "string",
+          "enum": [
+            "NO_AUTOS",
+            "LIFT_BROKEN",
+            "BUS_LATE",
+            "OVERCHARGING",
+            "DARK_EXIT",
+            "WATER_LOGGING",
+            "CROWDED",
+            "SIGN_UNCLEAR",
+            "OTHER"
+          ]
+        },
+        "summary": { "type": "string", "minLength": 2, "maxLength": 280 },
+        "waitMinutes": { "type": "integer" },
+        "moderationStatus": { "type": "string", "enum": ["kept", "unsure", "hidden"] },
+        "confirmations": { "type": "integer" },
+        "authorId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "isPublic": { "type": "boolean" },
+        "verifiedProximity": { "type": "boolean" },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "stationId",
+        "stationName",
+        "exit",
+        "problemType",
+        "summary",
+        "confirmations",
+        "authorId",
+        "isPublic",
+        "createdAt",
+        "expiresAt"
+      ]
+    },
+    "OfficialReply": {
+      "title": "Official Civic Desk Reply",
+      "description": "Trilingual agency response to a Pune Metro Line 3 exit hotspot.",
+      "type": "object",
+      "properties": {
+        "stationId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-z0-9-]+$" },
+        "stationName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "exit": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "agency": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "status": { "type": "string", "enum": ["HEARD", "WORKING", "FIXED"] },
+        "messageEn": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "messageMr": { "type": "string", "minLength": 2, "maxLength": 600 },
+        "messageHi": { "type": "string", "minLength": 2, "maxLength": 600 },
+        "authorId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "stationId",
+        "stationName",
+        "exit",
+        "agency",
+        "status",
+        "messageEn",
+        "messageMr",
+        "messageHi",
+        "authorId",
+        "isPublic",
+        "createdAt"
+      ]
+    },
+    "VerifiedStation": {
+      "title": "Verified Transit Station Record",
+      "description": "Admin-verified station & GTFS/OSM sync override record.",
+      "type": "object",
+      "properties": {
+        "stationId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-z0-9-]+$" },
+        "nameEn": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "status": { "type": "string", "enum": ["OPEN", "CLOSED"] },
+        "frequencyEstimate": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "exitsCount": { "type": "integer" },
+        "liftsCount": { "type": "integer" },
+        "source": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "stationId",
+        "nameEn",
+        "status",
+        "frequencyEstimate",
+        "source",
+        "isPublic",
+        "updatedAt"
+      ]
+    },
+    "SavedRoute": {
+      "title": "Saved Commute Route",
+      "description": "Private saved commute preset owned by an authenticated rider.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "query": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "originStationId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-z0-9-]+$" },
+        "destinationStationId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-z0-9-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "label", "query", "createdAt"]
+    },
+    "WeeklyAggregate": {
+      "title": "Weekly Civic Aggregate",
+      "description": "Anonymized weekly hotspot summary for Pune Metro Line 3 civic dashboard.",
+      "type": "object",
+      "properties": {
+        "week": { "type": "string", "minLength": 4, "maxLength": 16 },
+        "isPublic": { "type": "boolean" },
+        "totalReports": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["week", "isPublic", "totalReports", "updatedAt"]
+    },
+    "OfficialAllowlist": {
+      "title": "Official City Desk Allowlist Entry",
+      "description": "Role-based access control entry for verified Metro/PMPML/PMC staff signing in via Google.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 5, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["official", "team_admin"] },
+        "agency": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "active": { "type": "boolean" },
+        "addedBy": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "agency", "active", "addedBy", "createdAt", "updatedAt"]
+    },
+    "PushSubscription": {
+      "title": "Rider Official Reply Push Subscription",
+      "description": "Owner-isolated FCM push token & station alert preference (zero public PII).",
+      "type": "object",
+      "properties": {
+        "token": { "type": "string", "minLength": 16, "maxLength": 400 },
+        "lang": { "type": "string", "enum": ["en", "mr", "hi"] },
+        "stationIds": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 2, "maxLength": 64 }
+        },
+        "browserPushEnabled": { "type": "boolean" },
+        "authorId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["token", "lang", "stationIds", "browserPushEnabled", "authorId", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/Report" },
+      "description": "Public 30-minute ephemeral commuter alerts filtered by isPublic == true and expiresAt > now."
+    },
+    "/replies/{replyId}": {
+      "schema": { "$ref": "#/entities/OfficialReply" },
+      "description": "Public trilingual agency replies posted via City Desk."
+    },
+    "/verified_stations/{stationId}": {
+      "schema": { "$ref": "#/entities/VerifiedStation" },
+      "description": "Public verified station overrides synced from OSM Overpass & PMPML GTFS."
+    },
+    "/users/{userId}/saved_routes/{routeId}": {
+      "schema": { "$ref": "#/entities/SavedRoute" },
+      "description": "Private saved commute routes strictly isolated per userId."
+    },
+    "/weekly_aggregates/{weekId}": {
+      "schema": { "$ref": "#/entities/WeeklyAggregate" },
+      "description": "Anonymized public weekly civic aggregates (zero PII)."
+    },
+    "/official_allowlist/{emailKey}": {
+      "schema": { "$ref": "#/entities/OfficialAllowlist" },
+      "description": "Verified staff allowlist controlling City Desk and Team Console access."
+    },
+    "/push_subscriptions/{subId}": {
+      "schema": { "$ref": "#/entities/PushSubscription" },
+      "description": "Owner-isolated FCM notification subscriptions for official reply alerts."
+    }
+  }
+}

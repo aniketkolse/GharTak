@@ -1,0 +1,324 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'aniketkolse07@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // Pillar 2: Validation Blueprints (synced 1:1 with firebase-blueprint.json)
+    function isValidReport(data) {
+      return data.keys().hasAll([
+          'stationId', 'stationName', 'exit', 'problemType',
+          'summary', 'confirmations', 'authorId', 'isPublic',
+          'createdAt', 'expiresAt'
+        ])
+        && data.keys().hasOnly([
+          'stationId', 'stationName', 'exit', 'problemType',
+          'summary', 'waitMinutes', 'moderationStatus', 'confirmations', 'authorId', 'isPublic',
+          'verifiedProximity', 'lat', 'lng', 'createdAt', 'updatedAt', 'expiresAt'
+        ])
+        && data.stationId is string && data.stationId.size() >= 2 && data.stationId.size() <= 64 && data.stationId.matches('^[a-z0-9-]+$')
+        && data.stationName is string && data.stationName.size() >= 2 && data.stationName.size() <= 120
+        && data.exit is string && data.exit.size() >= 1 && data.exit.size() <= 64
+        && data.problemType in ['NO_AUTOS', 'LIFT_BROKEN', 'BUS_LATE', 'OVERCHARGING', 'DARK_EXIT', 'WATER_LOGGING', 'CROWDED', 'SIGN_UNCLEAR', 'OTHER']
+        && data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 280
+        && (!('waitMinutes' in data) || (data.waitMinutes is int && data.waitMinutes >= 1 && data.waitMinutes <= 120))
+        && (!('moderationStatus' in data) || data.moderationStatus in ['kept', 'unsure', 'hidden'])
+        && data.confirmations is int && data.confirmations >= 1 && data.confirmations <= 500
+        && data.authorId is string && data.authorId.size() >= 4 && data.authorId.size() <= 128 && data.authorId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.isPublic is bool && data.isPublic == true
+        && (!('verifiedProximity' in data) || data.verifiedProximity is bool)
+        && (!('lat' in data) || (data.lat is number && data.lat >= 18.0 && data.lat <= 19.5))
+        && (!('lng' in data) || (data.lng is number && data.lng >= 73.0 && data.lng <= 74.5))
+        && data.createdAt is timestamp
+        && (!('updatedAt' in data) || data.updatedAt is timestamp)
+        && data.expiresAt is timestamp;
+    }
+
+    function isValidOfficialReply(data) {
+      return data.keys().hasAll([
+          'stationId', 'stationName', 'exit', 'agency', 'status',
+          'messageEn', 'messageMr', 'messageHi', 'authorId', 'isPublic', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'stationId', 'stationName', 'exit', 'agency', 'status',
+          'messageEn', 'messageMr', 'messageHi', 'authorId', 'isPublic', 'createdAt', 'updatedAt'
+        ])
+        && data.stationId is string && data.stationId.size() >= 2 && data.stationId.size() <= 64 && data.stationId.matches('^[a-z0-9-]+$')
+        && data.stationName is string && data.stationName.size() >= 2 && data.stationName.size() <= 120
+        && data.exit is string && data.exit.size() >= 1 && data.exit.size() <= 64
+        && data.agency is string && data.agency.size() >= 2 && data.agency.size() <= 120
+        && data.status in ['HEARD', 'WORKING', 'FIXED']
+        && data.messageEn is string && data.messageEn.size() >= 2 && data.messageEn.size() <= 500
+        && data.messageMr is string && data.messageMr.size() >= 2 && data.messageMr.size() <= 600
+        && data.messageHi is string && data.messageHi.size() >= 2 && data.messageHi.size() <= 600
+        && data.authorId is string && data.authorId.size() >= 4 && data.authorId.size() <= 128 && data.authorId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.isPublic is bool
+        && data.createdAt is timestamp
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidVerifiedStation(data) {
+      return data.keys().hasAll([
+          'stationId', 'nameEn', 'status', 'frequencyEstimate', 'source', 'isPublic', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'stationId', 'nameEn', 'status', 'frequencyEstimate', 'exitsCount', 'liftsCount', 'source', 'isPublic', 'updatedAt'
+        ])
+        && data.stationId is string && data.stationId.size() >= 2 && data.stationId.size() <= 64 && data.stationId.matches('^[a-z0-9-]+$')
+        && data.nameEn is string && data.nameEn.size() >= 2 && data.nameEn.size() <= 120
+        && data.status in ['OPEN', 'CLOSED']
+        && data.frequencyEstimate is string && data.frequencyEstimate.size() >= 2 && data.frequencyEstimate.size() <= 120
+        && (!('exitsCount' in data) || (data.exitsCount is int && data.exitsCount >= 0 && data.exitsCount <= 20))
+        && (!('liftsCount' in data) || (data.liftsCount is int && data.liftsCount >= 0 && data.liftsCount <= 20))
+        && data.source is string && data.source.size() >= 2 && data.source.size() <= 80
+        && data.isPublic is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavedRoute(data) {
+      return data.keys().hasAll(['userId', 'label', 'query', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'label', 'query', 'originStationId', 'destinationStationId', 'createdAt'])
+        && data.userId is string && data.userId.size() >= 4 && data.userId.size() <= 128 && data.userId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 80
+        && data.query is string && data.query.size() >= 2 && data.query.size() <= 200
+        && (!('originStationId' in data) || (data.originStationId is string && data.originStationId.size() >= 2 && data.originStationId.size() <= 64 && data.originStationId.matches('^[a-z0-9-]+$')))
+        && (!('destinationStationId' in data) || (data.destinationStationId is string && data.destinationStationId.size() >= 2 && data.destinationStationId.size() <= 64 && data.destinationStationId.matches('^[a-z0-9-]+$')))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidWeeklyAggregate(data) {
+      return data.keys().hasAll(['week', 'isPublic', 'totalReports', 'updatedAt'])
+        && data.keys().hasOnly(['week', 'isPublic', 'totalReports', 'updatedAt'])
+        && data.week is string && data.week.size() >= 4 && data.week.size() <= 16
+        && data.isPublic is bool
+        && data.totalReports is int && data.totalReports >= 0 && data.totalReports <= 1000000
+        && data.updatedAt is timestamp;
+    }
+
+    // 1. Ephemeral 30-Minute Transit Reports (Zero PII)
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+
+      allow create: if isVerifiedUser()
+        && isValidId(reportId)
+        && isValidReport(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().confirmations == 1
+        && incoming().createdAt == request.time
+        && incoming().expiresAt > request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(reportId)
+        && isValidReport(incoming())
+        && (
+          isAdmin() ||
+          (
+            incoming().authorId == existing().authorId
+            && incoming().createdAt == existing().createdAt
+            && incoming().diff(existing()).affectedKeys().hasOnly(['confirmations', 'updatedAt'])
+            && incoming().confirmations == existing().confirmations + 1
+            && incoming().updatedAt == request.time
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(reportId)
+        && (isAdmin() || existing().authorId == request.auth.uid);
+    }
+
+    // 2. Official City Desk Agency Replies (Public Read, Admin Write)
+    match /replies/{replyId} {
+      allow get: if isValidId(replyId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+
+      allow create: if isAdmin()
+        && isValidId(replyId)
+        && isValidOfficialReply(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(replyId)
+        && isValidOfficialReply(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(replyId);
+    }
+
+    // 3. Admin-Verified Station Info & GTFS/OSM Overrides (Public Read, Admin Write)
+    match /verified_stations/{stationId} {
+      allow get: if isValidId(stationId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+
+      allow create: if isAdmin()
+        && isValidId(stationId)
+        && isValidVerifiedStation(incoming())
+        && incoming().stationId == stationId
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(stationId)
+        && isValidVerifiedStation(incoming())
+        && incoming().stationId == existing().stationId
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(stationId);
+    }
+
+    // 4. Private Saved Commute Routes (PII-isolated per owner)
+    match /users/{userId}/saved_routes/{routeId} {
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(routeId) && existing().userId == request.auth.uid;
+      allow list: if isOwner(userId) && existing().userId == request.auth.uid;
+
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(routeId)
+        && isValidSavedRoute(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(routeId)
+        && isValidSavedRoute(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'query', 'originStationId', 'destinationStationId']);
+
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(routeId) && existing().userId == request.auth.uid;
+    }
+
+    // 5. Anonymized Weekly Civic Aggregates
+    match /weekly_aggregates/{weekId} {
+      allow get: if isValidId(weekId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+      allow create: if isAdmin() && isValidId(weekId) && isValidWeeklyAggregate(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(weekId) && isValidWeeklyAggregate(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(weekId);
+    }
+
+    function isValidEmailKey(key) {
+      return key is string && key.size() >= 4 && key.size() <= 128 && key.matches('^[a-z0-9._-]+$');
+    }
+
+    function isValidOfficialAllowlist(data) {
+      return data.keys().hasAll(['email', 'role', 'agency', 'active', 'addedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'role', 'agency', 'active', 'addedBy', 'createdAt', 'updatedAt'])
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 120
+        && data.role in ['official', 'team_admin']
+        && data.agency is string && data.agency.size() >= 2 && data.agency.size() <= 120
+        && data.active is bool
+        && data.addedBy is string && data.addedBy.size() >= 4 && data.addedBy.size() <= 128 && data.addedBy.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPushSubscription(data) {
+      return data.keys().hasAll(['token', 'lang', 'stationIds', 'browserPushEnabled', 'authorId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['token', 'lang', 'stationIds', 'browserPushEnabled', 'authorId', 'createdAt', 'updatedAt'])
+        && data.token is string && data.token.size() >= 16 && data.token.size() <= 400
+        && data.lang in ['en', 'mr', 'hi']
+        && data.stationIds is list && data.stationIds.size() <= 25
+        && data.browserPushEnabled is bool
+        && data.authorId is string && data.authorId.size() >= 4 && data.authorId.size() <= 128 && data.authorId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // 6. Admin Registry (Read-own only, never client-writable)
+    match /admins/{uid} {
+      allow get: if isVerifiedUser() && isValidId(uid) && request.auth.uid == uid;
+      allow list: if false;
+      allow write: if false;
+    }
+
+    // 7. Official Allowlist (Owner self-lookup + Admin full management)
+    match /official_allowlist/{emailKey} {
+      allow get: if isVerifiedUser()
+        && isValidEmailKey(emailKey)
+        && (isAdmin() || request.auth.token.email == existing().email);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidEmailKey(emailKey)
+        && isValidOfficialAllowlist(incoming())
+        && incoming().addedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidEmailKey(emailKey)
+        && isValidOfficialAllowlist(incoming())
+        && incoming().addedBy == existing().addedBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidEmailKey(emailKey);
+    }
+
+    // 8. Push Subscriptions (Strictly owner-isolated, zero PII)
+    match /push_subscriptions/{subId} {
+      allow get: if isVerifiedUser()
+        && isValidId(subId)
+        && existing().authorId == request.auth.uid;
+      allow list: if isVerifiedUser() && existing().authorId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(subId)
+        && isValidPushSubscription(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(subId)
+        && isValidPushSubscription(incoming())
+        && existing().authorId == request.auth.uid
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isVerifiedUser()
+        && isValidId(subId)
+        && existing().authorId == request.auth.uid;
+    }
+  }
+}

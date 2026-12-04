@@ -1,0 +1,1693 @@
+import React, { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import type { User } from 'firebase/auth';
+import {
+  subscribeToAuth,
+  subscribeToLiveReports,
+  subscribeToOfficialReplies,
+  subscribeToSavedRoutes,
+  signInWithGoogle,
+  signOutUser,
+  createFirestoreReport,
+  confirmFirestoreReport,
+  saveUserRoute,
+  deleteUserRoute,
+  lookupOfficialAllowlist,
+  registerFcmPushAndSaveSubscription,
+  subscribeForegroundPush,
+  LiveReport,
+  OfficialReplyItem,
+  SavedRouteItem,
+  OfficialAllowlistEntry,
+  ProblemType,
+} from '../lib/firebase';
+import { TRANSLATIONS, Lang, I18nStrings } from '../data/i18n';
+import { safeFetchJson } from '../lib/api';
+import {
+  fetchLivePmpmlBuses,
+  fetchPmpmlRouteDetail,
+  type LivePmpmlBus,
+  type MapViewportBounds,
+  type PmpmlRouteDetail,
+} from '../lib/transitApi';
+import type { DoorToDoorPlan } from '../types/doorToDoor';
+
+export interface LiveTrainVehicleItem {
+  id: string;
+  lineId: 'pink' | 'purple' | 'aqua';
+  direction: 'forward' | 'reverse';
+  directionLabel: string;
+  lat: number;
+  lng: number;
+  bearingDeg: number;
+  fromStationId: string;
+  fromStationName: string;
+  nextStationId: string;
+  nextStationName: string;
+  etaMinutes: number;
+  speedKmh: number;
+  status: 'IN_TRANSIT_TO' | 'STOPPED_AT';
+  source: 'gtfs-rt' | 'timetable-projected';
+  updatedAtIso: string;
+}
+
+export type MapFilterCategory = 'all' | 'autos' | 'bus' | 'lifts' | 'live-buses';
+
+export interface UserGeoLocation {
+  lat: number;
+  lng: number;
+  accuracy: number;
+}
+
+export type GeoStatus = 'idle' | 'locating' | 'active' | 'denied' | 'unavailable';
+export type TextScale = 'sm' | 'md' | 'lg';
+export type MapTypeOption = 'roadmap' | 'satellite' | 'hybrid';
+
+export type AppView =
+  | 'home'
+  | 'map'
+  | 'trips'
+  | 'helpers'
+  | 'plan'
+  | 'plan-result'
+  | 'trip-arrived'
+  | 'guide'
+  | 'report'
+  | 'report-thanks'
+  | 'complaint'
+  | 'desk-login'
+  | 'desk'
+  | 'desk-exit'
+  | 'desk-replies'
+  | 'team'
+  | 'onboarding-lang';
+
+export interface AssistantAction {
+  type:
+    | 'NAVIGATE'
+    | 'OPEN_CAMERA'
+    | 'PLAN_ROUTE'
+    | 'FOCUS_STATION'
+    | 'SET_MAP_VIEW'
+    | 'FILTER_MAP'
+    | 'PREFILL_REPORT'
+    | 'OPEN_COMPLAINT'
+    | 'TOGGLE_MODE';
+  view?: AppView;
+  cameraMode?: 'sign' | 'ticket' | 'notice';
+  from?: string;
+  to?: string;
+  stationId?: string;
+  setAsTarget?: boolean;
+  mapType?: MapTypeOption;
+  closeView?: boolean;
+  mapFilter?: MapFilterCategory;
+  streetLabel?: string;
+  lat?: number;
+  lng?: number;
+  problemType?: ProblemType;
+  exit?: string;
+  note?: string;
+  autoSubmit?: boolean;
+  lang?: Lang;
+}
+
+export interface StationSummary {
+  id: string;
+  code: string;
+  name: { en: string; mr: string; hi: string };
+  status: 'OPEN' | 'CLOSED';
+  redirectStationId?: string;
+  note?: string;
+  lat: number;
+  lng: number;
+  frequencyEstimate: string;
+  lastTrainTowardsDistrictCourt: string;
+  lastTrainTowardsMaan: string;
+  feederBusLastTime: string;
+  exits: string[];
+  lifts: string[];
+  singleStaircaseWarning: boolean;
+  interchange: string[];
+  interchangeNote?: string;
+  feederBuses: Array<{ route: string; to: string; frequency: string; lastBus: string }>;
+  seniorNote: string;
+}
+
+export interface WeeklyHotspotItem {
+  station: string;
+  stationId: string;
+  exit: string;
+  issue: ProblemType;
+  peakWindow: string;
+  count: number;
+  agency: string;
+}
+
+export interface DemandSignalItem {
+  stationId: string;
+  stationName: string;
+  hourBucket: string;
+  queryCount: number;
+  highDemand: boolean;
+  updatedAtMs: number;
+  seeded?: boolean;
+}
+
+export interface SavedDailyTrip {
+  id?: string;
+  label?: string;
+  query: string;
+  originStationId: string;
+  originName: string;
+  destinationStationId: string;
+  destinationName: string;
+  recommendedExit: string;
+  busHint?: string;
+  autoFareInr?: number;
+  savedAtMs: number;
+}
+
+export interface TripPlanResponsePayload {
+  spoken_summary: string;
+  origin_station: { id: string; name: string; status: string; warning?: string | null };
+  destination_station: {
+    id: string;
+    name: string;
+    recommended_exit: string;
+    lift_available: boolean;
+  };
+  train_estimate: string;
+  last_train_time: string;
+  last_mile_options: Array<{ mode: string; details: string; recommended?: boolean }>;
+  fair_fare: {
+    distance_km: number;
+    estimated_inr: number;
+    base_fare_inr: number;
+    night_surcharge_inr: number;
+    is_after_midnight: boolean;
+    rule_note: string;
+  };
+  live_warnings: string[];
+  lift_guidance?: string | null;
+  interchange_note?: string | null;
+}
+
+export interface LatestTripResultState {
+  query: string;
+  replyText: string;
+  plan: TripPlanResponsePayload | null;
+  structuredPlan: DoorToDoorPlan | null;
+  preferredLastMile?: 'walk' | 'bus' | 'auto';
+  updatedAtMs: number;
+}
+
+export interface ComplaintTarget {
+  stationId?: string;
+  station: string;
+  exit: string;
+  problemType: ProblemType;
+  count: number;
+  timeWindow?: string;
+  summary?: string;
+}
+
+export interface CameraIntent {
+  mode: 'sign' | 'ticket' | 'notice';
+  ts: number;
+}
+
+export interface PrefillReportIntent {
+  stationId?: string;
+  problemType?: ProblemType;
+  exit?: string;
+  note?: string;
+  autoSubmit?: boolean;
+  ts: number;
+}
+
+function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
+
+const DAILY_TRIP_STORAGE_KEY = 'ghartak_my_trip_v1';
+const SAVED_TRIPS_LIST_KEY = 'ghartak_saved_trips';
+const ONBOARDED_STORAGE_KEY = 'ghartak_onboarded_v2';
+const LANG_STORAGE_KEY = 'ghartak_lang_v1';
+const HELPER_COUNT_STORAGE_KEY = 'ghartak_helper_count_v1';
+const DEMO_OFFICIAL_STORAGE_KEY = 'ghartak_demo_official_v1';
+const PUSH_PREF_STORAGE_KEY = 'ghartak_push_enabled_v1';
+const TEAM_ADMIN_EMAIL = 'aniketkolse07@gmail.com';
+
+function loadInitialLang(): Lang {
+  if (typeof window === 'undefined') return 'en';
+  try {
+    const saved = window.localStorage.getItem(LANG_STORAGE_KEY);
+    if (saved === 'mr' || saved === 'hi' || saved === 'en') return saved;
+  } catch {
+    // ignore
+  }
+  return 'en';
+}
+
+function loadInitialOnboarded(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('autostart') === '1') return true;
+    return window.localStorage.getItem(ONBOARDED_STORAGE_KEY) === 'true';
+  } catch {
+    return true;
+  }
+}
+
+function loadHelperCount(): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const raw = window.localStorage.getItem(HELPER_COUNT_STORAGE_KEY);
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function loadDemoOfficial(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(DEMO_OFFICIAL_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function loadSavedDailyTrip(): SavedDailyTrip | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(DAILY_TRIP_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedDailyTrip>;
+    if (!parsed.destinationStationId || !parsed.destinationName || !parsed.query) {
+      return null;
+    }
+    return {
+      id: parsed.id || `trip-${parsed.savedAtMs || Date.now()}`,
+      label: parsed.label || parsed.destinationName,
+      query: parsed.query,
+      originStationId: parsed.originStationId || '',
+      originName: parsed.originName || '',
+      destinationStationId: parsed.destinationStationId,
+      destinationName: parsed.destinationName,
+      recommendedExit: parsed.recommendedExit || 'Exit 1',
+      busHint: parsed.busHint,
+      autoFareInr: parsed.autoFareInr,
+      savedAtMs: typeof parsed.savedAtMs === 'number' ? parsed.savedAtMs : Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function loadSavedTripsList(): SavedDailyTrip[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(SAVED_TRIPS_LIST_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as SavedDailyTrip[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function pathToAppView(pathname: string): AppView {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  if (clean === '/' || clean === '/home') return 'home';
+  if (clean === '/onboarding/language') return 'onboarding-lang';
+  if (clean === '/onboarding/extra-help') return 'home';
+  if (clean === '/map') return 'map';
+  if (clean === '/trips') return 'trips';
+  if (clean === '/helpers') return 'helpers';
+  if (clean === '/plan') return 'plan';
+  if (clean === '/plan/result') return 'plan-result';
+  if (clean === '/trip/arrived') return 'trip-arrived';
+  if (clean === '/guide') return 'guide';
+  if (clean === '/report') return 'report';
+  if (clean === '/report/thanks') return 'report-thanks';
+  if (clean === '/complaint') return 'complaint';
+  if (clean === '/night' || clean === '/extra-help') return 'home';
+  if (clean === '/desk/login') return 'desk-login';
+  if (clean === '/desk/replies') return 'desk-replies';
+  if (clean.startsWith('/desk/exits/')) return 'desk-exit';
+  if (clean === '/desk' || clean === '/desk/feeders' || clean === '/desk/lifts') return 'desk';
+  if (clean === '/team') return 'team';
+  return 'home';
+}
+
+export function appViewToPath(view: AppView): string {
+  switch (view) {
+    case 'onboarding-lang':
+      return '/onboarding/language';
+    case 'map':
+      return '/map';
+    case 'trips':
+      return '/trips';
+    case 'helpers':
+      return '/helpers';
+    case 'plan':
+      return '/plan';
+    case 'plan-result':
+      return '/plan/result';
+    case 'trip-arrived':
+      return '/trip/arrived';
+    case 'guide':
+      return '/guide';
+    case 'report':
+      return '/report';
+    case 'report-thanks':
+      return '/report/thanks';
+    case 'complaint':
+      return '/complaint';
+    case 'desk-login':
+      return '/desk/login';
+    case 'desk':
+      return '/desk';
+    case 'desk-exit':
+      return '/desk/exits/hinjawadi-ph1-exit-2';
+    case 'desk-replies':
+      return '/desk/replies';
+    case 'team':
+      return '/team';
+    case 'home':
+    default:
+      return '/';
+  }
+}
+
+interface AppContextValue {
+  lang: Lang;
+  setLang: (lang: Lang) => void;
+  t: I18nStrings;
+  onboarded: boolean;
+  completeOnboarding: () => void;
+  routePath: string;
+  navigate: (path: string) => void;
+  textScale: TextScale;
+  setTextScale: (scale: TextScale) => void;
+  activeView: AppView;
+  setActiveView: (view: AppView) => void;
+  civicModalOpen: boolean;
+  setCivicModalOpen: (open: boolean) => void;
+  complaintTarget: ComplaintTarget | null;
+  openComplaintDrafter: (target: ComplaintTarget) => void;
+  closeComplaintDrafter: () => void;
+  globalToast: string | null;
+  showToast: (msg: string) => void;
+  user: User | null;
+  authReady: boolean;
+  authBusy: boolean;
+  authError: string | null;
+  demoOfficialSignedIn: boolean;
+  setDemoOfficialSignedIn: (val: boolean) => void;
+  isTeamAdmin: boolean;
+  isOfficialUser: boolean;
+  handleSignIn: () => Promise<void>;
+  handleSignOut: () => Promise<void>;
+  stations: StationSummary[];
+  weeklyHotspots: WeeklyHotspotItem[];
+  stationsLoading: boolean;
+  liveReports: LiveReport[];
+  reportsLoading: boolean;
+  reportsError: string | null;
+  refreshReports: () => Promise<void>;
+  addLiveReport: (report: LiveReport, persistToFirestore?: boolean) => Promise<void>;
+  confirmReport: (report: LiveReport) => Promise<void>;
+  resolveReport: (report: LiveReport) => Promise<void>;
+  lastSubmittedReport: LiveReport | null;
+  setLastSubmittedReport: (rep: LiveReport | null) => void;
+  officialReplies: OfficialReplyItem[];
+  refreshOfficialReplies: () => Promise<void>;
+  demandSignals: DemandSignalItem[];
+  setDemandSignals: React.Dispatch<React.SetStateAction<DemandSignalItem[]>>;
+  savedDailyTrip: SavedDailyTrip | null;
+  saveDailyTrip: (trip: SavedDailyTrip) => void;
+  clearDailyTrip: () => void;
+  savedTripsList: SavedDailyTrip[];
+  addSavedTripToList: (trip: SavedDailyTrip) => void;
+  removeSavedTripFromList: (id: string) => void;
+  savedRoutes: SavedRouteItem[];
+  saveRoute: (input: {
+    label: string;
+    query: string;
+    originStationId?: string;
+    destinationStationId?: string;
+  }) => Promise<void>;
+  removeSavedRoute: (routeId: string) => Promise<void>;
+  prefillPlanQuery: string;
+  setPrefillPlanQuery: (q: string) => void;
+  manualOriginText: string;
+  setManualOriginText: (text: string) => void;
+  manualOriginCoords: { lat: number; lng: number } | null;
+  setManualOriginCoords: (coords: { lat: number; lng: number } | null) => void;
+  latestTripResult: LatestTripResultState | null;
+  setLatestTripResult: (res: LatestTripResultState | null) => void;
+  selectedStationId: string;
+  setSelectedStationId: (id: string) => void;
+  targetStationId: string;
+  setTargetStationId: (id: string) => void;
+  mapTypeId: MapTypeOption;
+  setMapTypeId: (type: MapTypeOption) => void;
+  closeView: boolean;
+  setCloseView: (val: boolean) => void;
+  cameraIntent: CameraIntent | null;
+  clearCameraIntent: () => void;
+  prefillReport: PrefillReportIntent | null;
+  clearPrefillReport: () => void;
+  helperActionsCount: number;
+  helperPoints: number;
+  incrementHelperActions: () => void;
+  userLocation: UserGeoLocation | null;
+  geoStatus: GeoStatus;
+  requestLocation: () => void;
+  nearestStation: StationSummary | null;
+  nearestDistanceKm: number | null;
+  nearestStreet: string | null;
+  liveTrains: LiveTrainVehicleItem[];
+  liveTrainsSource: 'gtfs-rt' | 'timetable-projected';
+  liveTrainsServiceActive: boolean;
+  livePmpmlBuses: LivePmpmlBus[];
+  livePmpmlSource: 'reclaim_live' | 'gtfs_schedule_realtime';
+  livePmpmlLoading: boolean;
+  selectedLiveBus: LivePmpmlBus | null;
+  setSelectedLiveBus: (bus: LivePmpmlBus | null) => void;
+  selectedBusRoute: PmpmlRouteDetail | null;
+  setSelectedBusRoute: (route: PmpmlRouteDetail | null) => void;
+  refreshLiveBuses: (opts?: {
+    lat?: number;
+    lng?: number;
+    route?: string;
+    bounds?: MapViewportBounds | null;
+    limit?: number;
+  }) => Promise<void>;
+  selectBusForRouteTrace: (bus: LivePmpmlBus | null) => Promise<void>;
+  mapsQuotaExceeded: boolean;
+  mapFilter: MapFilterCategory;
+  setMapFilter: (filter: MapFilterCategory) => void;
+  focusedStreetPoint: { lat: number; lng: number; label: string } | null;
+  setFocusedStreetPoint: (pt: { lat: number; lng: number; label: string } | null) => void;
+  metroAiOpen: boolean;
+  setMetroAiOpen: (open: boolean) => void;
+  metroAiLiveActive: boolean;
+  setMetroAiLiveActive: (active: boolean) => void;
+  metroAiSpeaking: boolean;
+  setMetroAiSpeaking: (speaking: boolean) => void;
+  metroAiCaption: string;
+  setMetroAiCaption: (caption: string) => void;
+  metroAiUserTranscript: string;
+  setMetroAiUserTranscript: (text: string) => void;
+  metroAiAutoStartMode: 'plan' | 'guide' | null;
+  consumeMetroAiAutoStart: () => 'plan' | 'guide' | null;
+  openMetroAiSession: (opts?: { autoMic?: boolean; mode?: 'plan' | 'guide' }) => void;
+  registerLiveVisionSender: (
+    sender: ((base64Jpeg: string, cueText?: string) => boolean) | null
+  ) => void;
+  sendLiveVisionFrame: (base64Jpeg: string, cueText?: string) => boolean;
+  pushEnabled: boolean;
+  enablePushNotifications: () => Promise<void>;
+  unreadReplyAlert: OfficialReplyItem | null;
+  dismissReplyAlert: () => void;
+  officialAllowlistEntry: OfficialAllowlistEntry | null;
+  activeDoorToDoorPlan: DoorToDoorPlan | null;
+  setActiveDoorToDoorPlan: (plan: DoorToDoorPlan | null) => void;
+  dispatchAppActions: (actions: AssistantAction[]) => void;
+  applyVoicePlanPayload: (payload: {
+    plan: TripPlanResponsePayload;
+    structuredPlan: DoorToDoorPlan;
+    replyText: string;
+    query?: string;
+  }) => void;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+export function AppProvider({ children }: { children: React.ReactNode }) {
+  const [lang, setLangState] = useState<Lang>(() => loadInitialLang());
+  const [onboarded, setOnboarded] = useState<boolean>(() => loadInitialOnboarded());
+  const [routePath, setRoutePath] = useState<string>(() => {
+    if (typeof window === 'undefined') return '/';
+    const pathname = window.location.pathname || '/';
+    if (pathname === '/onboarding/extra-help' || pathname === '/night' || pathname === '/extra-help') {
+      return loadInitialOnboarded() ? '/' : '/onboarding/language';
+    }
+    if (pathname === '/' && !loadInitialOnboarded()) {
+      return '/onboarding/language';
+    }
+    return pathname;
+  });
+
+  const [textScale, setTextScale] = useState<TextScale>('sm');
+  const [civicModalOpen, setCivicModalOpen] = useState<boolean>(false);
+  const [complaintTarget, setComplaintTarget] = useState<ComplaintTarget | null>(null);
+  const [globalToast, setGlobalToast] = useState<string | null>(null);
+
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState<boolean>(false);
+  const [authBusy, setAuthBusy] = useState<boolean>(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [demoOfficialSignedIn, setDemoOfficialState] = useState<boolean>(() => loadDemoOfficial());
+
+  const [stations, setStations] = useState<StationSummary[]>([]);
+  const [weeklyHotspots, setWeeklyHotspots] = useState<WeeklyHotspotItem[]>([]);
+  const [stationsLoading, setStationsLoading] = useState<boolean>(true);
+
+  const [firestoreReports, setFirestoreReports] = useState<LiveReport[]>([]);
+  const [sessionReports, setSessionReports] = useState<LiveReport[]>([]);
+  const [reportsLoading, setReportsLoading] = useState<boolean>(true);
+  const [reportsError, setReportsError] = useState<string | null>(null);
+  const [demandSignals, setDemandSignals] = useState<DemandSignalItem[]>([]);
+  const [firestoreReplies, setFirestoreReplies] = useState<OfficialReplyItem[]>([]);
+  const [serverReplies, setServerReplies] = useState<OfficialReplyItem[]>([]);
+
+  const [savedDailyTrip, setSavedDailyTrip] = useState<SavedDailyTrip | null>(() =>
+    loadSavedDailyTrip()
+  );
+  const [savedTripsList, setSavedTripsList] = useState<SavedDailyTrip[]>(() => loadSavedTripsList());
+
+  const [savedRoutes, setSavedRoutes] = useState<SavedRouteItem[]>([]);
+  const [prefillPlanQuery, setPrefillPlanQuery] = useState<string>('');
+  const [manualOriginText, setManualOriginText] = useState<string>('');
+  const [manualOriginCoords, setManualOriginCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [latestTripResult, setLatestTripResult] = useState<LatestTripResultState | null>(null);
+  const [lastSubmittedReport, setLastSubmittedReport] = useState<LiveReport | null>(null);
+
+  const [selectedStationId, setSelectedStationId] = useState<string>('hinjawadi-ph1');
+  const [targetStationId, setTargetStationId] = useState<string>('hinjawadi-ph1');
+  const [mapTypeId, setMapTypeId] = useState<MapTypeOption>('roadmap');
+  const [closeView, setCloseView] = useState<boolean>(false);
+  const [cameraIntent, setCameraIntent] = useState<CameraIntent | null>(null);
+  const [prefillReport, setPrefillReport] = useState<PrefillReportIntent | null>(null);
+  const [helperActionsCount, setHelperActionsCount] = useState<number>(() => loadHelperCount());
+  const [clockTick, setClockTick] = useState<number>(() => Date.now());
+  const [userLocation, setUserLocation] = useState<UserGeoLocation | null>(null);
+  const [geoStatus, setGeoStatus] = useState<GeoStatus>('idle');
+  const [nearestStreet, setNearestStreet] = useState<string | null>(null);
+  const [liveTrains, setLiveTrains] = useState<LiveTrainVehicleItem[]>([]);
+  const [liveTrainsSource, setLiveTrainsSource] = useState<'gtfs-rt' | 'timetable-projected'>(
+    'timetable-projected'
+  );
+  const [liveTrainsServiceActive, setLiveTrainsServiceActive] = useState<boolean>(true);
+  const [livePmpmlBuses, setLivePmpmlBuses] = useState<LivePmpmlBus[]>([]);
+  const [livePmpmlSource, setLivePmpmlSource] = useState<'reclaim_live' | 'gtfs_schedule_realtime'>(
+    'gtfs_schedule_realtime'
+  );
+  const [livePmpmlLoading, setLivePmpmlLoading] = useState<boolean>(false);
+  const [selectedLiveBus, setSelectedLiveBus] = useState<LivePmpmlBus | null>(null);
+  const [selectedBusRoute, setSelectedBusRoute] = useState<PmpmlRouteDetail | null>(null);
+  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState<boolean>(false);
+
+  const [mapFilter, setMapFilter] = useState<MapFilterCategory>('all');
+  const [focusedStreetPoint, setFocusedStreetPoint] = useState<{
+    lat: number;
+    lng: number;
+    label: string;
+  } | null>(null);
+  const [metroAiOpen, setMetroAiOpen] = useState<boolean>(false);
+  const [metroAiLiveActive, setMetroAiLiveActive] = useState<boolean>(false);
+  const [metroAiSpeaking, setMetroAiSpeaking] = useState<boolean>(false);
+  const [metroAiCaption, setMetroAiCaption] = useState<string>('');
+  const [metroAiUserTranscript, setMetroAiUserTranscript] = useState<string>('');
+  const [metroAiAutoStartMode, setMetroAiAutoStartMode] = useState<'plan' | 'guide' | null>(null);
+  const metroAiAutoStartRef = useRef<'plan' | 'guide' | null>(null);
+  const mapViewportBoundsRef = useRef<MapViewportBounds | null>(null);
+  const liveVisionSenderRef = useRef<
+    ((base64Jpeg: string, cueText?: string) => boolean) | null
+  >(null);
+
+  const [pushEnabled, setPushEnabled] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.localStorage.getItem(PUSH_PREF_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [unreadReplyAlert, setUnreadReplyAlert] = useState<OfficialReplyItem | null>(null);
+  const [officialAllowlistEntry, setOfficialAllowlistEntry] = useState<OfficialAllowlistEntry | null>(
+    null
+  );
+  const [activeDoorToDoorPlan, setActiveDoorToDoorPlan] = useState<DoorToDoorPlan | null>(null);
+
+  const navigate = useCallback((nextPath: string) => {
+    const clean = nextPath.startsWith('/') ? nextPath : `/${nextPath}`;
+    const normalized =
+      clean === '/night' || clean === '/extra-help' || clean === '/onboarding/extra-help'
+        ? '/'
+        : clean;
+    setRoutePath(normalized);
+    if (typeof window !== 'undefined' && window.location.pathname !== normalized) {
+      window.history.pushState({}, '', normalized);
+    }
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const p = window.location.pathname || '/';
+      if (p === '/night' || p === '/extra-help' || p === '/onboarding/extra-help') {
+        setRoutePath('/');
+      } else {
+        setRoutePath(p);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    const onQuota = () => setMapsQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuota);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuota);
+  }, []);
+
+  const activeView = useMemo(() => pathToAppView(routePath), [routePath]);
+
+  const setActiveView = useCallback(
+    (view: AppView) => {
+      navigate(appViewToPath(view));
+    },
+    [navigate]
+  );
+
+  const setDemoOfficialSignedIn = useCallback((val: boolean) => {
+    setDemoOfficialState(val);
+    try {
+      window.localStorage.setItem(DEMO_OFFICIAL_STORAGE_KEY, val ? 'true' : 'false');
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const showToast = useCallback((msg: string) => {
+    setGlobalToast(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!globalToast) return;
+    const timer = window.setTimeout(() => setGlobalToast(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [globalToast]);
+
+  const completeOnboarding = useCallback(() => {
+    setOnboarded(true);
+    try {
+      window.localStorage.setItem(ONBOARDED_STORAGE_KEY, 'true');
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const openMetroAiSession = useCallback(
+    (opts?: { autoMic?: boolean; mode?: 'plan' | 'guide' }) => {
+      const mode = opts?.autoMic ? opts.mode || 'plan' : null;
+      metroAiAutoStartRef.current = mode;
+      setMetroAiAutoStartMode(mode);
+      setMetroAiOpen(true);
+    },
+    []
+  );
+
+  const consumeMetroAiAutoStart = useCallback(() => {
+    const val = metroAiAutoStartRef.current;
+    metroAiAutoStartRef.current = null;
+    setMetroAiAutoStartMode(null);
+    return val;
+  }, []);
+
+  const registerLiveVisionSender = useCallback(
+    (sender: ((base64Jpeg: string, cueText?: string) => boolean) | null) => {
+      liveVisionSenderRef.current = sender;
+    },
+    []
+  );
+
+  const sendLiveVisionFrame = useCallback(
+    (base64Jpeg: string, cueText?: string): boolean => {
+      if (!liveVisionSenderRef.current) return false;
+      return liveVisionSenderRef.current(base64Jpeg, cueText);
+    },
+    []
+  );
+
+  const incrementHelperActions = useCallback(() => {
+    setHelperActionsCount((prev) => {
+      const next = prev + 1;
+      try {
+        window.localStorage.setItem(HELPER_COUNT_STORAGE_KEY, String(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const helperPoints = useMemo(() => helperActionsCount * 10, [helperActionsCount]);
+
+  const openComplaintDrafter = useCallback(
+    (target: ComplaintTarget) => {
+      setComplaintTarget(target);
+      navigate('/complaint');
+    },
+    [navigate]
+  );
+
+  const closeComplaintDrafter = useCallback(() => {
+    setComplaintTarget(null);
+  }, []);
+
+  const clearCameraIntent = useCallback(() => setCameraIntent(null), []);
+  const clearPrefillReport = useCallback(() => setPrefillReport(null), []);
+
+  const saveDailyTrip = useCallback((trip: SavedDailyTrip) => {
+    setSavedDailyTrip(trip);
+    if (trip.destinationStationId) {
+      setTargetStationId(trip.destinationStationId);
+    }
+    try {
+      window.localStorage.setItem(DAILY_TRIP_STORAGE_KEY, JSON.stringify(trip));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const addSavedTripToList = useCallback(
+    (trip: SavedDailyTrip) => {
+      saveDailyTrip(trip);
+      setSavedTripsList((prev) => {
+        const nextId = trip.id || `trip-${Date.now()}`;
+        const entry = { ...trip, id: nextId };
+        const filtered = prev.filter((item) => item.query !== trip.query);
+        const updated = [entry, ...filtered].slice(0, 10);
+        try {
+          window.localStorage.setItem(SAVED_TRIPS_LIST_KEY, JSON.stringify(updated));
+        } catch {
+          // ignore
+        }
+        return updated;
+      });
+    },
+    [saveDailyTrip]
+  );
+
+  const removeSavedTripFromList = useCallback((id: string) => {
+    setSavedTripsList((prev) => {
+      const updated = prev.filter((t) => t.id !== id);
+      try {
+        window.localStorage.setItem(SAVED_TRIPS_LIST_KEY, JSON.stringify(updated));
+      } catch {
+        // ignore
+      }
+      return updated;
+    });
+  }, []);
+
+  const clearDailyTrip = useCallback(() => {
+    setSavedDailyTrip(null);
+    try {
+      window.localStorage.removeItem(DAILY_TRIP_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-text-scale', textScale);
+    document.documentElement.removeAttribute('data-extra-help');
+  }, [textScale]);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setClockTick(Date.now()), 15_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    return subscribeToAuth((u) => {
+      setUser(u);
+      setAuthReady(true);
+      if (u?.email && u.emailVerified) {
+        void lookupOfficialAllowlist(u.email).then((entry) => {
+          setOfficialAllowlistEntry(entry);
+        });
+      } else {
+        setOfficialAllowlistEntry(null);
+      }
+    });
+  }, []);
+
+  const isTeamAdmin = useMemo(
+    () =>
+      Boolean(user?.email && user.email.toLowerCase().trim() === TEAM_ADMIN_EMAIL && user.emailVerified) ||
+      Boolean(officialAllowlistEntry?.active && officialAllowlistEntry.role === 'team_admin') ||
+      demoOfficialSignedIn,
+    [user, officialAllowlistEntry, demoOfficialSignedIn]
+  );
+
+  const isOfficialUser = useMemo(() => {
+    if (demoOfficialSignedIn) return true;
+    if (!user?.email || !user.emailVerified) return false;
+    if (officialAllowlistEntry?.active) return true;
+    const lower = user.email.toLowerCase().trim();
+    return (
+      lower === TEAM_ADMIN_EMAIL ||
+      lower.endsWith('@punerimetro.in') ||
+      lower.endsWith('@pmpml.org') ||
+      lower.endsWith('@pmc.gov.in')
+    );
+  }, [user, officialAllowlistEntry, demoOfficialSignedIn]);
+
+  const requestLocation = useCallback(() => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGeoStatus('unavailable');
+      return;
+    }
+    setGeoStatus('locating');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setUserLocation({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracy: pos.coords.accuracy,
+        });
+        setGeoStatus('active');
+      },
+      (err) => {
+        setGeoStatus(err.code === err.PERMISSION_DENIED ? 'denied' : 'unavailable');
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
+    );
+  }, []);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGeoStatus('unavailable');
+      return;
+    }
+    setGeoStatus('locating');
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        setUserLocation({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracy: pos.coords.accuracy,
+        });
+        setGeoStatus('active');
+      },
+      (err) => {
+        setGeoStatus(err.code === err.PERMISSION_DENIED ? 'denied' : 'unavailable');
+      },
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 20000 }
+    );
+    return () => {
+      navigator.geolocation.clearWatch(watchId);
+    };
+  }, []);
+
+  const { nearestStation, nearestDistanceKm } = useMemo(() => {
+    if (!stations.length || !userLocation) {
+      return { nearestStation: null, nearestDistanceKm: null };
+    }
+    const openStations = stations.filter((s) => s.status === 'OPEN');
+    const pool = openStations.length ? openStations : stations;
+    let best = pool[0];
+    let bestDist = haversineKm(userLocation.lat, userLocation.lng, best.lat, best.lng);
+    for (let i = 1; i < pool.length; i += 1) {
+      const candidate = pool[i];
+      const d = haversineKm(userLocation.lat, userLocation.lng, candidate.lat, candidate.lng);
+      if (d < bestDist) {
+        best = candidate;
+        bestDist = d;
+      }
+    }
+    return { nearestStation: best, nearestDistanceKm: bestDist };
+  }, [stations, userLocation]);
+
+  // Reverse-geocode live GPS into Pune street label whenever user coordinates shift meaningfully
+  useEffect(() => {
+    if (!userLocation) return;
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await safeFetchJson<{ streetLabel?: string }>('/api/reverse-geocode', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ lat: userLocation.lat, lng: userLocation.lng }),
+        });
+        if (active && res.ok && res.data.streetLabel) {
+          setNearestStreet(res.data.streetLabel);
+        }
+      } catch {
+        // Offline / fallback handled gracefully
+      }
+    }, 250);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [userLocation?.lat, userLocation?.lng]);
+
+  useEffect(() => {
+    let active = true;
+    async function loadStations() {
+      setStationsLoading(true);
+      try {
+        let result: { ok: boolean; data: { stations?: StationSummary[]; weeklyHotspotsSeed?: WeeklyHotspotItem[] } } =
+          await safeFetchJson('/api/stations');
+        if (!result.ok) {
+          result = await safeFetchJson('/stations.json');
+        }
+        if (active) {
+          setStations(result.data.stations ?? []);
+          setWeeklyHotspots(result.data.weeklyHotspotsSeed ?? []);
+        }
+      } catch {
+        try {
+          const fallback = await safeFetchJson<{
+            stations?: StationSummary[];
+            weeklyHotspotsSeed?: WeeklyHotspotItem[];
+          }>('/stations.json');
+          if (active) {
+            setStations(fallback.data.stations ?? []);
+            setWeeklyHotspots(fallback.data.weeklyHotspotsSeed ?? []);
+          }
+        } catch {
+          // Handled via empty state
+        }
+      } finally {
+        if (active) setStationsLoading(false);
+      }
+    }
+    void loadStations();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const refreshLiveBuses = useCallback(
+    async (opts?: {
+      lat?: number;
+      lng?: number;
+      route?: string;
+      bounds?: MapViewportBounds | null;
+      limit?: number;
+    }) => {
+      if (opts?.bounds !== undefined) {
+        mapViewportBoundsRef.current = opts.bounds;
+      }
+      setLivePmpmlLoading(true);
+      try {
+        const effectiveBounds = opts?.bounds ?? mapViewportBoundsRef.current;
+        const payload = await fetchLivePmpmlBuses({
+          lat: opts?.lat ?? userLocation?.lat,
+          lng: opts?.lng ?? userLocation?.lng,
+          bounds: effectiveBounds,
+          route: opts?.route,
+          limit: opts?.limit ?? 260,
+        });
+        const list = payload.buses ?? payload.vehicles ?? [];
+        setLivePmpmlBuses(list);
+        if (payload.source) {
+          setLivePmpmlSource(payload.source);
+        }
+      } catch {
+        // Retain prior snapshot or stay empty
+      } finally {
+        setLivePmpmlLoading(false);
+      }
+    },
+    [userLocation?.lat, userLocation?.lng]
+  );
+
+  const selectBusForRouteTrace = useCallback(
+    async (bus: LivePmpmlBus | null) => {
+      setSelectedLiveBus(bus);
+      if (!bus) {
+        setSelectedBusRoute(null);
+        return;
+      }
+      try {
+        const detail = await fetchPmpmlRouteDetail(bus.routeNumber);
+        setSelectedBusRoute(detail);
+      } catch {
+        setSelectedBusRoute(null);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (routePath !== '/map') return;
+    void refreshLiveBuses();
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshLiveBuses();
+      }
+    }, 8_000);
+    return () => window.clearInterval(id);
+  }, [routePath, refreshLiveBuses]);
+
+  const refreshReports = useCallback(async (silent = false) => {
+    if (!silent) setReportsError(null);
+    try {
+      const [reportsRes, demandRes, repliesRes] = await Promise.all([
+        safeFetchJson<{ reports?: LiveReport[] }>('/api/reports'),
+        safeFetchJson<{ signals?: DemandSignalItem[] }>('/api/demand-signals'),
+        safeFetchJson<{ replies?: OfficialReplyItem[] }>('/api/replies'),
+      ]);
+      if (!reportsRes.ok) throw new Error('Could not load live exit alerts.');
+      setSessionReports(reportsRes.data.reports ?? []);
+      if (demandRes.ok) setDemandSignals(demandRes.data.signals ?? []);
+      if (repliesRes.ok && Array.isArray(repliesRes.data.replies)) {
+        setServerReplies(repliesRes.data.replies);
+      }
+    } catch (err) {
+      if (!silent) {
+        setReportsError(err instanceof Error ? err.message : 'Unable to refresh live alerts.');
+      }
+    } finally {
+      setReportsLoading(false);
+    }
+  }, []);
+
+  const refreshOfficialReplies = useCallback(async () => {
+    try {
+      const res = await safeFetchJson<{ replies?: OfficialReplyItem[] }>('/api/replies');
+      if (res.ok && Array.isArray(res.data.replies)) {
+        setServerReplies(res.data.replies);
+      }
+    } catch {
+      // Keep existing replies
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshReports(false);
+    const pollId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshReports(true);
+      }
+    }, 5000);
+    return () => window.clearInterval(pollId);
+  }, [refreshReports]);
+
+  useEffect(() => {
+    const unsub = subscribeToLiveReports(
+      (items) => {
+        setFirestoreReports(items);
+        setReportsLoading(false);
+      },
+      () => setReportsLoading(false)
+    );
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    const unsub = subscribeToOfficialReplies((items) => setFirestoreReplies(items));
+    return () => unsub();
+  }, []);
+
+  // Real-time WebSocket Event Bus (/ws/events) for live trains, 30-min alerts, and instant official reply push notifications
+  const dismissReplyAlert = useCallback(() => setUnreadReplyAlert(null), []);
+
+  const triggerReplyAlert = useCallback(
+    (reply: OfficialReplyItem) => {
+      setUnreadReplyAlert(reply);
+      const msg =
+        lang === 'mr' ? reply.messageMr : lang === 'hi' ? reply.messageHi : reply.messageEn;
+      showToast(`${TRANSLATIONS[lang].yourReportHeardTitle}: ${reply.stationName}`);
+      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+        try {
+          const notif = new Notification(
+            `GharTak · ${TRANSLATIONS[lang].yourReportHeardTitle} (${reply.stationName})`,
+            {
+              body: msg,
+              icon: '/pwa-192x192.png',
+              tag: reply.id,
+            }
+          );
+          notif.onclick = () => {
+            window.focus();
+            setSelectedStationId(reply.stationId);
+            setTargetStationId(reply.stationId);
+            navigate('/helpers');
+            notif.close();
+          };
+        } catch {
+          // Service Worker handles mobile notifications if Window Notification constructor throws
+        }
+      }
+    },
+    [lang, showToast, navigate]
+  );
+
+  useEffect(() => {
+    let active = true;
+    let ws: WebSocket | null = null;
+    let reconnectTimer: number | null = null;
+    let attempt = 0;
+
+    const loadInitialTrains = async () => {
+      try {
+        const res = await safeFetchJson<{
+          trains?: LiveTrainVehicleItem[];
+          source?: 'gtfs-rt' | 'timetable-projected';
+          serviceActive?: boolean;
+        }>('/api/metro/live-trains');
+        if (active && res.ok && Array.isArray(res.data.trains)) {
+          setLiveTrains(res.data.trains);
+          if (res.data.source) setLiveTrainsSource(res.data.source);
+          if (typeof res.data.serviceActive === 'boolean') {
+            setLiveTrainsServiceActive(res.data.serviceActive);
+          }
+        }
+      } catch {
+        // WS will retry
+      }
+    };
+    void loadInitialTrains();
+
+    const connectWs = () => {
+      if (!active || typeof window === 'undefined') return;
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      ws = new WebSocket(`${proto}//${window.location.host}/ws/events`);
+
+      ws.onopen = () => {
+        attempt = 0;
+      };
+
+      ws.onmessage = (event) => {
+        if (!active) return;
+        try {
+          const msg = JSON.parse(String(event.data)) as {
+            type?: string;
+            trains?: {
+              trains?: LiveTrainVehicleItem[];
+              source?: 'gtfs-rt' | 'timetable-projected';
+              serviceActive?: boolean;
+            };
+            data?: {
+              trains?: LiveTrainVehicleItem[];
+              source?: 'gtfs-rt' | 'timetable-projected';
+              serviceActive?: boolean;
+            };
+            reports?: LiveReport[];
+            replies?: OfficialReplyItem[];
+            reply?: OfficialReplyItem;
+          };
+
+          if (msg.type === 'sync:init') {
+            if (Array.isArray(msg.trains?.trains)) {
+              setLiveTrains(msg.trains.trains);
+              if (msg.trains.source) setLiveTrainsSource(msg.trains.source);
+              if (typeof msg.trains.serviceActive === 'boolean') {
+                setLiveTrainsServiceActive(msg.trains.serviceActive);
+              }
+            }
+            if (Array.isArray(msg.reports)) setSessionReports(msg.reports);
+            if (Array.isArray(msg.replies)) setServerReplies(msg.replies);
+          } else if (msg.type === 'trains:update' && msg.data) {
+            if (Array.isArray(msg.data.trains)) setLiveTrains(msg.data.trains);
+            if (msg.data.source) setLiveTrainsSource(msg.data.source);
+            if (typeof msg.data.serviceActive === 'boolean') {
+              setLiveTrainsServiceActive(msg.data.serviceActive);
+            }
+          } else if (msg.type === 'alerts:update' && Array.isArray(msg.reports)) {
+            setSessionReports(msg.reports);
+          } else if (msg.type === 'reply:published') {
+            if (Array.isArray(msg.replies)) setServerReplies(msg.replies);
+            if (msg.reply) triggerReplyAlert(msg.reply);
+          } else if (msg.type === 'stations:update') {
+            void safeFetchJson<{ stations?: StationSummary[] }>('/api/stations').then((r) => {
+              if (active && r.ok && Array.isArray(r.data.stations)) setStations(r.data.stations);
+            });
+          }
+        } catch {
+          // Ignore malformed WS events
+        }
+      };
+
+      ws.onclose = () => {
+        if (!active) return;
+        const delay = Math.min(15000, 2000 * Math.pow(2, attempt));
+        attempt += 1;
+        reconnectTimer = window.setTimeout(connectWs, delay);
+      };
+    };
+
+    connectWs();
+
+    let unsubFcm = () => {};
+    void subscribeForegroundPush((payload) => {
+      showToast(`${payload.title || 'GharTak'}: ${payload.body || ''}`);
+    }).then((unsub) => {
+      unsubFcm = unsub;
+    });
+
+    return () => {
+      active = false;
+      unsubFcm();
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      if (ws) ws.close();
+    };
+  }, [triggerReplyAlert, showToast]);
+
+  const enablePushNotifications = useCallback(async () => {
+    try {
+      const stationPool = Array.from(
+        new Set(
+          [
+            selectedStationId,
+            targetStationId,
+            nearestStation?.id,
+            ...savedTripsList.map((t) => t.destinationStationId),
+          ].filter((s): s is string => Boolean(s))
+        )
+      );
+      const reg = await registerFcmPushAndSaveSubscription({
+        lang,
+        stationIds: stationPool,
+      });
+      await safeFetchJson('/api/notifications/subscribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          token: reg.token,
+          lang,
+          stationIds: stationPool,
+          browserPushEnabled: reg.permission === 'granted',
+        }),
+      });
+      setPushEnabled(true);
+      try {
+        window.localStorage.setItem(PUSH_PREF_STORAGE_KEY, 'true');
+      } catch {
+        // ignore
+      }
+      showToast(
+        reg.mode === 'fcm'
+          ? `${TRANSLATIONS[lang].pushAlertsOn} (FCM + Live)`
+          : `${TRANSLATIONS[lang].pushAlertsOn} (Live Browser + WS)`
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not enable alerts.');
+    }
+  }, [lang, selectedStationId, targetStationId, nearestStation, savedTripsList, showToast]);
+
+  useEffect(() => {
+    if (!authReady || !user) {
+      setSavedRoutes([]);
+      return;
+    }
+    const unsub = subscribeToSavedRoutes(
+      user.uid,
+      (routes) => setSavedRoutes(routes),
+      () => setSavedRoutes([])
+    );
+    return () => unsub();
+  }, [authReady, user]);
+
+  const liveReports = useMemo(() => {
+    const merged = [...firestoreReports, ...sessionReports];
+    const seen = new Set<string>();
+    const active: LiveReport[] = [];
+    for (const r of merged) {
+      const key = `${r.stationId}|${r.exit}|${r.problemType}|${r.summary.slice(0, 40)}`;
+      if (r.expiresAtMs > clockTick && !seen.has(key)) {
+        seen.add(key);
+        active.push(r);
+      }
+    }
+    return active.sort((a, b) => b.createdAtMs - a.createdAtMs);
+  }, [firestoreReports, sessionReports, clockTick]);
+
+  const officialReplies = useMemo(() => {
+    const seen = new Set<string>();
+    const combined: OfficialReplyItem[] = [];
+    for (const rep of [...serverReplies, ...firestoreReplies]) {
+      const key = `${rep.stationId}|${rep.messageEn.slice(0, 40)}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        combined.push(rep);
+      }
+    }
+    return combined;
+  }, [serverReplies, firestoreReplies]);
+
+  const setLang = useCallback((nextLang: Lang) => {
+    setLangState(nextLang);
+    try {
+      window.localStorage.setItem(LANG_STORAGE_KEY, nextLang);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleSignIn = useCallback(async () => {
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Google Sign-In was cancelled.');
+    } finally {
+      setAuthBusy(false);
+    }
+  }, []);
+
+  const handleSignOut = useCallback(async () => {
+    setAuthBusy(true);
+    setAuthError(null);
+    setDemoOfficialSignedIn(false);
+    try {
+      await signOutUser();
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Failed to sign out.');
+    } finally {
+      setAuthBusy(false);
+    }
+  }, [setDemoOfficialSignedIn]);
+
+  const addLiveReport = useCallback(
+    async (report: LiveReport, persistToFirestore = true) => {
+      setSessionReports((prev) => [report, ...prev]);
+      setLastSubmittedReport(report);
+      incrementHelperActions();
+      if (persistToFirestore && user && user.emailVerified) {
+        try {
+          await createFirestoreReport({
+            stationId: report.stationId,
+            stationName: report.stationName,
+            exit: report.exit,
+            problemType: report.problemType,
+            summary: report.summary,
+            waitMinutes: report.waitMinutes,
+            lat: report.lat,
+            lng: report.lng,
+            verifiedProximity: report.verifiedProximity,
+          });
+        } catch (err) {
+          console.error('Firestore report sync skipped:', err);
+        }
+      }
+    },
+    [user, incrementHelperActions]
+  );
+
+  const confirmReport = useCallback(
+    async (report: LiveReport) => {
+      incrementHelperActions();
+      if (report.source === 'firestore' && user && user.emailVerified) {
+        await confirmFirestoreReport(report.id, report.confirmations);
+        return;
+      }
+      try {
+        const { ok, data } = await safeFetchJson<{ report?: LiveReport }>(
+          `/api/report/${encodeURIComponent(report.id)}/confirm`,
+          { method: 'POST' }
+        );
+        if (ok && data.report) {
+          const confirmed = data.report;
+          setSessionReports((prev) =>
+            prev.map((item) => (item.id === report.id ? confirmed : item))
+          );
+          return;
+        }
+      } catch {
+        // Optimistic increment below
+      }
+      setSessionReports((prev) =>
+        prev.map((item) =>
+          item.id === report.id
+            ? { ...item, confirmations: item.confirmations + 1 }
+            : item
+        )
+      );
+    },
+    [user, incrementHelperActions]
+  );
+
+  const resolveReport = useCallback(
+    async (report: LiveReport) => {
+      incrementHelperActions();
+      try {
+        await safeFetchJson(`/api/report/${encodeURIComponent(report.id)}/resolve`, {
+          method: 'POST',
+        });
+      } catch {
+        // fallback optimistic
+      }
+      setSessionReports((prev) => prev.filter((item) => item.id !== report.id));
+    },
+    [incrementHelperActions]
+  );
+
+  const saveRoute = useCallback(
+    async (input: {
+      label: string;
+      query: string;
+      originStationId?: string;
+      destinationStationId?: string;
+    }) => {
+      await saveUserRoute(input);
+    },
+    []
+  );
+
+  const removeSavedRoute = useCallback(async (routeId: string) => {
+    await deleteUserRoute(routeId);
+  }, []);
+
+  const applyVoicePlanPayload = useCallback(
+    (payload: {
+      plan: TripPlanResponsePayload;
+      structuredPlan: DoorToDoorPlan;
+      replyText: string;
+      query?: string;
+    }) => {
+      setLatestTripResult({
+        query: payload.query || payload.structuredPlan.destination.name,
+        replyText: payload.replyText,
+        plan: payload.plan,
+        structuredPlan: payload.structuredPlan,
+        updatedAtMs: Date.now(),
+      });
+      setActiveDoorToDoorPlan(payload.structuredPlan);
+      if (payload.structuredPlan.metroLeg?.alightingStation?.id) {
+        setSelectedStationId(payload.structuredPlan.metroLeg.alightingStation.id);
+        setTargetStationId(payload.structuredPlan.metroLeg.alightingStation.id);
+      }
+      setActiveView('plan-result');
+    },
+    [setActiveView]
+  );
+
+  const dispatchAppActions = useCallback(
+    (actions: AssistantAction[]) => {
+      for (const act of actions) {
+        if (act.type === 'NAVIGATE' && act.view) {
+          setActiveView(act.view);
+        } else if (act.type === 'OPEN_CAMERA') {
+          setCameraIntent({ mode: act.cameraMode || 'sign', ts: Date.now() });
+          setActiveView('guide');
+        } else if (act.type === 'PLAN_ROUTE') {
+          const q = [act.from, act.to].filter(Boolean).join(' to ') || act.note || '';
+          if (q) setPrefillPlanQuery(q);
+          setActiveView('plan');
+        } else if (act.type === 'FOCUS_STATION' && act.stationId) {
+          setFocusedStreetPoint(null);
+          setSelectedStationId(act.stationId);
+          if (act.setAsTarget !== false) {
+            setTargetStationId(act.stationId);
+          }
+        } else if (act.type === 'FILTER_MAP' && act.mapFilter) {
+          setMapFilter(act.mapFilter);
+        } else if (act.type === 'SET_MAP_VIEW') {
+          if (act.mapType) setMapTypeId(act.mapType);
+          if (typeof act.closeView === 'boolean') setCloseView(act.closeView);
+          if (typeof act.lat === 'number' && typeof act.lng === 'number' && act.streetLabel) {
+            setFocusedStreetPoint({ lat: act.lat, lng: act.lng, label: act.streetLabel });
+          }
+        } else if (act.type === 'PREFILL_REPORT') {
+          setPrefillReport({
+            stationId: act.stationId,
+            problemType: act.problemType,
+            exit: act.exit,
+            note: act.note,
+            autoSubmit: act.autoSubmit,
+            ts: Date.now(),
+          });
+          setActiveView('report');
+        } else if (act.type === 'OPEN_COMPLAINT') {
+          const st = stations.find((s) => s.id === (act.stationId || selectedStationId)) || stations[0];
+          openComplaintDrafter({
+            stationId: st?.id || 'hinjawadi-ph1',
+            station: st?.name.en || 'Hinjawadi Phase I',
+            exit: act.exit || st?.exits[0] || 'Exit 2',
+            problemType: act.problemType || 'NO_AUTOS',
+            count: 3,
+          });
+        } else if (act.type === 'TOGGLE_MODE') {
+          if (act.lang) setLang(act.lang);
+        }
+      }
+    },
+    [stations, selectedStationId, openComplaintDrafter, setActiveView, setLang]
+  );
+
+  const value: AppContextValue = {
+    lang,
+    setLang,
+    t: TRANSLATIONS[lang],
+    onboarded,
+    completeOnboarding,
+    routePath,
+    navigate,
+    textScale,
+    setTextScale,
+    activeView,
+    setActiveView,
+    civicModalOpen,
+    setCivicModalOpen,
+    complaintTarget,
+    openComplaintDrafter,
+    closeComplaintDrafter,
+    globalToast,
+    showToast,
+    user,
+    authReady,
+    authBusy,
+    authError,
+    demoOfficialSignedIn,
+    setDemoOfficialSignedIn,
+    isTeamAdmin,
+    isOfficialUser,
+    handleSignIn,
+    handleSignOut,
+    stations,
+    weeklyHotspots,
+    stationsLoading,
+    liveReports,
+    reportsLoading,
+    reportsError,
+    refreshReports: () => refreshReports(false),
+    addLiveReport,
+    confirmReport,
+    resolveReport,
+    lastSubmittedReport,
+    setLastSubmittedReport,
+    officialReplies,
+    refreshOfficialReplies,
+    demandSignals,
+    setDemandSignals,
+    savedDailyTrip,
+    saveDailyTrip,
+    clearDailyTrip,
+    savedTripsList,
+    addSavedTripToList,
+    removeSavedTripFromList,
+    savedRoutes,
+    saveRoute,
+    removeSavedRoute,
+    prefillPlanQuery,
+    setPrefillPlanQuery,
+    manualOriginText,
+    setManualOriginText,
+    manualOriginCoords,
+    setManualOriginCoords,
+    latestTripResult,
+    setLatestTripResult,
+    selectedStationId,
+    setSelectedStationId,
+    targetStationId,
+    setTargetStationId,
+    mapTypeId,
+    setMapTypeId,
+    closeView,
+    setCloseView,
+    cameraIntent,
+    clearCameraIntent,
+    prefillReport,
+    clearPrefillReport,
+    helperActionsCount,
+    helperPoints,
+    incrementHelperActions,
+    userLocation,
+    geoStatus,
+    requestLocation,
+    nearestStation,
+    nearestDistanceKm,
+    nearestStreet,
+    liveTrains,
+    liveTrainsSource,
+    liveTrainsServiceActive,
+    livePmpmlBuses,
+    livePmpmlSource,
+    livePmpmlLoading,
+    selectedLiveBus,
+    setSelectedLiveBus,
+    selectedBusRoute,
+    setSelectedBusRoute,
+    refreshLiveBuses,
+    selectBusForRouteTrace,
+    mapsQuotaExceeded,
+    mapFilter,
+    setMapFilter,
+    focusedStreetPoint,
+    setFocusedStreetPoint,
+    metroAiOpen,
+    setMetroAiOpen,
+    metroAiLiveActive,
+    setMetroAiLiveActive,
+    metroAiSpeaking,
+    setMetroAiSpeaking,
+    metroAiCaption,
+    setMetroAiCaption,
+    metroAiUserTranscript,
+    setMetroAiUserTranscript,
+    metroAiAutoStartMode,
+    consumeMetroAiAutoStart,
+    openMetroAiSession,
+    registerLiveVisionSender,
+    sendLiveVisionFrame,
+    pushEnabled,
+    enablePushNotifications,
+    unreadReplyAlert,
+    dismissReplyAlert,
+    officialAllowlistEntry,
+    activeDoorToDoorPlan,
+    setActiveDoorToDoorPlan,
+    dispatchAppActions,
+    applyVoicePlanPayload,
+  };
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+}
+
+export function useApp(): AppContextValue {
+  const ctx = useContext(AppContext);
+  if (!ctx) {
+    throw new Error('useApp must be used inside AppProvider');
+  }
+  return ctx;
+}

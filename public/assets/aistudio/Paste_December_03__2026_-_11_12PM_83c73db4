@@ -1,0 +1,595 @@
+Below is a 4-part, copy-paste Master Build Prompt Suite engineered for your AI coding agent (Google AI Studio, Cursor, Claude Code, Windsurf, or Cline) to completely replace the old GharTak UI/UX and rebuild every screen, color, font, tactile component, and feature from your 27-page design deck across both mobile browsers (Rider PWA) and PC browsers (City Desk & Team Console), while wiring everything into your existing web/ + server/ + doorToDoorEngine.ts + PMPML GTFS + Pune RTA fare backend.   Run the 4 prompts in strict order (Prompt 1 → Prompt 2 → Prompt 3 → Prompt 4) so the agent locks the design tokens and shell first, then builds every mobile tab, then wires every AI flow, and finally builds the PC desktop portals.Prompt 1 — Complete Design System, Mascot, Mobile/PC Architecture & Onboarding (Screens 01 & 01A)Paste this first to wipe the old UI tokens and establish the exact Chai Cream + Baloo 2 + Tactile 3D Night Ink visual system, responsive Mobile vs. PC routing, and 2-step zero-login onboarding.   MarkdownYou are a principal frontend & full-stack engineer rebuilding the **GharTak** web application UI/UX from scratch to be a 1:1 pixel-faithful replica of the new GharTak UI v1 design system.
+
+**CRITICAL OVERRIDE RULE:**
+- COMPLETELY DISCARD the old UI/UX layout, old dark-black/gray surface colors, old `Google Sans Flex` font, and old single-page button placements.
+- PRESERVE all existing backend engines and data files in `server/` (`doorToDoorEngine.ts`, `pune_metro_network.json`, `pmpml_gtfs_index.json`, `pmpml_routes.json`, `stations.json`, `calculatePuneAutoFare`, Firestore 30-min TTL logic, and Gemini endpoints using ONLY `gemini-4-hydrogen` and `gemini-3.5-flash-lite` — never `gemini-2.5-*`, never ElevenLabs, never Sarvam AI).
+- Every button, color, typography scale, border, offset shadow, icon, and screen flow MUST match the exact specifications below.
+
+---
+
+### 1. EXACT DESIGN SYSTEM TOKENS (`web/src/styles/tokens.css` & `index.html`)
+
+1. **Google Font (`web/index.html`):**
+   - Load **Baloo 2** (supports both Latin + Devanagari natively) weights `500`, `600`, `700`, `800`:
+     `https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&display=swap`
+   - Set global `font-family: 'Baloo 2', system-ui, sans-serif;`.
+
+2. **Exact Color Palette (CSS Custom Properties in `:root`):**
+   - `--color-pink-line: #D6146E;` (Guide / Primary CTA / Line 3 Metro polyline / Active indicators)
+   - `--color-pink-light: #EE2E8A;` (Hero decorative circles)
+   - `--color-pink-tint: #FFF0F6;` (Selected language card / soft pink badge fill)
+   - `--color-pink-pill: #FCE7F3;` (Active bottom-nav tab pill)
+   - `--color-sky-blue: #1F6FED;` (Plan / Voice listening screen / Primary links / Leave-by hero card)
+   - `--color-blue-tint: #E8F1FE;` (English icon badge / info chips)
+   - `--color-auto-orange: #FF8A00;` (Report / Lift pins / Notification count badges — ALWAYS pair with `#1B1B3A` Night Ink text for WCAG AA!)
+   - `--color-orange-tint: #FFF6E0;` (Warning cards / Hindi icon badge / In-progress pill)
+   - `--color-go-green: #0C8350;` (OK / Extra Help / Thank-You celebration screen / Fixed / Autos here now)
+   - `--color-green-tint: #E3F7ED;` (Live positive rider tips / Fixed status pill)
+   - `--color-alert-red: #D92D20;` (Problem / No autos / Emergency 112 / Me too / Dark exit)
+   - `--color-red-tint: #FEECEC;` (Problem badge / Auto-hidden spam row)
+   - `--color-night-ink: #1B1B3A;` (Primary text / All 2px borders / All 3D offset shadows / Night Mode bg / Desktop Sidebar bg / Gemini Suggests dark card)
+   - `--color-night-ink-soft: #25254A;` (Sidebar footer box / dark secondary cards)
+   - `--color-text-muted: #5A5A72;` (Secondary subtitles — never lighter than WCAG AA)
+   - `--color-chai-cream: #FFF8F0;` (Default Page Background across Rider App & Desktop Content Canvas)
+   - `--color-surface-white: #FFFFFF;` (Cards, inputs, sheets, modals)
+   - `--color-team-purple: #6C47FF;` (Team Console active nav / Interchange bar / Badges / Crowd pin)
+   - `--color-purple-tint: #F1EDFF;` (Team Console info callout)
+   - `--color-helper-gold: #FFD84D;` (+10 Helper points card / waveform bars / Wakad active dot)
+
+3. **Exact Typography Scale & Extra Help Multiplier:**
+   - `--font-display: 36px;` (line-height 1.15, font-weight 800)
+   - `--font-title: 24px;` (line-height 1.25, font-weight 700)
+   - `--font-body: 17px;` (line-height 1.4, font-weight 500 — **NEVER below 15px** for body copy; labels min 13–14px bold)
+   - When `html[data-extra-help="true"]` is active, apply a `+30%` global typography & control scale (`--text-scale: 1.3`, larger padding, min touch target `64px`).
+
+4. **Signature Tactile 3D Neobrutalist Component Style (CRITICAL VISUAL SIGNATURE):**
+   - **Standard Cards (`.gt-card`):** `background: #FFFFFF; border: 2px solid #1B1B3A; border-radius: 20px; box-shadow: 0 4px 0 #1B1B3A;`
+   - **Selected Pink Card (`.gt-card-selected`):** `background: #FFF0F6; border: 3px solid #D6146E; border-radius: 20px; box-shadow: 0 4px 0 #D6146E;`
+   - **Primary / Action Buttons (`.gt-btn`):** `min-height: 56px; border: 2px solid #1B1B3A; border-radius: 18px; box-shadow: 0 4px 0 #1B1B3A; font-weight: 700; transition: transform 0.1s ease, box-shadow 0.1s ease;`
+   - **Button `:active` Press State:** `transform: translateY(2px); box-shadow: 0 2px 0 #1B1B3A;`
+   - **Focus State:** `outline: 3px solid #1F6FED; outline-offset: 2px;`
+   - **Pill Chips (`.gt-pill`):** `border-radius: 999px; border: 1.5px solid #1B1B3A;`
+
+---
+
+### 2. CUSTOM SVG MASCOT COMPONENT: "TAKU" (`web/src/components/TakuMascot.tsx`)
+
+Create a reusable, crisp vector SVG component `<TakuMascot variant="white" | "pink-happy" | "mini-orb" />` matching the screenshots:
+- **`white` (Onboarding):** Friendly rounded-square cartoon metro train cab tilted `-6deg`, thick `#1B1B3A` outline (`strokeWidth="3.5"`), white body, dark top pantograph nub, rounded windshield visor with two cute dark oval eyes (with white shine dots), happy curved smile, two soft pink blush ovals under cheeks, two tiny yellow headlights at bottom corners, two dark circular wheels underneath.
+- **`pink-happy` (Thank You Helper screen):** Hot Pink `#D6146E` train body, white rounded visor face with joyful closed curved eyes (`^ ^`), bright smile, small white side sparkles/blush, dark wheels.
+- **`mini-orb` (PLAN Voice screen):** Compact floating pink Taku face badge positioned at the top-right edge of the pulsing microphone circle.
+
+Also create `<MiniMetroTrainSvg />` for the Onboarding hero: a cute 2-car cartoon white-and-pink metro train with 3 horizontal white speed lines behind it, sitting directly on the dark `#1B1B3A` metro rail line.
+
+---
+
+### 3. DUAL-PLATFORM ROUTING: MOBILE BROWSER vs. PC DESKTOP BROWSER
+
+Implement clean React Router routes that optimize natively for BOTH mobile phones and PC browsers:
+- **Mobile-Optimized Rider PWA Routes (`/` and `/app/*`):**
+  - On mobile viewports (`< 768px`): Full-bleed `100dvh` mobile-browser experience with `env(safe-area-inset-top)` and `env(safe-area-inset-bottom)`, zero horizontal scroll (`overflow-x: hidden`), thumb-reachable bottom bar, and `touch-action: manipulation`.
+  - On PC/Desktop viewports (`>= 768px`) when visiting `/`: Render the Rider App centered inside a clean `max-w-[430px] min-h-[100dvh]` Chai Cream mobile frame against a subtle `#1B1B3A` / `#F3ECE4` backdrop, WITH a subtle top-right desktop switcher bar (`Rider Mobile App` | `City Desk (PC)` | `Team Console (PC)`) so evaluators/officials on PC can test both mobile and desktop apps in 1 click.
+- **PC-Optimized Official & Team Web Portals (`/desk/*` and `/team/*`):**
+  - Full-width desktop dashboard layout (`min-width: 1024px` optimized, collapsible sidebar on tablet/smaller screens) with fixed `224px` `#1B1B3A` Night Ink left sidebar and fluid `#FFF8F0` Chai Cream right workspace:
+    - `/desk/login` — City Desk Official Sign-In
+    - `/desk` — Weekly Report Card · Pink Line
+    - `/desk/exits/:exitId` — Exit Detail Analytics
+    - `/desk/replies` — Reply to Riders Composer + Mobile Preview
+    - `/desk/feeders` & `/desk/lifts` — Filtered City Desk views
+    - `/team` — GharTak Team Console (`Report check · live` + `Station info` editor)
+
+---
+
+### 4. SCREEN 01: ONBOARDING — WELCOME & LANGUAGE PICKER (`/onboarding/language`)
+
+Show automatically on first visit (when `localStorage.getItem('ghartak_onboarded')` is not set; also accessible anytime from the top language toggle).
+- **Top Half (~44% height):** Solid `#D6146E` Pink Line banner (`position: relative; overflow: hidden`) with two large soft `#EE2E8A` decorative circles (top-left & bottom-right).
+  - Left: `<TakuMascot variant="white" />` (slightly tilted).
+  - Top-Right: White speech bubble (`border: 2.5px solid #1B1B3A; border-radius: 20px; box-shadow: 0 4px 0 #1B1B3A; padding: 14px 16px`):
+    - Line 1 (22px ExtraBold `#1B1B3A`): `नमस्कार! 🙏`
+    - Line 2 (16px Bold `#D6146E`): `नमस्ते! · Hello!`
+    - Line 3 (15px `#5A5A72`): `I'm Taku. I'll get you home.`
+  - Bottom of Pink Banner: Horizontal thick `#1B1B3A` rail line spanning 100% width with `<MiniMetroTrainSvg />` riding on the right, 5 circular station stops (`Maan`, `Hinjawadi`, `Wakad` [gold `#FFD84D` active dot], `Balewadi`, `Shivajinagar`), and crisp white 12px bold labels directly below each dot.
+- **Bottom Half (~56% height):** `#FFF8F0` Chai Cream background, `padding: 24px 20px`.
+  - Heading (`26px` ExtraBold `#1B1B3A`): `Pick your language`
+  - Subheading (`15px` `#5A5A72`): `तुमची भाषा निवडा · अपनी भाषा चुनें`
+  - **3 Tactile Radio Cards** (vertical stack, `gap: 12px`, `min-height: 72px`):
+    1. **Marathi (`mr`)**: When selected uses `.gt-card-selected` (`#FFF0F6` bg, `3px solid #D6146E`, `0 4px 0 #D6146E`). Left square icon badge (`44px`, `#D6146E` bg, white bold `म`). Middle: `मराठी` (19px Bold) + `Marathi` (14px muted). Right: `28px` Go Green `#0C8350` circle with `2px solid #1B1B3A` border and white `✓`.
+    2. **Hindi (`hi`)**: White `.gt-card`. Left badge (`#FFF6E0` bg, `#9A5B00` bold `हि`). Middle: `हिंदी` + `Hindi`. Right: unselected gray-bordered radio circle.
+    3. **English (`en`)**: White `.gt-card`. Left badge (`#E8F1FE` bg, `#1F6FED` bold `A`). Middle: `English` + `English`. Right: unselected radio circle.
+  - **Primary CTA Button** (`.gt-btn`, full width, `#D6146E` bg, white `19px` Bold text): `पुढे चला · Continue →` (navigates to `/onboarding/extra-help`).
+  - **Footer Trust Line** (`13px` centered `#5A5A72`): `No sign-up · No phone number · Change any time`
+
+---
+
+### 5. SCREEN 01A: ONBOARDING — EXTRA HELP SETUP (`/onboarding/extra-help`)
+
+- Background: `#FFF8F0` Chai Cream, `padding: 24px 20px`.
+- Top section: `<TakuMascot variant="white" />` + white tactile speech bubble: `I can talk slowly, make things big and find lifts for you.`
+- Heading (`26px` ExtraBold `#1B1B3A`): `Do you want extra help?`
+- Subheading (`16px` `#5A5A72`): `तुम्हाला जास्त मदत हवी आहे का?`
+- **3 Feature Benefit Rows** inside clean card/list:
+  1. `T` badge — `Big text, big buttons`
+  2. Speaker icon badge — `App speaks every answer`
+  3. Lift `↑↓` icon badge — `Lifts first, less walking`
+- **Interactive `Text size` Preview Switcher**: Label `Text size` + 3 tactile buttons `Aa` (Standard 100%), `Aa` (Large 115%), `Aa` (Extra Large 130% — dynamically previews text scale immediately!).
+- Helper note (`14px` `#5A5A72`): `You can turn this on or off any time from the top of the screen.`
+- **2 Stacked Tactile Buttons (`min-height: 56px`):**
+  1. Go Green `#0C8350` fill, white bold text: `हो, मदत हवी · Yes` (sets `extraHelp = true`, saves `ghartak_onboarded = true`, routes to `/`).
+  2. White fill, `#1B1B3A` border & text: `नको, ठीक आहे · No thanks` (sets `extraHelp = false`, saves `ghartak_onboarded = true`, routes to `/`).
+
+Build all of the above cleanly with full TypeScript types and trilingual `i18n` dictionary (`mr`, `hi`, `en`) before moving to Prompt 2.
+Prompt 2 — Core Mobile Rider App Shell: Home, 4-Tab Bottom Nav, Live Map, My Trips, Helpers, Extra Help & Night ModePaste this once Prompt 1 compiles cleanly. It builds the entire 4-tab mobile browser navigation (Home, Live map, My trips, Helpers), the exact Live Map with bottom sheet & Me too / Autos here now verification buttons, the Extra Help accessibility home screen, and Night Mode.   MarkdownNow build the complete **Mobile Rider App Shell** and all 4 primary bottom-navigation screens plus the dedicated **Extra Help Mode** and **Night Mode** views using the exact `tokens.css` design system from Prompt 1.
+
+---
+
+### 1. PERSISTENT 4-TAB MOBILE BOTTOM NAVIGATION BAR (`web/src/components/BottomNav.tsx`)
+
+- Fixed at the bottom of the mobile viewport (`height: 74px + env(safe-area-inset-bottom)`, `background: #FFFFFF`, `border-top: 2px solid #1B1B3A`, `z-index: 40`).
+- Hidden on full-screen sub-flows (`PLAN` listening, `GUIDE` camera, `REPORT` form, `Thank you`, `Night Mode`, `Extra Help` full screen, Onboarding).
+- **Exact 4 Tabs (left to right):**
+  1. **`Home`** (`/` — House icon)
+  2. **`Live map`** (`/map` — Folded Map icon)
+  3. **`My trips`** (`/trips` — Route/Nodes icon)
+  4. **`Helpers`** (`/helpers` — Trophy icon)
+- **Active Tab Styling:** Rounded blush pill container (`background: #FCE7F3; border-radius: 14px; padding: 4px 16px`) behind the `#D6146E` Pink Line icon, with bold `#D6146E` label underneath. Inactive tabs use `#5A5A72`.
+- All labels translate cleanly across `mr`, `hi`, and `en`.
+
+---
+
+### 2. TAB 1 — HOME SCREEN (`/` — `web/src/pages/Home.tsx`)
+
+*Note: If `extraHelp === true`, render `<ExtraHelpHome />` (Section 6 below) instead of the standard Home layout, with a 1-tap switch at the top to toggle back anytime.*
+
+- **Background:** `#FFF8F0` Chai Cream, vertical padding with bottom clearance for `BottomNav`.
+- **Top Header Bar:**
+  - Left: Time-aware greeting in selected language (`शुभ सकाळ !` / `Good morning!`, `26px` ExtraBold `#1B1B3A`) + interactive GPS location line underneath (`📍 Near Balewadi Phata` — tapping opens a bottom sheet to select/override Pune starting station if GPS is outside Pune, NEVER silently picking a random station without showing it!).
+  - Right controls row (3 compact tactile icon pills with `2px solid #1B1B3A` border):
+    1. Language pill (`मरा` / `हिं` / `EN`) — cycles or opens language picker.
+    2. Extra Help toggle (`ॐ` / Accessibility icon) — toggles `extraHelp` mode.
+    3. Night Mode toggle (Moon `☾` icon) — navigates to `/night`.
+- **Section A — `TODAY NEAR YOU · LIVE`:**
+  - Section header row: Left uppercase bold `TODAY NEAR YOU` + green pulsing dot `LIVE`; Right blue link `Map →` (navigates to `/map`).
+  - Render active 30-minute Firestore reports (filtered strictly `expiresAt > Date.now()`, with fallback live seed if empty) as tactile white `.gt-card` items (compact horizontal rows):
+    - Problem item: Soft red icon box (`#FEECEC` with red auto icon) + bold `No autos · Hinjawadi Ph I, Exit 2` + muted `3 riders said this · 8 min ago`.
+    - Positive tip item: Soft green icon box (`#E3F7ED` with green bus icon) + bold `Feeder bus seen · Wakad Chowk` + muted `2 riders · 5 min ago`.
+    - Tapping any item jumps to `/map?station=...` and focuses that pin.
+- **Section B — `MY TRIP` Saved Commute Card:**
+  - White `.gt-card` showing the user's top saved trip from `localStorage` (default demo card if none saved yet: `Aundh → Hinjawadi Ph I`, green `Next train in ~4 min`), with a right-aligned Sky Blue `#1F6FED` tactile `Go` button that opens the full trip plan immediately.
+- **Section C — THE 3 BIG SIGNATURE ACTION CARDS (EXACT LAYOUT):**
+  - **Row 1 (Full-Width Hero Card): `1. PLAN`**
+    - Solid Sky Blue `#1F6FED`, `border: 2px solid #1B1B3A`, `border-radius: 22px`, `box-shadow: 0 5px 0 #1B1B3A`, `padding: 20px`.
+    - Left column: Small white pill `1. PLAN`, large white bold `Where do you want to go?` (`22px`), white/90 Marathi line `कुठे जायचं आहे? बोला`.
+    - Right: Large `56px` circular white mic button (`border: 2px solid #1B1B3A`, blue mic icon). Tapping anywhere opens `/plan` (Voice Listening screen).
+  - **Row 2 (Equal 2-Column Split Grid, `gap: 12px`):**
+    - **Left Card — `2. GUIDE`:** Solid Pink Line `#D6146E`, `border: 2px solid #1B1B3A`, `box-shadow: 0 5px 0 #1B1B3A`, `border-radius: 22px`, `min-height: 124px`. White camera icon, small label `2. GUIDE`, bold white `Read a sign`. Navigates to `/guide`.
+    - **Right Card — `3. REPORT`:** Solid Auto Orange `#FF8A00`, `border: 2px solid #1B1B3A`, `box-shadow: 0 5px 0 #1B1B3A`, `border-radius: 22px`, `min-height: 124px`. **Night Ink `#1B1B3A` icon & text** (for WCAG AA contrast!): megaphone/alert icon, small label `3. REPORT`, bold `Tell a problem`. Navigates to `/report`.
+- **Section D — Helper Streak Strip:**
+  - Compact white `.gt-card` row (`padding: 12px 16px`): Flame icon + `5-day helper streak · you helped 34 riders` (reads live from `localStorage` helper stats) + right chevron `>` (navigates to `/helpers`).
+
+---
+
+### 3. TAB 2 — LIVE MAP SCREEN (`/map` — `web/src/pages/LiveMap.tsx`)
+
+Replicate the exact clean stylized Pune Pink Line map and interactive report bottom sheet:
+- **Map Canvas (`react-leaflet` + CartoDB Voyager / custom clean CSS tile styling so roads are pale cream/white and parks are soft green):**
+  - Draw the **bold Pink Line (`#D6146E`, `weight: 6`)** polyline connecting all Pune Metro Line 3 stations (`Maan` → `Hinjawadi Ph II` → `Hinjawadi Ph I` → `Wakad Chowk` → `Balewadi Phata` → ... → `District Court`).
+  - Render each station as a crisp white circle with thick `#1B1B3A` stroke and bold clean label (`Hinjawadi Ph II`, `Hinjawadi Ph I`, `Wakad Chowk`, `Balewadi Phata`).
+  - Render pulsing blue user GPS location dot.
+  - **Custom Tactile Circular Report Pins** (`divIcon` with `2.5px solid #1B1B3A` border + `0 3px 0 #1B1B3A` shadow):
+    - Auto problem pin: Alert Red `#D92D20` circle with white auto icon, translucent red halo ring when selected, and top-right black `#1B1B3A` count badge (e.g., `3`).
+    - Feeder Bus pin: Go Green `#0C8350` circle with white bus icon.
+    - Lift pin: Auto Orange `#FF8A00` circle with white `↑↓` icon.
+    - Crowd pin: Team Purple `#6C47FF` circle with white group icon.
+- **Floating Top Controls (over map):**
+  - Search Bar (`.gt-card`, rounded-2xl, `height: 54px`): Search icon, input `"Station or place..."` (searches all Pune Metro stations & landmarks and pans map or starts a trip!), right blue mic button.
+  - Horizontal Scrollable Filter Pills directly underneath (`gap: 8px`):
+    - `All · {count}` (Active: `#1B1B3A` bg, white text)
+    - `Autos` (White bg, red auto icon)
+    - `Bus` (White bg, green bus icon)
+    - `Lifts` (White bg, orange `↑↓` icon)
+- **Floating GPS Recenter Button:** Square `48px` white button (`border: 2px solid #1B1B3A`, blue crosshair icon) anchored bottom-right above the bottom sheet.
+- **Interactive Bottom Sheet (`.gt-card`, `rounded-t-3xl` anchored directly above `BottomNav`):**
+  - Top gray grab handle.
+  - Title row: Left bold `Hinjawadi Ph I · Exit 2` (`20px`) + subtitle `0.8 km from you · 2 reports live`; Right soft red pill `Problem` (`#FEECEC` bg, `#D92D20` bold text).
+  - Inner report detail card (`border: 1.5px solid #1B1B3A; border-radius: 16px; padding: 12px`):
+    - Red square icon (`#D92D20`) + bold `No autos · 3 riders agree` + muted `First said 12 min ago · gone in 18 min`.
+    - Live **30-minute expiry progress bar**: rounded gray track with `#D92D20` fill proportional to remaining TTL minutes.
+  - **2-Column Action Buttons (`min-height: 52px`, `.gt-btn`):**
+    - Left Alert Red `#D92D20`: Hand icon + `Me too` → calls `POST /api/report/:id/confirm` (increments rider agreement count + awards `+5` helper points!).
+    - Right Go Green `#0C8350`: Checkmark + `Autos here now` → calls `POST /api/report/:id/resolve` (marks exit clear / posts positive update + awards `+10` helper points!).
+  - When a user taps any station with zero active problems, show station info + next estimated train + quick **"Plan trip from/to here"** and **"Calculate Auto Fare from Here"** buttons.
+
+---
+
+### 4. TAB 3 — MY TRIPS SCREEN (`/trips` — `web/src/pages/MyTrips.tsx`)
+
+Zero-login saved daily commutes stored in `localStorage` (`ghartak_saved_trips`):
+- Header: `My trips` (`26px` ExtraBold `#1B1B3A`) + subtitle `Saved on this phone · no login needed` + right button `+ New` (opens `/plan`).
+- Render saved trip cards (pre-populate 2 editable starter examples on first visit so the screen is immediately rich: `"Office"` `Aundh → Hinjawadi Ph I` and `"Home / Family"` `Hinjawadi Ph I → Balewadi Phata · lifts only`):
+  - Each card shows custom tag pill (`Office`, `Home`, `Family`), route (`Origin → Destination`), live Pink Line next-train estimate (`Next train in ~4 min`), live exit alert status pill (green `Autos seen` or red `No autos at Exit 2`), `Go →` button (opens full Trip Plan), `Night mode` quick shortcut, and delete/edit controls.
+- Include a 1-tap **"Autos here now? Yes / No"** quick-confirm bar on the primary saved trip.
+
+---
+
+### 5. TAB 4 — HELPERS SCREEN (`/helpers` — `web/src/pages/Helpers.tsx`)
+
+Anonymous station-based gamification (NEVER asks for names or accounts):
+- Header: `Pink Line Helpers` (`26px` ExtraBold `#1B1B3A`) + subtitle `This week · no names, just stations`.
+- **Level Progress Card (`.gt-card`):**
+  - Purple/gold ribbon icon + `LEVEL 3` eyebrow + bold `Exit Hero` + right giant `340` `points` (synced live with `localStorage` points earned from reporting/confirming!).
+  - Purple `#6C47FF` progress bar + caption `60 points to "Line Legend"`.
+- **4 Achievement Badges Grid (`grid-cols-4` or `2×2`):**
+  1. `First report` (unlocked)
+  2. `6-day streak` (flame badge)
+  3. `Lift spotter` (`↑↓` badge)
+  4. `Night owl` (moon badge)
+- **`TOP HELPING STATIONS` Card (`.gt-card`):**
+  - Anonymous station leaderboard (blends live Firestore station report totals with weekly baseline):
+    - `1` `Hinjawadi Ph I` — `412 tips` (pink progress bar)
+    - `2` `Wakad Chowk` — `288 tips` (blue progress bar)
+    - `3` `Balewadi Phata · you` — `190 tips` (highlighted pill/bar matching user's home station)
+- **`YOUR REPORTS WERE HEARD` Card (`.gt-card`):**
+  - Subscribes to real official replies from `/api/replies` (written by City Desk!) + displays verified impact items with green checkmarks: e.g., `Feeder bus stop moved closer to Wakad Chowk exit`.
+
+---
+
+### 6. EXTRA HELP MODE HOME (`web/src/pages/ExtraHelpHome.tsx`)
+
+Rendered automatically whenever `extraHelp === true` (zero clutter, maximum contrast, +30% sizing, auto-speaks prompts using `/api/speak` or Web Speech API):
+- Background: `#FFF8F0` Chai Cream, `padding: 16px`, `gap: 14px`.
+- **Top Green Toggle Banner:** Solid Go Green `#0C8350` pill (`border: 2.5px solid #1B1B3A; border-radius: 18px; padding: 14px 18px`), left white bold `ॐ जास्त मदत: चालू` (localized), right oversized white pill toggle switch (tapping turns `extraHelp = false` and returns to normal Home).
+- **Taku Speaking Card (`.gt-card`):**
+  - Green speaker icon + bold green `Taku is speaking...`
+  - Large bold Marathi (`24px` ExtraBold `#1B1B3A`): `नमस्कार! बटण दाबा आणि कुठे जायचं ते सांगा.`
+  - English subtitle (`16px` `#5A5A72`): `Hold the button and say where you want to go.`
+- **GIANT Go Green Hold-to-Speak Button (`min-height: 220px`, `#0C8350` bg, `border: 3px solid #1B1B3A`, `box-shadow: 0 6px 0 #1B1B3A`, `border-radius: 26px`):**
+  - Center large `92px` white circle (`border: 3px solid #1B1B3A`) with `#0C8350` mic icon.
+  - Bold white `28px`: `दाबा आणि बोला`
+  - Bold white `16px` tracked: `HOLD TO SPEAK`
+  - Pressing/holding captures voice and routes directly into `/plan` with `extraHelp: true` (lifts-only prioritization!).
+- **2-Column Giant Action Row (`min-height: 108px`, `gap: 12px`):**
+  - Left Pink Line `#D6146E`: Large white camera icon + `पाटी वाचा` (routes to `/guide`).
+  - Right Sky Blue `#1F6FED`: Large white `↑↓` lift icon + `लिफ्ट कुठे?` (opens instant lift-status modal / nearest working lift voice answer!).
+- **1-Tap Saved Family Shortcut Card (`.gt-card`, `min-height: 76px`):**
+  - Soft yellow heart square badge + bold `मुलीचं घर` + `Daughter's home · lifts only` + right chevron `>` (1-tap launches lifts-only trip plan!).
+- **Bottom Giant Alert Red Call Staff Button (`min-height: 68px`, `#D92D20` bg, white bold `22px`):**
+  - Phone icon + `मदत · Call staff` (`tel:18002705501` Pune Metro Helpline + fallback modal).
+
+---
+
+### 7. NIGHT MODE DARK SAFETY SCREEN (`/night` — `web/src/pages/NightMode.tsx`)
+
+- **Full-Screen Dark Night Ink `#1B1B3A` Background** (high-contrast accessible dark safety mode).
+- **Top Bar:** Back button, Moon icon + white bold `Night mode` + muted subtitle `Hinjawadi Ph I → home`, Right green-accented pill button `Family` (opens WhatsApp live trip share).
+- **LAST TRAIN HERO CARD** (dark elevated `#25254A` card with bright amber/pink border):
+  - Uppercase amber label: `LAST TRAIN TOWARDS DISTRICT COURT`
+  - Huge white `36px` ExtraBold: `10:30 PM` + right pill `25 min` (`From Maan`)
+  - Tactile button: `Remind me 15 min before` (schedules browser Notification / in-app countdown timer!).
+- **`EXITS RIGHT NOW FROM RIDERS` Section:**
+  - Pulls live 30-min alerts & station exit lighting data:
+    - Exit `1` Card (Green `#0C8350` accent border + green badge `suggested`): `Busy, well lit · autos seen` (`2 riders · 6 min ago`).
+    - Exit `3` Card (Alert Red `#D92D20` accent border): `Dark, no autos` (`1 rider · 20 min ago`).
+- **Night Meter Auto Fare Card:** Shows computed RTA meter fare (`4 km by meter = ₹80`) + clear rule: `Night extra (25%) only from 12 AM` (powered by `calculatePuneAutoFare`).
+- **Feeder Bus Cutoff Card:** `Feeder bus runs till ~10:45 PM` (`Last seen at Exit 1 · 8 min ago` + real PMPML route numbers).
+- **Giant Alert Red `#D92D20` Emergency CTA (`role="alert"`, `min-height: 60px`):** `Emergency 112` (`href="tel:112"`).
+- **Safety Disclaimer:** `GharTak shares rider tips, not a safety guarantee.`
+Prompt 3 — All Interactive AI Rider Flows (Voice PLAN, Trip Plan, Arrival + Fair Fare Shield, GUIDE Camera, 1-Tap REPORT, Thank You Helper & Complaint Ready)Paste this once Prompt 2 is verified. It connects every remaining mobile screen in your 27-page PDF directly to your real door-to-door Metro + PMPML GTFS + Pune RTA auto fare engine and Gemini API endpoints.   MarkdownNow build all 7 interactive AI rider sub-flows so they match the UI screenshots 1:1 AND execute real backend calls to our existing `doorToDoorEngine.ts`, `pmpml_gtfs_index.json`, `calculatePuneAutoFare()`, Firestore 30-min reports, and Gemini (`gemini-4-hydrogen` & `gemini-3.5-flash-lite`) endpoints.
+
+---
+
+### 1. SCREEN 02: VOICE-FIRST `PLAN` LISTENING SCREEN (`/plan` — `web/src/pages/PlanVoice.tsx`)
+
+- **Full-Screen Sky Blue `#1F6FED` Canvas** (`min-h-[100dvh]`, flex column justify-between, `padding: 20px`).
+- **Top Bar:**
+  - Left: `44px` white square-rounded `×` close button (`border: 2px solid #1B1B3A; box-shadow: 0 3px 0 #1B1B3A`).
+  - Center: White bold `PLAN` (`20px`, letter-spacing `1px`).
+  - Right: Translucent dark-blue pill button (`rgba(27,27,58,0.28)`, white text): `⌨ Type` (toggles an inline text input & quick-destination chips for riders who prefer typing!).
+- **`YOU SAID` Transcript Card (`.gt-card` white card):**
+  - Uppercase `#1F6FED` label `YOU SAID`.
+  - Live recognized speech text in bold `20px` `#1B1B3A` (e.g., `“मला साडेनऊपर्यंत विप्रो फेज २ ला पोहोचायचं आहे.”`).
+  - Translated/normalized English sub-line in `#5A5A72` (e.g., `I need to reach Wipro Phase 2 by 9:30.`).
+- **`GHARTAK UNDERSTOOD` Extracted Entity Chips:**
+  - White sparkle icon + uppercase `GHARTAK UNDERSTOOD`.
+  - Dark-blue pill chips (`rgba(27,27,58,0.28)` with white icons & text) dynamically extracted as user speaks/types:
+    - `📍 To: Wipro, Hinjewadi Ph 2`
+    - `🕒 By 9:30 AM`
+    - `🎯 From: Baner (you)` (uses live Pune GPS or selected origin — NEVER fakes Agriculture College!).
+- **Center Animated Voice Listening Orb:**
+  - 3 concentric pulsing translucent white/light-blue rings around a `104px` white circle (`border: 3px solid #1B1B3A`) with a `#1F6FED` mic icon inside.
+  - Top-right corner of the circle: floating `<TakuMascot variant="mini-orb" />`.
+  - Below circle: Animated 11-bar vertical audio visualizer alternating white and `#FFD84D` Helper Gold bars.
+  - Status text (`18px` bold white): `ऐकत आहे... Listening` (or `Tap mic to speak`).
+  - Supports browser Web Speech API (`mr-IN`, `hi-IN`, `en-IN`) + `MediaRecorder` fallback.
+- **Bottom Primary CTA (`.gt-btn`, full-width white fill, `#1B1B3A` text & border):**
+  - Red stop square icon + `Done · Make my plan` → calls `POST /api/plan` (which MUST run `planDoorToDoorTrip()` server-side in a single turn — returning boarding/alighting stations, closed-station warnings, exact exit, real PMPML GTFS bus numbers, and exact OSRM/Google Routes Pune RTA auto fare!) and navigates to `/plan/result`.
+
+---
+
+### 2. SCREEN 03: `YOUR TRIP PLAN` MULTIMODAL ITINERARY (`/plan/result` — `web/src/pages/TripPlanResult.tsx`)
+
+- **Background:** `#FFF8F0` Chai Cream.
+- **Header Row:**
+  - Left: White square-rounded `←` back button (`.gt-btn` compact).
+  - Center: Bold `Your trip plan` (`22px` `#1B1B3A`) + subtitle `{origin} → {destination}`.
+  - Right: Sky Blue `#1F6FED` square-rounded speaker button (`border: 2px solid #1B1B3A`, white speaker icon) — reads the full summary aloud in user's chosen language (`mr` / `hi` / `en`).
+- **Closed-Station Alert Banner (rendered whenever `closedStationWarnings.length > 0`, e.g., Baner Gaon / Baner-Pashan Link Road):**
+  - Soft yellow `#FFF8DB` card (`border: 2px solid #FF8A00; border-radius: 16px; padding: 12px 14px`) with amber warning triangle + bold text: e.g., `Baner Gaon station is closed for now. Start from Balewadi Phata.`
+- **HERO `LEAVE BY` CARD (Solid Sky Blue `#1F6FED`, `border: 2px solid #1B1B3A`, `box-shadow: 0 5px 0 #1B1B3A`, `border-radius: 22px`, `padding: 18px`):**
+  - Left column: Small white uppercase `LEAVE BY`, huge bold white `8:35 AM` (`34px`), white subtitle `Reach about 9:20 · 10 min early`.
+  - Right column (2 stacked white pill badges with `#1B1B3A` bold text):
+    - `🎫 Ticket ~₹30` (actual calculated Metro fare)
+    - `⏱ Train ~5 min` (estimated headway — always framed as estimate)
+- **Step-by-Step Vertical Timeline Card (`.gt-card`, `padding: 18px`):**
+  - Vertical connecting line joining 4 clean steps:
+    1. **First Mile:** Walk/Auto icon — `Walk to {boardingStation.name}` (`{walkMin} min · use Gate A (has lift)`).
+    2. **Metro Leg:** Pink Line badge — `Pink Line towards {direction}` (`{stopsCount} stops · about {estimatedRideMin} min`) + two inline pills: `Platform 2` and `Not crowded` (plus District Court separate-ticket interchange warning if multi-line).
+    3. **Exit Step:** Exit badge — `Get down: {alightingStation.name}` (`Take {recommendedExit.label} → {recommendedExit.side}`).
+    4. **`Last stretch · pick one` (Interactive 3-Card Mode Picker):**
+       - `Walk` (shows exact walking minutes)
+       - `Bus` (shows exact connecting **PMPML Bus Number(s)** e.g. `MS-54 / 115` + drop stop + walking min from `pmpmlOption.matches`!)
+       - `Auto` (default highlighted with `#1F6FED` border: shows exact calculated Pune RTA meter fare `~₹{autoOption.finalFareInr} fair` + exact road km!)
+- **Live Rider Context Banner:**
+  - Soft green `#E3F7ED` (or red `#FEECEC` if active problem): `Riders say: autos at {recommendedExit.label}` (`2 reports · 6 min ago · live`).
+- **Bottom Action Area:**
+  - Secondary outline/link action: `Save as "Office" trip` (opens quick label prompt & saves to `localStorage` `My trips`).
+  - Full-width Pink Line `#D6146E` primary `.gt-btn`: `Start trip →` (navigates to `/trip/arrived` with full trip data).
+
+---
+
+### 3. SCREEN 04: `YOU'VE ARRIVED!` & FAIR AUTO FARE SHIELD (`/trip/arrived` — `web/src/pages/TripArrived.tsx`)
+
+- **Background:** `#FFF8F0` Chai Cream.
+- **Top Status Header:**
+  - Go Green pill/eyebrow: `TRIP DONE · {stopsCount} OF {stopsCount} STOPS` + arrival time (`9:08 AM`).
+  - Display Heading (`28px` ExtraBold `#1B1B3A`): `You've arrived!` + Pink Line station name `Hinjawadi Phase II`.
+- **Exit Direction Card (`.gt-card`):**
+  - Large Pink/Blue numbered circle `1` + bold `Take Exit 1` + `Then turn left. {destination} is {distanceKm} km`.
+- **FAIR AUTO FARE PROOF CARD (`.gt-card` with subtle gold/green accent header):**
+  - Top row: Uppercase `FAIR AUTO FARE` + green pill `By meter`.
+  - Big bold fare: `~₹{finalFareInr}` (`36px` ExtraBold `#1B1B3A`) + bold subtitle `for {distanceKm} km · don't pay more`.
+  - Exact RTA Breakdown line: `₹30 first 1.5 km, then ₹20 per km. Night extra only 12–5 AM.`
+- **2-Column Utility Action Cards (`.gt-card` interactive buttons):**
+  1. **`Show driver the fare`** (`Big text, in मराठी`): Opens a **full-screen high-contrast giant Marathi Fair Fare Modal** showing `पुणे आरटीओ मीटर दर · ₹{finalFareInr}` + big speaker button to play Marathi audio!
+  2. **`Share trip with family`** (`WhatsApp link`): Triggers `https://wa.me/?text=...` with arrival station, exit, and destination.
+- **Feeder Bus Fallback Strip:** Soft blue/green card: `No auto? Feeder bus in ~7 min` + displays actual matched PMPML bus numbers & boarding stop!
+- **`QUICK QUESTION · 3 SEC` Micro-Report Card (`.gt-card`):**
+  - Bold prompt: `Are autos at Exit 1 right now?` + Marathi `एक्झिट १ ला रिक्षा आहेत का?`
+  - 2 Tactile Buttons + Skip link:
+    - Go Green `#0C8350`: `हो · Yes` (posts positive sighting to `/api/report`, awards `+10` points!)
+    - Alert Red `#D92D20`: `× नाही · No` (posts `"No autos"` to `/api/report` & opens `/report/thanks`!)
+    - Muted link: `Not sure · skip` (returns to `/`).
+
+---
+
+### 4. SCREEN 05: `GUIDE` CAMERA SIGN READER (`/guide` — `web/src/pages/GuideCamera.tsx`)
+
+- **Top ~58% Viewport — Live Camera Viewfinder (`#2A2A48` dark canvas):**
+  - Rear camera stream (`getUserMedia({ video: { facingMode: 'environment' } })`) with graceful desktop/no-camera preview fallback AND a 1-tap **"Demo Sample Sign (Exit 2)"** button so judges on laptops can test the exact live spatial-fusion reroute loop immediately!
+  - Top Floating Controls:
+    - Left: White square-rounded `×` close button.
+    - Center: Glowing Pink Line `#D6146E` pill `● Reading sign...` (or `● Point at a sign`).
+    - Right: White square-rounded Flashlight/Torch toggle button.
+  - Segmented Mode Switcher (`#1B1B3A` rounded pill bar directly below top bar):
+    - 3 tabs: **`Sign`** (active white pill, `#1B1B3A` text) | **`Ticket machine`** | **`Notice`** (passes selected mode to `POST /api/sign`!).
+  - Center Scan Reticle: 4 thick Pink Line `#D6146E` L-shaped corner brackets framing the capture zone.
+  - Bottom of viewfinder: Dark translucent privacy pill: Shield icon + `Faces blurred · not saved`.
+  - **Client-side Privacy Blur:** Before uploading to `POST /api/sign`, resize image on an offscreen `<canvas>` (max 1024px) and blur any detected faces (using `FaceDetector` API when available, with canvas privacy fallback).
+- **Bottom ~42% Viewport — White Rounded-Top Result Sheet (`rounded-t-3xl`, `border-t-2 border-[#1B1B3A]`):**
+  - Header Row: Pink Line `#D6146E` square speaker icon + uppercase Pink `GHARTAK SAYS (OUT LOUD)` + right animated pink 4-bar audio waveform.
+  - Large Bold Primary Language Reading (`20px` ExtraBold `#1B1B3A`): e.g., `“हा एक्झिट २ आहे – हिंजवडी रोड. उजवीकडे जा, मग जिना उतरा.”`
+  - Secondary English Translation (`15px` `#5A5A72`): `This is Exit 2 – Hinjewadi Road. Go right, then take the stairs down.`
+  - **Live Spatial-Fusion Rider Context Strip:**
+    - If clear: Soft Go Green `#E3F7ED` pill with people icon: `Riders: autos at this exit · 6 min ago`.
+    - If active problem report exists at that scanned exit (Hero Moment!): Soft Alert Red `#FEECEC` pill warning the rider AND naming the alternate exit + PMPML feeder bus!
+  - **Bottom 2-Button Action Row (`.gt-btn`):**
+    - Left Pink Line `#D6146E`: Speaker icon + `Say again` (replays spoken audio).
+    - Right White (`#1B1B3A` border): Camera icon + `New sign` (captures/scans next sign).
+
+---
+
+### 5. SCREEN 06: `REPORT` ONE-TAP PROBLEM REPORTER (`/report` — `web/src/pages/ReportProblem.tsx`)
+
+- **Background:** `#FFF8F0` Chai Cream.
+- **Header:** Back button + `What's the problem?` (`24px` ExtraBold `#1B1B3A`) + Marathi `काय अडचण आहे? एक टॅप`.
+- **Detected Location Card (`.gt-card`):**
+  - Left: Bold `Hinjawadi Ph I · Exit 2` + Go Green `✓ You are here (GPS)`.
+  - Right: Blue link `Change` (opens clean Station + Exit dropdown picker).
+- **2×4 (8-Tile) One-Tap Bilingual Grid (`grid-cols-2 gap-3`):**
+  Each tile is a tactile white `.gt-card` (highlights with `#D6146E` border & `#FFF0F6` bg when selected) displaying icon + bold English + Marathi subtitle:
+  1. `No autos` / `रिक्षा नाहीत`
+  2. `Bus is late` / `बस आली नाही`
+  3. `Lift broken` / `लिफ्ट बंद`
+  4. `Too crowded` / `खूप गर्दी`
+  5. `Water / mud` / `पाणी साचलं`
+  6. `Fare too high` / `जास्त भाडं`
+  7. `Exit is dark` / `अंधार आहे`
+  8. `Sign unclear` / `पाटी कळत नाही`
+- **Optional Wait Duration Row:** Label `How long have you waited? (optional)` + 3 selectable pills: `5 min`, `10 min`, `20+ min`.
+- **`OR TELL IT YOUR WAY` 3-Button Row:** `Say it` (voice input via `gemini-3.5-flash-lite` parser), `Photo` (attach blurred photo), `Type` (expand short note textarea).
+- **Submit CTA (`.gt-btn`, full width, Auto Orange `#FF8A00` with `#1B1B3A` bold text OR Pink Line `#D6146E`):** `Send report` → posts to `POST /api/report`, triggers `navigator.vibrate?.(40)`, increments local helper points (`+10`) & streak, and routes to `/report/thanks`.
+- **Trust Micro-Copy:** `Shows on the map for 30 min · no name kept`.
+
+---
+
+### 6. SCREEN 07: `THANK YOU, HELPER!` CELEBRATION (`/report/thanks` — `web/src/pages/ReportThanks.tsx`)
+
+- **Full-Screen Go Green `#0C8350` Canvas** with floating colorful confetti (`canvas-confetti` + decorative SVG dots/rectangles in yellow, pink, blue, white).
+- Top Center: Light-green translucent circle framing `<TakuMascot variant="pink-happy" />`.
+- Headline (`30px` ExtraBold white): `Thank you, helper!`
+- Subtitle (`17px` white/90): `धन्यवाद! तुमची मदत पोहोचली.`
+- **Live Status Card (`.gt-card` white):**
+  - Left orange pin badge + bold `Your report is live` + muted `~40 riders near {station} will see it`.
+  - Right: Live ticking Alert Red `#D92D20` countdown timer `29:58` + `left`.
+- **3-Column Gamification Stat Row (`grid-cols-3 gap-2.5`):**
+  1. Helper Gold `#FFD84D` card (`border: 2px solid #1B1B3A`): Star icon + `+10` + `helper points`.
+  2. White card: Orange flame icon + `{streak} days` + `streak`.
+  3. White card: Purple ribbon icon + `Exit Hero` + purple progress bar.
+- **`SAME PROBLEM AGAIN` Dark Escalation Card (Night Ink `#1B1B3A` fill, `rounded-2xl`, `padding: 16px`):**
+  - Yellow trend icon + uppercase gold `SAME PROBLEM AGAIN`.
+  - White bold text: `"{problemLabel}" at this exit {weeklyCount} times this week. Tell Metro and PMPML?`
+  - Full-width white pill button (`min-height: 48px`): Pink sparkle icon + bold `#1B1B3A` `Write complaint for me` → calls `POST /api/complaint` and opens `/complaint`.
+- **Bottom 2-Button Row:**
+  - Left white `.gt-btn`: Map icon + `Live map` (`/map`).
+  - Right Night Ink `#1B1B3A` `.gt-btn` (white text): `Done` (`/`).
+
+---
+
+### 7. SCREEN 11: `COMPLAINT READY` USER-SENT CIVIC DRAFTER (`/complaint` — `web/src/pages/ComplaintReady.tsx`)
+
+- **Background:** `#FFF8F0` Chai Cream.
+- **Header:** Back arrow + `Complaint ready` (`24px` ExtraBold) + subtitle `Read it, change it, then you send it`.
+- **Language Segmented Switcher:** `English` | `मराठी` | `हिंदी` (regenerates/switches draft via `gemini-4-hydrogen`).
+- **Recipient Agency Chips:** Toggleable chips `Pune Metro Line 3`, `PMPML`, `+ Add` (`PMC / PMRDA`).
+- **Editable Complaint Card (`.gt-card`):**
+  - Uppercase `SUBJECT`: Editable subject input (e.g., `No autos at Hinjawadi Phase I, Exit 2 on weekday mornings`).
+  - Editable letter body textarea with anonymized counts & time window.
+  - Bottom trust badges inside card: `9 reports · 8–10 AM` and `No names`.
+- **AI Quick-Edit Row:** 2 tactile secondary buttons: `🎤 Change by voice` and `✂ Make shorter` (rewrites via `POST /api/complaint`).
+- **Soft Mint Info Strip (`#E3F7ED`):** `When the office replies, you'll see "Your report was heard" in the app.`
+- **`SEND IT YOUR WAY` 4-Button Grid (`grid-cols-4 gap-2`):**
+  1. `Email` (`mailto:support@punerimetro.in,complaints@pmpml.org?subject=...&body=...`)
+  2. `Post on X` (`https://twitter.com/intent/tweet?text=...`)
+  3. `WhatsApp` (`https://wa.me/?text=...`)
+  4. `Copy` (copies to clipboard with toast confirmation)
+- **Footer Disclaimer:** `GharTak never sends complaints by itself.`
+Prompt 4 — PC Desktop Portals (City Desk & Team Console) + Backend Civic/Moderation API RoutesPaste this final prompt to build the PC-optimized desktop portals (/desk/* and /team/*) with every exact chart, heatmap, moderation queue, Gemini Marathi/Hindi reply preview, and backend API route shown on Pages 2–7 of your design deck.   MarkdownNow build the **PC-Optimized Desktop Web Portals** (**GharTak City Desk** at `/desk/*` and **GharTak Team Console** at `/team`) along with all supporting Express + Firestore + Gemini backend endpoints, matching every component, color, chart, and table in the desktop UI screens 1:1.
+
+---
+
+### 1. SHARED DESKTOP SHELL (`web/src/components/DesktopSidebar.tsx`)
+
+- Full-viewport desktop flex layout: fixed **`228px` Night Ink `#1B1B3A` left sidebar** + scrollable **`#FFF8F0` Chai Cream right workspace** (`padding: 28px 32px`, max-width `1360px`).
+- **City Desk Variant (`/desk/*`):**
+  - Top Brand Lockup: Pink Line `#D6146E` squircle badge with white mini Taku metro icon + bold white `GharTak` + Pink subtitle `City Desk`.
+  - Sidebar Navigation Items (active state = solid Pink Line `#D6146E` rounded pill with white bold text):
+    1. `Report card` (`/desk`)
+    2. `Exits` (`/desk/exits/hinjawadi-ph1-exit-2`)
+    3. `Feeder buses` (`/desk/feeders`)
+    4. `Lifts and stairs` (`/desk/lifts`)
+    5. `Reply to riders` (`/desk/replies` — includes right Auto Orange `#FF8A00` circular unread badge e.g. `4`)
+  - Bottom Pinned Privacy Box (`#25254A` rounded-xl, `padding: 14px`): Shield icon + white bold `Privacy First` + muted gray `Only counts, places and times. Never rider names or photos.`
+- **Team Console Variant (`/team/*`):**
+  - Same `#1B1B3A` sidebar, but active nav item uses **Team Purple `#6C47FF`** pill!
+  - Top Lockup: `GharTak` + `Team console`.
+  - Nav Items: `Report check` (active purple), `Station info`, `Offices and access`, `Gemini usage`.
+  - Bottom Pinned Box: `Team only` — `Hidden reports never reach the map or the report card.`
+
+---
+
+### 2. PC SCREEN 01: CITY DESK OFFICIAL SIGN-IN (`/desk/login` — `web/src/pages/desk/DeskLogin.tsx`)
+
+- Full-screen 2-column desktop split:
+  - **Left Column (`#1B1B3A` Night Ink hero):**
+    - Brand badge `GharTak City Desk`.
+    - Large Display Headline (`40px` ExtraBold white): `See what riders face. Fix it faster.`
+    - Subtitle: `Every week: which exits have no autos, late feeder buses, broken lifts and confusing signs, by hour. Counts only, never names.`
+    - 4 Partner Agency Pills: `Pune IT City Metro`, `PMPML`, `PMC / PMRDA`, `Hinjewadi companies`.
+    - `3 ROLES` info strip: `Viewer (sees report card)` · `Responder (replies, marks Fixed)` · `GharTak team (checks reports, data)`.
+  - **Right Column (`#FFF8F0` Chai Cream with centered white `.gt-card`):**
+    - Title: `Sign in for officials` + subtitle `Only invited office emails can open City Desk. Riders never need an account.`
+    - Button: `Continue with Google` (Firebase Auth Google provider + instant "Demo Official Access" mode if Firebase Auth isn't configured in preview).
+    - Divider: `OR WORK EMAIL LINK`.
+    - Input placeholder `name@punerimetro.in` + Pink Line `.gt-btn`: `Send me a sign-in link →`.
+
+---
+
+### 3. PC SCREEN 02: WEEKLY REPORT CARD · PINK LINE (`/desk` — `web/src/pages/desk/WeeklyReportCard.tsx`)
+
+- **Top Header Bar:**
+  - Left: `Weekly report card · Pink Line` (`28px` ExtraBold `#1B1B3A`) + subtitle `What riders told us, so you know what to fix first`.
+  - Right Controls: Date range pill (`📅 24 – 30 Nov 2026`), Office filter dropdown (`🏢 All offices`), Pink Line `#D6146E` `.gt-btn` (`⬇ Download PDF` — triggers clean print/PDF export!).
+- **Row 1 — 4 KPI Cards (`grid-cols-4 gap-4`, all `.gt-card` with `2px solid #1B1B3A` & `0 4px 0 #1B1B3A`):**
+  1. White bg: `Rider reports` | `1,284` (`32px` ExtraBold) | Red `▲ 18% vs last week`
+  2. White bg: `Riders warned in time` | `9,870` | Green `saw a live tip before exit`
+  3. Soft Amber `#FFF6E0` bg: Orange `Top problem` | `No autos` | `46% of all reports`
+  4. Soft Mint `#E3F7ED` bg: Green `Fixed after reports` | `3 places` | `riders told "report heard"`
+- **Row 2 — 2-Column Analytics Grid (`grid-cols-12 gap-5`):**
+  - **Left (`col-span-7`, `.gt-card`):** `Top problem exits this week` + right blue link `See all →`.
+    - Horizontal capsule bar chart (bars have `1.5px solid #1B1B3A` stroke & rounded caps on `#F3F4F6` tracks; each row is clickable to open `/desk/exits/:id`):
+      - `Hinjawadi Ph I · Exit 2` (`No autos · 8–10 AM`) — Pink `#D6146E` — `46`
+      - `Wakad Chowk · Exit 1` (`Feeder bus late · 6–7 PM`) — Sky Blue `#1F6FED` — `31`
+      - `District Court` (`Line-change confusion`) — Purple `#6C47FF` — `24`
+      - `Maan` (`Lift not working`) — Auto Orange `#FF8A00` — `12`
+  - **Right (`col-span-5`, `.gt-card`):** `When problems happen`
+    - 5×6 Interactive Heatmap Grid (`Mon`–`Fri` rows × `7am`, `8am`, `9am`, `5pm`, `6pm`, `7pm` columns) with rounded pink cells ranging from `#FCE7F3` (few) to `#A80D54` (many), hover tooltips showing exact count, and bottom legend `Few [][][][] Many reports`.
+- **Row 3 — 2-Column Action Grid (`grid-cols-12 gap-5`):**
+  - **Left (`col-span-7`, `.gt-card`):** `Reply to riders · they see it in the app`
+    - Soft cream tinted rows with colored square icons + right status pills/action button:
+      - Green bus icon: `PMPML: feeder stop moved closer to Wakad Chowk exit` — Mint pill `Fixed`
+      - Orange lift icon: `Metro: Maan lift repair booked for Tuesday` — Amber pill `In progress`
+      - Red auto icon: `Hinjawadi Ph I Exit 2: no autos (46 reports)` — Night Ink `#1B1B3A` button `Reply` (navigates to `/desk/replies`)
+  - **Right (`col-span-5`, Solid Night Ink `#1B1B3A` card with `box-shadow: 0 5px 0 #D6146E`, `rounded-2xl`):**
+    - Sparkle icon + gold uppercase `GEMINI SUGGESTS` (live-generated via `POST /api/civic-brief` using `gemini-4-hydrogen`).
+    - Bold white recommendation: `Add a shared-auto stand or a 8–10 AM feeder run at Hinjawadi Ph I, Exit 2.`
+    - Muted body: `Reports peak Tue and Thu, 8–9 AM. 3 nearby companies have office shuttles at the same time.`
+    - Bottom 2 buttons: Pink Line `#D6146E` `Send to PMC / PMRDA` + bordered dark button `Share with companies`.
+
+---
+
+### 4. PC SCREEN 03: EXIT DETAIL ANALYTICS (`/desk/exits/:exitId` — `web/src/pages/desk/ExitDetail.tsx`)
+
+- Breadcrumb: `Report card > Exits > Hinjawadi Ph I · Exit 2`.
+- Header Row: Left `Hinjawadi Phase I · Exit 2` + red pill `Needs action`; Right Go Green `.gt-btn` `✓ Mark fixed` + Pink Line `.gt-btn` `Reply to riders`.
+- **Row 1 — 4 KPI Cards:** `Reports this week` (`46`, `▲ 12 vs last week`), `Worst time` (`8–9 AM`, `Tue and Thu worst`), `Riders who asked first` (`~310`, `"auto at Ph I?" searches`), Soft Amber card `Same problem` (`5 weeks`, `in a row`).
+- **Row 2 (2-Column `col-span-7` / `col-span-5`):**
+  - Left: `Reports by hour · this week` vertical bar chart (`6 AM` to `11 PM`, `8–9 AM peak` highlight, Pink `#D6146E` bars for `No autos` + Sky Blue `#1F6FED` bars for `Bus late`, top-right legend).
+  - Right: `What riders said` horizontal percentage bars (`No autos` 78%, `Feeder bus late` 15%, `Fare too high` 7%) + `IN THEIR WORDS · NO NAMES` anonymous quote cards (`"एक्झिट २ ला रिक्षा नाहीत"` / `No autos at Exit 2 · Tue 8:42 AM`; `"Waited 20 min, walked to Phase 2"` / `Thu 8:15 AM`).
+- **Row 3 (2-Column `col-span-6` / `col-span-6`):**
+  - Left: `● Live right now · vanish in 30 min` live Firestore alert rows with ticking red/green expiry countdowns (`18 min left`, `26 min left`).
+  - Right: `What happened so far` colored-dot audit timeline with dates (`27 Oct`, `18 Nov`, `19 Nov`, `—`).
+
+---
+
+### 5. PC SCREEN 04: REPLY TO RIDERS (`/desk/replies` — `web/src/pages/desk/ReplyToRiders.tsx`)
+
+- Header: `Reply to riders` + `4 problems waiting for a reply`.
+- **3-Column Workspace:**
+  - **Column 1 (Queue):** Selectable list of waiting problems (`Hinjawadi Ph I · Exit 2 — No autos · 46 reports`, `Wakad Chowk · Exit 1 — Feeder bus late · 31 reports`, `District Court — Line-change confusion · 24`, `Maan — Lift not working · 12`).
+  - **Column 2 (Composer `.gt-card`):**
+    - `STATUS FOR RIDERS` 3-way selector: `Heard`, `Working on it`, `✓ Fixed`.
+    - `MESSAGE (ENGLISH)` editable textarea + caption `Gemini will also write it in मराठी and हिंदी. You check before sending.`
+    - `मराठी PREVIEW` auto-translated editable box (live debounced translation via `POST /api/desk/translate` using `gemini-4-hydrogen`, plus a `हिंदी` tab).
+    - Bottom Submit Row: `Riders of this exit see it` + primary button `✓ Send reply` (writes to Firestore `replies/` via `POST /api/desk/replies`, immediately surfacing in the Rider App's `Helpers` & `Home` screens!).
+  - **Column 3 (`WHAT RIDERS SEE` Live Mobile Preview):**
+    - Phone-style preview card showing exactly what riders see: `Hinjawadi Ph I · Exit 2`, green `✔ Your report was heard`, Marathi message, `- Pune IT City Metro · today`, green tip `Feeder bus stop: 100 m left`, and `PROGRESS` stepper (`Heard → Working → Fixed`).
+
+---
+
+### 6. PC SCREEN 05: GHARTAK TEAM CONSOLE (`/team` — `web/src/pages/team/TeamConsole.tsx`)
+
+- Uses Purple-accented `DesktopSidebar`.
+- **Header Row:** `Report check · live` + subtitle `Most reports are checked automatically. You only see the unsure ones.` Right 2 stat pills: Mint `Auto-kept today: 212`, Blush `Auto-hidden today: 14`.
+- **4 Automated Guardrail Chips Row:**
+  - `📍 Near the station (under 500 m)`
+  - `👥 2+ riders agree = strong`
+  - `✨ Gemini: makes sense, not abuse`
+  - `⏳ Max 1 report / 5 min per phone`
+- **Main Split Grid (`col-span-8` / `col-span-4`):**
+  - **Left Card (`Unsure reports · 4`):** Moderation table with columns `REPORT`, `NEAR?`, `AGREE`, `GEMINI CHECK`, `ACTION`:
+    - Normal unsure rows show distance (`✓ 40 m`), agree count, Gemini verdict (`✓ makes sense` or `? photo unclear`), and Go Green `Keep` + White `Hide` buttons calling `POST /api/team/reports/:id`.
+    - Spam row (`"Free phones, come fast"`, `× 6 km`, `0`, `× looks like spam`) highlighted in soft `#FEECEC` red with solid red `Auto-hidden` pill.
+    - Bottom Lavender `#F1EDFF` info box: `Hide = gone from everyone's map and not counted in the report card. Kept = shows for 30 min, then only the count stays (no text, no phone).`
+  - **Right Card (`Station info` Live Editor with green `Open` badge):**
+    - Station dropdown selector (`Hinjawadi Phase I` — loads real data from `GET /api/stations`).
+    - `EXITS` editable rows (`Exit 1 · Hinjewadi Rd` — green `Lift` toggle; `Exit 2 · Bus stop side` — amber `Stairs only` toggle).
+    - `TRAINS AND FARES` inputs (`Every: 5–8 min`, `Last train: 10:30 PM`).
+    - Footer timestamp `Last checked by team · 30 Nov 2026` + Purple `#6C47FF` `.gt-btn`: `Save to stations.json` (`POST /api/team/stations`).
+
+---
+
+### 7. BACKEND API ENDPOINTS TO ADD/VERIFY IN `server/index.js`
+
+Ensure all routes exist cleanly with Firestore + safe in-memory fallback (so local & Cloud Run preview never crash):
+- `POST /api/report/:id/confirm` (`Me too` — increments `confirmations`)
+- `POST /api/report/:id/resolve` (`Autos here now` — resolves/updates exit status)
+- `GET /api/replies` (returns public agency replies for rider `"Your report was heard"` feed)
+- `GET /api/desk/report-card?week=&office=` (returns weekly KPIs, top problem exits, Mon–Fri hourly heatmap, recent replies)
+- `GET /api/desk/exits/:id` (returns exit KPIs, hourly bar breakdown, anonymized rider quotes, live 30-min alerts, timeline)
+- `POST /api/desk/translate` (uses `gemini-4-hydrogen` to translate official English reply into natural Marathi + Hindi)
+- `POST /api/desk/replies` (saves official reply + status `heard | working | fixed` to `replies/` collection)
+- `GET /api/team/reports` & `POST /api/team/reports/:id` (`keep` / `hide` moderation actions)
+- `POST /api/team/stations` (updates verified station exit/lift/train metadata)
+
+Run `npm run build` across both `web/` and `server/`, verify zero TypeScript errors, verify `360px` mobile width has zero horizontal overflow across `mr`, `hi`, and `en`, and verify `/`, `/map`, `/trips`, `/helpers`, `/plan`, `/guide`, `/report`, `/night`, `/desk`, and `/team` all render cleanly.
+Quick Execution Order ChecklistPaste Prompt 1 → confirm Baloo 2, #FFF8F0 Chai Cream, #1B1B3A tactile borders/shadows, Taku mascot, and the 2-step onboarding screens render cleanly.Paste Prompt 2 → test mobile responsiveness at 360px–430px across all 4 bottom-nav tabs (Home, Live map, My trips, Helpers), Extra Help, and Night mode.Paste Prompt 3 → test end-to-end voice/text PLAN (confirming single-turn Metro + PMPML bus numbers + exact Pune RTA auto fare), GUIDE camera + Demo Sample Sign reroute, REPORT → Thank you, helper! → Complaint ready.Paste Prompt 4 → open /desk and /team on a PC browser, send a City Desk reply in English + Marathi, and confirm "Your report was heard" appears immediately in the mobile Rider App's Helpers tab.

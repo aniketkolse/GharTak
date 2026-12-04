@@ -1,0 +1,230 @@
+:root {
+  /* =====================================================================
+     GharTak Luxury Civic Design System — Impeccable 60-30-10 Token Scale
+     Pune Metro Line 3 (Pink Line) + Maha Metro + PMPML + RTA Auto
+     ===================================================================== */
+
+  /* 10% Signature Brand & Semantic Accents */
+  --pink: #D6146E;
+  --pink-deep: #B50D5B;
+  --pink-mid: #EC4899;
+  --pink-cheek: #FF9EC5;
+  --blue: #1D63D8;
+  --blue-deep: #154BB0;
+  --orange: #D96B00;
+  --orange-ink: #8A4300;
+  --green: #0A7B4A;
+  --green-halo: #159960;
+  --red: #D92D20;
+  --violet: #5B3BE0;
+  --yellow: #F7C948;
+
+  /* 60% Calm Neutral Canvas + 30% Crisp Structural Surfaces */
+  --ink: #161622;
+  --slate: #222334;
+  --muted: #5D5E72;
+  --cream: #FAF8F9;
+  --white: #FFFFFF;
+  --track: #F2EFF3;
+  --line: #E6E0E5;
+  --map-bg: #F3F5F2;
+  --map-park: #D9EAD3;
+  --night-bg: #141424;
+  --night-card: #1F1F33;
+  --night-card-deep: #2A2A42;
+
+  /* Restrained Semantic Surface Tints */
+  --pink-soft: #FDF1F7;
+  --blue-soft: #EEF4FF;
+  --orange-soft: #FFF5E8;
+  --green-soft: #EAF8F1;
+  --red-soft: #FEF0EF;
+  --violet-soft: #F2EFFE;
+  --yellow-soft: #FFF9E4;
+  --aqua-line: #0E7490;
+  --aqua-line-soft: #E5F6FA;
+  --navy: #0F1B33;
+  --navy-deep: #091224;
+  --navy-surface: #182848;
+  --navy-line: #273B63;
+  --navy-muted: #B6C3DC;
+  --teal: #0F766E;
+  --teal-soft: #E6F7F5;
+
+  /* Typography — Crisp Geometric Sans + Devanagari + Tabular Mono */
+  --font-ui: 'Plus Jakarta Sans', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif;
+  --font-devanagari: 'Noto Sans Devanagari', 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-display: var(--font-ui);
+  --font-body: var(--font-ui);
+  --font-indic: var(--font-devanagari);
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  /* Type Scale & Ergonomic Touch Targets */
+  --font-scale: 1;
+  --text-scale: 1;
+  --font-display-size: 28px;
+  --font-title-size: 20px;
+  --font-size-base: 16px;
+  --font-line-height-base: 1.5;
+  --touch-target-min: 44px;
+  --action-pill-height: 48px;
+  --page-max-width: 1440px;
+
+  /* Single-Level Hairline Borders & Multi-Layer Soft Shadows */
+  --outline: 1px solid var(--line);
+  --outline-thin: 1px solid var(--line);
+  --outline-strong: 1.5px solid var(--ink);
+  --shadow-hard: 0 8px 24px rgba(22, 22, 34, 0.06), 0 1px 3px rgba(22, 22, 34, 0.04);
+  --shadow-hard-small: 0 2px 8px rgba(22, 22, 34, 0.04), 0 1px 2px rgba(22, 22, 34, 0.03);
+  --shadow-hard-pink: 0 10px 24px rgba(214, 20, 110, 0.18), 0 2px 6px rgba(22, 22, 34, 0.06);
+  --shadow-sm: var(--shadow-hard-small);
+  --shadow-md: var(--shadow-hard);
+
+  --radius-card: 20px;
+  --radius-hero: 26px;
+  --radius-row: 14px;
+  --radius-button: 14px;
+  --radius-icon: 12px;
+  --radius-sheet: 26px;
+  --radius-pill: 999px;
+
+  /* Compatibility Semantic Aliases */
+  --color-pink-line: var(--pink);
+  --color-pink-light: var(--pink-mid);
+  --color-pink-deep: var(--pink-deep);
+  --color-pink-tint: var(--pink-soft);
+  --color-pink-pill: var(--pink-soft);
+  --color-pink-border: var(--pink-mid);
+
+  --color-sky-blue: var(--blue);
+  --color-sky-blue-deep: var(--blue-deep);
+  --color-blue-tint: var(--blue-soft);
+
+  --color-auto-orange: var(--orange);
+  --color-orange-tint: var(--orange-soft);
+  --color-orange-ink: var(--orange-ink);
+
+  --color-go-green: var(--green);
+  --color-go-green-deep: var(--green);
+  --color-green-tint: var(--green-soft);
+
+  --color-alert-red: var(--red);
+  --color-red-tint: var(--red-soft);
+
+  --color-night-ink: var(--ink);
+  --color-night-ink-soft: var(--night-card);
+  --color-night-canvas-alt: var(--night-card-deep);
+  --color-text-muted: var(--muted);
+
+  --color-chai-cream: var(--cream);
+  --color-backdrop-warm: var(--track);
+  --color-warm-ivory: var(--yellow-soft);
+  --color-surface-white: var(--white);
+  --color-pure-white: var(--white);
+  --color-track-gray: var(--track);
+
+  --color-team-purple: var(--violet);
+  --color-team-purple-deep: var(--violet);
+  --color-purple-tint: var(--violet-soft);
+  --color-helper-gold: var(--yellow);
+  --color-warning-banner: var(--yellow-soft);
+
+  --color-purple-line: var(--violet);
+  --color-purple-line-soft: var(--violet-soft);
+  --color-aqua-line: var(--aqua-line);
+  --color-aqua-line-soft: var(--aqua-line-soft);
+
+  --color-hairline: var(--line);
+  --color-mist: var(--track);
+
+  --color-text-primary: var(--ink);
+  --color-text-secondary: var(--muted);
+  --color-text-tertiary: var(--muted);
+  --color-text-on-accent: var(--white);
+  --color-text-on-dark: var(--white);
+  --color-text-white: var(--white);
+
+  --color-surface-base: var(--ink);
+  --color-surface-muted: var(--cream);
+  --color-surface-raised: var(--white);
+  --color-surface-subtle: var(--yellow-soft);
+  --color-surface-strong: var(--yellow);
+  --color-surface-warm: var(--track);
+  --color-card: var(--white);
+  --color-border: var(--line);
+  --color-night-elevated: var(--night-card);
+  --color-ink-subtle: var(--muted);
+
+  --color-metro-pink: var(--pink);
+  --color-metro-pink-pill: var(--pink-soft);
+  --color-metro-pink-soft: var(--pink-soft);
+  --color-metro-blue: var(--blue);
+  --color-metro-blue-soft: var(--blue-soft);
+  --color-auto-orange-soft: var(--orange-soft);
+  --color-senior-green: var(--green);
+  --color-senior-green-soft: var(--green-soft);
+  --color-alert-red-soft: var(--red-soft);
+  --color-gold-badge: var(--yellow);
+  --color-gold-soft: var(--yellow-soft);
+  --color-gold-ink: var(--orange-ink);
+  --color-helper-purple: var(--violet);
+  --color-helper-purple-soft: var(--violet-soft);
+
+  --color-accent-pink: var(--pink);
+  --color-accent-pink-soft: var(--pink-soft);
+  --color-accent-blue: var(--blue);
+  --color-accent-blue-soft: var(--blue-soft);
+  --color-accent-orange: var(--orange);
+  --color-accent-orange-soft: var(--orange-soft);
+  --color-status-ok: var(--green);
+  --color-status-ok-soft: var(--green-soft);
+  --color-status-danger: var(--red);
+  --color-status-danger-soft: var(--red-soft);
+  --color-status-warn: var(--orange);
+  --color-status-warn-soft: var(--yellow-soft);
+  --color-accent-warn: var(--orange);
+  --color-accent-strong: var(--yellow);
+  --color-accent-plan: var(--blue);
+  --color-accent-plan-soft: var(--blue-soft);
+  --color-accent-purple: var(--violet);
+  --color-accent-aqua: var(--aqua-line);
+  --color-border-subtle: var(--line);
+  --color-border-strong: var(--ink);
+
+  --color-map-station-light-pink: var(--pink-mid);
+  --color-map-station-pink: var(--pink);
+  --color-map-target-dark-pink: var(--pink);
+  --color-map-nearest-dark-pink: var(--pink);
+  --color-map-user-blue: var(--blue);
+  --color-map-user-blue-halo: rgba(29, 99, 216, 0.22);
+
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 20px;
+  --radius-xl: 24px;
+  --radius-2xl: 32px;
+  --radius-cards: var(--radius-card);
+  --radius-buttons: var(--radius-button);
+  --radius-xs: 10px;
+  --radius-nav: 18px;
+  --spacing-8: 8px;
+  --border-ink: var(--outline);
+  --shadow-tactile: var(--shadow-hard);
+  --shadow-tactile-sm: var(--shadow-hard-small);
+  --shadow-tactile-lg: var(--shadow-hard);
+  --shadow-tactile-pink: var(--shadow-hard-pink);
+}
+
+html[data-text-scale='md'] {
+  --font-scale: 1.06;
+  --text-scale: 1.06;
+  --font-size-base: 17px;
+  --touch-target-min: 48px;
+}
+
+html[data-text-scale='lg'] {
+  --font-scale: 1.14;
+  --text-scale: 1.14;
+  --font-size-base: 18px;
+  --touch-target-min: 50px;
+}

@@ -1,0 +1,746 @@
+{
+  "schemaVersion": "1.0.0",
+  "lastUpdated": "2026-12-02",
+  "note": "Only routes verified from the bundled Line 3 dataset or published PMPML Metro Shuttle announcements. Never invent a route number.",
+  "routes": [
+    {
+      "routeNumber": "113-F",
+      "displayName": "113-F",
+      "kind": "metro-feeder",
+      "origin": "Balewadi Phata Metro Station",
+      "destination": "Baner Gaon & Baner Pashan Link Road",
+      "viaStops": [],
+      "connectedStationIds": [
+        "balewadi-phata"
+      ],
+      "boardingPoint": "Gate A (Lift & Baner Road Feeder Bus)",
+      "frequency": "Every 8–12 min",
+      "tripsPerDay": null,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:45"
+      },
+      "source": "bundled-verified"
+    },
+    {
+      "routeNumber": "A1-F1",
+      "displayName": "A1-F1",
+      "kind": "metro-feeder",
+      "origin": "Aundh Metro Station",
+      "destination": "Parihar Chowk, Westend Mall & Sangvi",
+      "viaStops": [],
+      "connectedStationIds": [
+        "aundh"
+      ],
+      "boardingPoint": "Exit 1 (University Road Lift)",
+      "frequency": "Every 10 min",
+      "tripsPerDay": null,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:45"
+      },
+      "source": "bundled-verified"
+    },
+    {
+      "routeNumber": "B1-F1",
+      "displayName": "B1-F1",
+      "kind": "metro-feeder",
+      "origin": "R K Laxman Museum Metro Station",
+      "destination": "Balewadi Gaon & High Street",
+      "viaStops": [],
+      "connectedStationIds": [
+        "rk-laxman-museum"
+      ],
+      "boardingPoint": "Exit 1 (Museum Side Lift)",
+      "frequency": "Every 12 min",
+      "tripsPerDay": null,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:45"
+      },
+      "source": "bundled-verified"
+    },
+    {
+      "routeNumber": "B2-F1",
+      "displayName": "B2-F1",
+      "kind": "metro-feeder",
+      "origin": "Balewadi High Street Metro Station",
+      "destination": "Balewadi High Street & Baner Road",
+      "viaStops": [],
+      "connectedStationIds": [
+        "balewadi-high-street"
+      ],
+      "boardingPoint": "Exit 1 (High Street Walk)",
+      "frequency": "Every 10–15 min",
+      "tripsPerDay": null,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:45"
+      },
+      "source": "bundled-verified"
+    },
+    {
+      "routeNumber": "DC-F1",
+      "displayName": "DC-F1",
+      "kind": "metro-feeder",
+      "origin": "District Court Metro Station",
+      "destination": "PMC Bhavan & Shaniwar Wada",
+      "viaStops": [],
+      "connectedStationIds": [
+        "district-court"
+      ],
+      "boardingPoint": "Exit 1 (Line 1/2 Interchange Footbridge ~150m)",
+      "frequency": "Every 8 min",
+      "tripsPerDay": null,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:55"
+      },
+      "source": "bundled-verified"
+    },
+    {
+      "routeNumber": "H1-F1",
+      "displayName": "H1-F1",
+      "kind": "metro-feeder",
+      "origin": "Hinjawadi Phase I Metro Station",
+      "destination": "Phase I IT Park & Xion Mall",
+      "viaStops": [],
+      "connectedStationIds": [
+        "hinjawadi-ph1"
+      ],
+      "boardingPoint": "Exit 1 (Feeder Bus)",
+      "frequency": "Every 8–10 min",
+      "tripsPerDay": null,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:45"
+      },
+      "source": "bundled-verified"
+    },
+    {
+      "routeNumber": "H1-F3",
+      "displayName": "H1-F3",
+      "kind": "metro-feeder",
+      "origin": "Padmabhushan Chowk Metro Station",
+      "destination": "Phase I IT Park Inner Loop",
+      "viaStops": [],
+      "connectedStationIds": [
+        "padmabhushan-chowk"
+      ],
+      "boardingPoint": "Exit 1 (Lift & Bus Stop)",
+      "frequency": "Every 12 min",
+      "tripsPerDay": null,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:40"
+      },
+      "source": "bundled-verified"
+    },
+    {
+      "routeNumber": "H2-F1",
+      "displayName": "H2-F1",
+      "kind": "metro-feeder",
+      "origin": "Hinjawadi Phase II - Circle I Metro Station",
+      "destination": "Blue Ridge & Marunji Road",
+      "viaStops": [],
+      "connectedStationIds": [
+        "hinjawadi-ph2"
+      ],
+      "boardingPoint": "Exit 1 (Office Shuttles & Feeder Bus)",
+      "frequency": "Every 10 min",
+      "tripsPerDay": null,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:45"
+      },
+      "source": "bundled-verified"
+    },
+    {
+      "routeNumber": "H2-F2",
+      "displayName": "H2-F2",
+      "kind": "metro-feeder",
+      "origin": "Maan - MIDC Circle, Phase II Metro Station",
+      "destination": "Quadron & Infosys Circle",
+      "viaStops": [],
+      "connectedStationIds": [
+        "maan-midc-circle"
+      ],
+      "boardingPoint": "Exit 1 (MIDC Feeder Bay)",
+      "frequency": "Every 10–12 min",
+      "tripsPerDay": null,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:45"
+      },
+      "source": "bundled-verified"
+    },
+    {
+      "routeNumber": "H2-Loop",
+      "displayName": "H2-Loop",
+      "kind": "metro-feeder",
+      "origin": "Hinjawadi Phase II - Circle II Metro Station",
+      "destination": "Wipro Campus, Infosys Phase 2, Tech Mahindra",
+      "viaStops": [],
+      "connectedStationIds": [
+        "hinjawadi-ph2-circle2"
+      ],
+      "boardingPoint": "Exit 1 (Wipro Circle Feeder Bus)",
+      "frequency": "Every 8–12 min",
+      "tripsPerDay": null,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:45"
+      },
+      "source": "bundled-verified"
+    },
+    {
+      "routeNumber": "H3-F1",
+      "displayName": "H3-F1",
+      "kind": "metro-feeder",
+      "origin": "Maan Metro Station",
+      "destination": "Megapolis Circle & TCS Phase 3",
+      "viaStops": [],
+      "connectedStationIds": [
+        "maan"
+      ],
+      "boardingPoint": "Gate A (Maan Depot & Lift)",
+      "frequency": "Every 10–15 min",
+      "tripsPerDay": null,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:45"
+      },
+      "source": "bundled-verified"
+    },
+    {
+      "routeNumber": "M1-F1",
+      "displayName": "M1-F1",
+      "kind": "metro-feeder",
+      "origin": "Sports Complex, Mahalunge Metro Station",
+      "destination": "Mahalunge Gaon & Nande",
+      "viaStops": [],
+      "connectedStationIds": [
+        "balewadi-stadium"
+      ],
+      "boardingPoint": "Exit 1 (Stadium Gate)",
+      "frequency": "Every 15 min",
+      "tripsPerDay": null,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:40"
+      },
+      "source": "bundled-verified"
+    },
+    {
+      "routeNumber": "MS-31",
+      "displayName": "Metro Shuttle 31",
+      "kind": "metro-feeder",
+      "origin": "Pimpri",
+      "destination": "Wakad Chowk Metro Station",
+      "viaStops": [
+        "Pimpri",
+        "Chinchwad",
+        "Wakad"
+      ],
+      "connectedStationIds": [
+        "wakad-chowk"
+      ],
+      "boardingPoint": "Wakad Chowk Exit 1 — PMPML feeder bay",
+      "frequency": "Every 20–25 min",
+      "tripsPerDay": 40,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:00"
+      },
+      "source": "bundled-verified",
+      "sourceRef": "feeders-nov"
+    },
+    {
+      "routeNumber": "MS-41",
+      "displayName": "Metro Shuttle 41",
+      "kind": "metro-feeder",
+      "origin": "Maan MIDC Circle Phase 2 Metro Station",
+      "destination": "Nilsoft Company / Infosys Phase 3 (extended to TCS Maan)",
+      "viaStops": [
+        "Nilsoft Company",
+        "Infosys Phase 3",
+        "TCS Maan"
+      ],
+      "connectedStationIds": [
+        "maan-midc-circle",
+        "maan"
+      ],
+      "boardingPoint": "Maan MIDC Circle Exit 1 — feeder bay",
+      "frequency": "Every 15–20 min",
+      "tripsPerDay": 40,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:00"
+      },
+      "source": "bundled-verified",
+      "sourceRef": "feeders-nov"
+    },
+    {
+      "routeNumber": "MS-50",
+      "displayName": "Metro Shuttle 50",
+      "kind": "metro-feeder",
+      "origin": "MITCON Balewadi Metro Station",
+      "destination": "Chandegaon (extended)",
+      "viaStops": [
+        "Chandegaon"
+      ],
+      "connectedStationIds": [
+        "mitcon-balewadi"
+      ],
+      "boardingPoint": "MITCON Balewadi Exit 1 — feeder bay",
+      "frequency": "Every 20–30 min",
+      "tripsPerDay": 30,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "21:30"
+      },
+      "source": "bundled-verified",
+      "sourceRef": "feeders-nov"
+    },
+    {
+      "routeNumber": "MS-52",
+      "displayName": "Metro Shuttle 52",
+      "kind": "metro-feeder",
+      "origin": "Chinchwad Gaon",
+      "destination": "Wakad Chowk Metro Station",
+      "viaStops": [
+        "Dange Chowk",
+        "Wakad Datta Mandir",
+        "Kokane Chowk"
+      ],
+      "connectedStationIds": [
+        "wakad-chowk"
+      ],
+      "boardingPoint": "Wakad Chowk Exit 1 — PMPML feeder bay",
+      "frequency": "Every 25–30 min",
+      "tripsPerDay": 40,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:00"
+      },
+      "source": "bundled-verified",
+      "sourceRef": "feeders-new"
+    },
+    {
+      "routeNumber": "MS-53",
+      "displayName": "Metro Shuttle 53",
+      "kind": "metro-feeder",
+      "origin": "Pimple Gurav",
+      "destination": "Wakad Chowk Metro Station",
+      "viaStops": [
+        "Kokane Chowk"
+      ],
+      "connectedStationIds": [
+        "wakad-chowk"
+      ],
+      "boardingPoint": "Wakad Chowk Exit 1 — PMPML feeder bay",
+      "frequency": "Every 25–30 min",
+      "tripsPerDay": 40,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:00"
+      },
+      "source": "bundled-verified",
+      "sourceRef": "feeders-new"
+    },
+    {
+      "routeNumber": "MS-54",
+      "displayName": "Metro Shuttle 54",
+      "kind": "metro-feeder",
+      "origin": "Pimple Gurav",
+      "destination": "Wakad Chowk Metro Station",
+      "viaStops": [
+        "Pimple Saudagar",
+        "Kalewadi"
+      ],
+      "connectedStationIds": [
+        "wakad-chowk"
+      ],
+      "boardingPoint": "Wakad Chowk Exit 1 — PMPML feeder bay",
+      "frequency": "Every 25–30 min",
+      "tripsPerDay": 40,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:00"
+      },
+      "source": "bundled-verified",
+      "sourceRef": "feeders-new"
+    },
+    {
+      "routeNumber": "MS-55",
+      "displayName": "Metro Shuttle 55",
+      "kind": "metro-feeder",
+      "origin": "Mamurdi village",
+      "destination": "Wakad Chowk Metro Station",
+      "viaStops": [
+        "Mamurdi",
+        "Kiwale",
+        "Punawale"
+      ],
+      "connectedStationIds": [
+        "wakad-chowk"
+      ],
+      "boardingPoint": "Wakad Chowk Exit 1 — PMPML feeder bay",
+      "frequency": "Every 30 min",
+      "tripsPerDay": 40,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:00"
+      },
+      "source": "bundled-verified",
+      "sourceRef": "feeders-new"
+    },
+    {
+      "routeNumber": "MS-56",
+      "displayName": "Metro Shuttle 56",
+      "kind": "metro-feeder",
+      "origin": "Akurdi railway station",
+      "destination": "Wakad Chowk Metro Station",
+      "viaStops": [
+        "Akurdi",
+        "Nigdi",
+        "Punawale"
+      ],
+      "connectedStationIds": [
+        "wakad-chowk"
+      ],
+      "boardingPoint": "Wakad Chowk Exit 1 — PMPML feeder bay",
+      "frequency": "Every 25–30 min",
+      "tripsPerDay": 40,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:00"
+      },
+      "source": "bundled-verified",
+      "sourceRef": "feeders-new"
+    },
+    {
+      "routeNumber": "U1-F1",
+      "displayName": "U1-F1",
+      "kind": "metro-feeder",
+      "origin": "Savitribai Phule Pune University Metro Station",
+      "destination": "Senapati Bapat Road, JW Marriott & Gokhalenagar",
+      "viaStops": [],
+      "connectedStationIds": [
+        "pune-university"
+      ],
+      "boardingPoint": "Exit 2 (SB Road / E-Square Feeder)",
+      "frequency": "Every 10 min",
+      "tripsPerDay": null,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:45"
+      },
+      "source": "bundled-verified"
+    },
+    {
+      "routeNumber": "W1-F1",
+      "displayName": "W1-F1",
+      "kind": "metro-feeder",
+      "origin": "Wakad Chowk Metro Station",
+      "destination": "Wakad Societies & Datta Mandir Road",
+      "viaStops": [],
+      "connectedStationIds": [
+        "wakad-chowk"
+      ],
+      "boardingPoint": "Exit 1 (PMPML Feeder Hub)",
+      "frequency": "Every 8–10 min",
+      "tripsPerDay": null,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:50"
+      },
+      "source": "bundled-verified"
+    },
+    {
+      "routeNumber": "W2-F2",
+      "displayName": "W2-F2",
+      "kind": "metro-feeder",
+      "origin": "Wakad Chowk Metro Station",
+      "destination": "Pimple Saudagar & Kaspate Wasti",
+      "viaStops": [],
+      "connectedStationIds": [
+        "wakad-chowk"
+      ],
+      "boardingPoint": "Exit 1 (PMPML Feeder Hub)",
+      "frequency": "Every 10–12 min",
+      "tripsPerDay": null,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:45"
+      },
+      "source": "bundled-verified"
+    },
+    {
+      "routeNumber": "2",
+      "displayName": "2",
+      "kind": "city",
+      "origin": "Balewadi Phata Metro Station",
+      "destination": "Baner & Shivajinagar",
+      "viaStops": [],
+      "connectedStationIds": [
+        "balewadi-phata"
+      ],
+      "boardingPoint": "Gate A (Lift & Baner Road Feeder Bus)",
+      "frequency": "Every 15 min",
+      "tripsPerDay": null,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:30"
+      },
+      "source": "bundled-verified"
+    },
+    {
+      "routeNumber": "11",
+      "displayName": "11",
+      "kind": "city",
+      "origin": "Shivajinagar (Line 3 / Line 1) Metro Station",
+      "destination": "FC Road & Deccan",
+      "viaStops": [],
+      "connectedStationIds": [
+        "shivajinagar"
+      ],
+      "boardingPoint": "Exit 2 (PMPML Bus Hub & Wakdewadi)",
+      "frequency": "Every 8–10 min",
+      "tripsPerDay": null,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:50"
+      },
+      "source": "bundled-verified"
+    },
+    {
+      "routeNumber": "29",
+      "displayName": "29",
+      "kind": "city",
+      "origin": "Shivajinagar (Line 3 / Line 1) Metro Station",
+      "destination": "Swargate via JM Road",
+      "viaStops": [],
+      "connectedStationIds": [
+        "shivajinagar"
+      ],
+      "boardingPoint": "Exit 2 (PMPML Bus Hub & Wakdewadi)",
+      "frequency": "Every 10 min",
+      "tripsPerDay": null,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:45"
+      },
+      "source": "bundled-verified"
+    },
+    {
+      "routeNumber": "36",
+      "displayName": "36",
+      "kind": "city",
+      "origin": "Wakad Chowk Metro Station",
+      "destination": "Dange Chowk & Chinchwad",
+      "viaStops": [],
+      "connectedStationIds": [
+        "wakad-chowk"
+      ],
+      "boardingPoint": "Exit 1 (PMPML Feeder Hub)",
+      "frequency": "Every 15 min",
+      "tripsPerDay": null,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:30"
+      },
+      "source": "bundled-verified"
+    },
+    {
+      "routeNumber": "43",
+      "displayName": "43",
+      "kind": "city",
+      "origin": "Maan Bus Depot Metro Station",
+      "destination": "Katraj via Chandani Chowk",
+      "viaStops": [],
+      "connectedStationIds": [
+        "maan-bus-depot"
+      ],
+      "boardingPoint": "Exit 1 (PMPML Bus Depot)",
+      "frequency": "Every 15 min",
+      "tripsPerDay": null,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:50"
+      },
+      "source": "bundled-verified"
+    },
+    {
+      "routeNumber": "100",
+      "displayName": "100",
+      "kind": "city",
+      "origin": "Hinjawadi Phase II - Circle II Metro Station",
+      "destination": "Ma Na Pa via Wakad",
+      "viaStops": [],
+      "connectedStationIds": [
+        "hinjawadi-ph2-circle2"
+      ],
+      "boardingPoint": "Exit 1 (Wipro Circle Feeder Bus)",
+      "frequency": "Every 15 min",
+      "tripsPerDay": null,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:30"
+      },
+      "source": "bundled-verified"
+    },
+    {
+      "routeNumber": "103",
+      "displayName": "103",
+      "kind": "city",
+      "origin": "Agriculture College Metro Station",
+      "destination": "Model Colony & FC Road",
+      "viaStops": [],
+      "connectedStationIds": [
+        "agriculture-college"
+      ],
+      "boardingPoint": "Exit 1 (Ganeshkhind Road Lift)",
+      "frequency": "Every 12 min",
+      "tripsPerDay": null,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:45"
+      },
+      "source": "bundled-verified"
+    },
+    {
+      "routeNumber": "108",
+      "displayName": "108",
+      "kind": "city",
+      "origin": "Sakal Nagar Metro Station",
+      "destination": "Aundh & Pune University",
+      "viaStops": [],
+      "connectedStationIds": [
+        "sakal-nagar"
+      ],
+      "boardingPoint": "Exit 1 (Sakal Nagar Lift)",
+      "frequency": "Every 12 min",
+      "tripsPerDay": null,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:40"
+      },
+      "source": "bundled-verified"
+    },
+    {
+      "routeNumber": "113",
+      "displayName": "113",
+      "kind": "city",
+      "origin": "Mitcon Balewadi Metro Station",
+      "destination": "Balewadi Gaon & Baner",
+      "viaStops": [],
+      "connectedStationIds": [
+        "mitcon-balewadi"
+      ],
+      "boardingPoint": "Exit 1 (Mitcon Side Lift)",
+      "frequency": "Every 15 min",
+      "tripsPerDay": null,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:40"
+      },
+      "source": "bundled-verified"
+    },
+    {
+      "routeNumber": "114",
+      "displayName": "114",
+      "kind": "city",
+      "origin": "Aundh Metro Station",
+      "destination": "Pashan & NCL",
+      "viaStops": [],
+      "connectedStationIds": [
+        "aundh"
+      ],
+      "boardingPoint": "Exit 1 (University Road Lift)",
+      "frequency": "Every 15 min",
+      "tripsPerDay": null,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:30"
+      },
+      "source": "bundled-verified"
+    },
+    {
+      "routeNumber": "115",
+      "displayName": "115",
+      "kind": "city",
+      "origin": "Hinjawadi Phase I Metro Station",
+      "destination": "Wakad & Bhumkar Chowk",
+      "viaStops": [],
+      "connectedStationIds": [
+        "hinjawadi-ph1"
+      ],
+      "boardingPoint": "Exit 1 (Feeder Bus)",
+      "frequency": "Every 12 min",
+      "tripsPerDay": null,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:40"
+      },
+      "source": "bundled-verified"
+    },
+    {
+      "routeNumber": "115P",
+      "displayName": "115P",
+      "kind": "city",
+      "origin": "Maan Metro Station",
+      "destination": "Maan Gaon & Marunji",
+      "viaStops": [],
+      "connectedStationIds": [
+        "maan"
+      ],
+      "boardingPoint": "Gate A (Maan Depot & Lift)",
+      "frequency": "Every 15–20 min",
+      "tripsPerDay": null,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:30"
+      },
+      "source": "bundled-verified"
+    },
+    {
+      "routeNumber": "158",
+      "displayName": "158",
+      "kind": "city",
+      "origin": "District Court Metro Station",
+      "destination": "Pune Railway Station",
+      "viaStops": [],
+      "connectedStationIds": [
+        "district-court"
+      ],
+      "boardingPoint": "Exit 1 (Line 1/2 Interchange Footbridge ~150m)",
+      "frequency": "Every 10 min",
+      "tripsPerDay": null,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:50"
+      },
+      "source": "bundled-verified"
+    },
+    {
+      "routeNumber": "333",
+      "displayName": "333",
+      "kind": "city",
+      "origin": "Shivaji Chowk, Hinjawadi Metro Station",
+      "destination": "Marunji & Laxmi Chowk",
+      "viaStops": [],
+      "connectedStationIds": [
+        "shivaji-chowk-hinjawadi"
+      ],
+      "boardingPoint": "Exit 1 (Laxmi Chowk Feeder)",
+      "frequency": "Every 12–15 min",
+      "tripsPerDay": null,
+      "operatingWindow": {
+        "first": "06:00",
+        "last": "22:45"
+      },
+      "source": "bundled-verified"
+    }
+  ]
+}

@@ -1,0 +1,1135 @@
+{
+  "network": "Pune Metro Rail",
+  "primaryLine": "Pune Metro Line 3 (Pink Line)",
+  "lastUpdated": "2026-12-02",
+  "rtaAutoFare": {
+    "baseFareInr": 30,
+    "baseDistanceKm": 1.5,
+    "perKmInr": 20,
+    "nightSurchargePercent": 25,
+    "nightWindow": "00:00-05:00",
+    "ruleSummary": {
+      "en": "Pune RTA Auto Rule: ₹30 for first 1.5 km, ₹20/km after. +25% night surcharge applies strictly 12:00 AM – 5:00 AM.",
+      "mr": "पुणे RTA रिक्षा दर: पहिल्या १.५ किमीसाठी ₹३०, नंतर ₹२०/किमी. +२५% रात्रीचा दर फक्त रात्री १२ ते पहाटे ५ पर्यंत लागू.",
+      "hi": "पुणे RTA ऑटो नियम: पहले 1.5 किमी के लिए ₹30, फिर ₹20/किमी। +25% नाइट चार्ज केवल रात 12 से सुबह 5 बजे तक।"
+    }
+  },
+  "stations": [
+    {
+      "id": "maan",
+      "code": "PMR-01",
+      "lineId": "line-3-pink",
+      "name": {
+        "en": "Maan",
+        "mr": "माण",
+        "hi": "माण"
+      },
+      "aliases": [
+        "maan depot",
+        "hinjawadi phase 3",
+        "megapolis"
+      ],
+      "type": "elevated",
+      "status": "OPEN",
+      "lat": 18.5912,
+      "lng": 73.7024,
+      "frequencyEstimate": "About every 5–8 min",
+      "lastTrainTowardsDistrictCourt": "22:30",
+      "lastTrainTowardsMaan": "22:30",
+      "feederBusLastTime": "22:45",
+      "exits": [
+        "Gate A (Maan Depot & Lift)",
+        "Gate B (Megapolis Road Auto Stand)"
+      ],
+      "lifts": [
+        "Gate A",
+        "Gate B"
+      ],
+      "singleStaircaseWarning": false,
+      "interchange": [],
+      "feederBuses": [
+        {
+          "route": "PMPML H3-F1",
+          "to": "Megapolis Circle & TCS Phase 3",
+          "frequency": "Every 10–15 min",
+          "lastBus": "22:45"
+        },
+        {
+          "route": "PMPML 115P",
+          "to": "Maan Gaon & Marunji",
+          "frequency": "Every 15–20 min",
+          "lastBus": "22:30"
+        }
+      ],
+      "seniorNote": "Western terminal near Maan Depot. Ask guard near concourse lift at Gate A if boarding help is needed."
+    },
+    {
+      "id": "maan-midc-circle",
+      "code": "PMR-02",
+      "lineId": "line-3-pink",
+      "name": {
+        "en": "Maan - MIDC Circle, Phase II",
+        "mr": "माण - एमआयडीसी सर्कल, फेज-II",
+        "hi": "माण - एमआईडीसी सर्कल, फेज-II"
+      },
+      "aliases": [
+        "midc circle",
+        "phase 2 midc"
+      ],
+      "type": "elevated",
+      "status": "OPEN",
+      "lat": 18.5918,
+      "lng": 73.7115,
+      "frequencyEstimate": "About every 5–8 min",
+      "lastTrainTowardsDistrictCourt": "22:32",
+      "lastTrainTowardsMaan": "22:28",
+      "feederBusLastTime": "22:45",
+      "exits": [
+        "Exit 1 (MIDC Feeder Bay)",
+        "Exit 2 (Auto Stand)"
+      ],
+      "lifts": [
+        "Exit 1"
+      ],
+      "singleStaircaseWarning": false,
+      "interchange": [],
+      "feederBuses": [
+        {
+          "route": "PMPML H2-F2",
+          "to": "Quadron & Infosys Circle",
+          "frequency": "Every 10–12 min",
+          "lastBus": "22:45"
+        }
+      ],
+      "seniorNote": "Serves Hinjawadi Phase II IT corridor; feeder buses and autos at street level."
+    },
+    {
+      "id": "maan-bus-depot",
+      "code": "PMR-03",
+      "lineId": "line-3-pink",
+      "name": {
+        "en": "Maan Bus Depot",
+        "mr": "माण बस डेपो",
+        "hi": "माण बस डेपो"
+      },
+      "aliases": [
+        "bus depot",
+        "pmpml maan"
+      ],
+      "type": "elevated",
+      "status": "OPEN",
+      "lat": 18.5924,
+      "lng": 73.7186,
+      "frequencyEstimate": "About every 5–8 min",
+      "lastTrainTowardsDistrictCourt": "22:34",
+      "lastTrainTowardsMaan": "22:26",
+      "feederBusLastTime": "22:50",
+      "exits": [
+        "Exit 1 (PMPML Bus Depot)",
+        "Exit 2 (Phase II Road)"
+      ],
+      "lifts": [
+        "Exit 1"
+      ],
+      "singleStaircaseWarning": false,
+      "interchange": [],
+      "feederBuses": [
+        {
+          "route": "PMPML 43",
+          "to": "Katraj via Chandani Chowk",
+          "frequency": "Every 15 min",
+          "lastBus": "22:50"
+        }
+      ],
+      "seniorNote": "Direct lift connection to PMPML bus depot."
+    },
+    {
+      "id": "hinjawadi-ph2-circle2",
+      "code": "PMR-04",
+      "lineId": "line-3-pink",
+      "name": {
+        "en": "Hinjawadi Phase II - Circle II",
+        "mr": "हिंजवडी फेज-II - सर्कल-II",
+        "hi": "हिंजवडी फेज-II - सर्कल-II"
+      },
+      "aliases": [
+        "wipro",
+        "wipro phase 2",
+        "infosys phase 2",
+        "phase 2 circle 2",
+        "hinjawadi phase 2",
+        "hinjewadi phase 2"
+      ],
+      "type": "elevated",
+      "status": "OPEN",
+      "lat": 18.5931,
+      "lng": 73.7262,
+      "frequencyEstimate": "About every 5–8 min",
+      "lastTrainTowardsDistrictCourt": "22:35",
+      "lastTrainTowardsMaan": "22:24",
+      "feederBusLastTime": "22:45",
+      "exits": [
+        "Exit 1 (Wipro Circle Feeder Bus)",
+        "Exit 2 (Infosys / Auto Stand)"
+      ],
+      "lifts": [
+        "Exit 1",
+        "Exit 2"
+      ],
+      "singleStaircaseWarning": false,
+      "interchange": [],
+      "feederBuses": [
+        {
+          "route": "PMPML H2-Loop",
+          "to": "Wipro Campus, Infosys Phase 2, Tech Mahindra",
+          "frequency": "Every 8–12 min",
+          "lastBus": "22:45"
+        },
+        {
+          "route": "PMPML 100",
+          "to": "Ma Na Pa via Wakad",
+          "frequency": "Every 15 min",
+          "lastBus": "22:30"
+        }
+      ],
+      "seniorNote": "Busy office peak 8:30–10:30 AM. Wait near the marked priority lift at Exit 1."
+    },
+    {
+      "id": "hinjawadi-ph2",
+      "code": "PMR-05",
+      "lineId": "line-3-pink",
+      "name": {
+        "en": "Hinjawadi Phase II - Circle I",
+        "mr": "हिंजवडी फेज-II - सर्कल-I",
+        "hi": "हिंजवडी फेज-II - सर्कल-I"
+      },
+      "aliases": [
+        "phase 2",
+        "phase 2 circle 1",
+        "mezza9",
+        "blue ridge",
+        "hinjawadi ph2"
+      ],
+      "type": "elevated",
+      "status": "OPEN",
+      "lat": 18.5919,
+      "lng": 73.7335,
+      "frequencyEstimate": "About every 5–8 min",
+      "lastTrainTowardsDistrictCourt": "22:36",
+      "lastTrainTowardsMaan": "22:22",
+      "feederBusLastTime": "22:45",
+      "exits": [
+        "Exit 1 (Office Shuttles & Feeder Bus)",
+        "Exit 2 (Blue Ridge Auto Stand)"
+      ],
+      "lifts": [
+        "Exit 1"
+      ],
+      "singleStaircaseWarning": false,
+      "interchange": [],
+      "feederBuses": [
+        {
+          "route": "PMPML H2-F1",
+          "to": "Blue Ridge & Marunji Road",
+          "frequency": "Every 10 min",
+          "lastBus": "22:45"
+        }
+      ],
+      "seniorNote": "Office shuttles and PMPML feeders available outside Exit 1."
+    },
+    {
+      "id": "padmabhushan-chowk",
+      "code": "PMR-06",
+      "lineId": "line-3-pink",
+      "name": {
+        "en": "Padmabhushan Chowk",
+        "mr": "पद्मभूषण चौक",
+        "hi": "पद्मभूषण चौक"
+      },
+      "aliases": [
+        "padmabhushan",
+        "persistent"
+      ],
+      "type": "elevated",
+      "status": "OPEN",
+      "lat": 18.5905,
+      "lng": 73.7389,
+      "frequencyEstimate": "About every 5–8 min",
+      "lastTrainTowardsDistrictCourt": "22:38",
+      "lastTrainTowardsMaan": "22:20",
+      "feederBusLastTime": "22:45",
+      "exits": [
+        "Exit 1 (Lift & Bus Stop)",
+        "Exit 2 (Auto Stand)"
+      ],
+      "lifts": [
+        "Exit 1"
+      ],
+      "singleStaircaseWarning": false,
+      "interchange": [],
+      "feederBuses": [
+        {
+          "route": "PMPML H1-F3",
+          "to": "Phase I IT Park Inner Loop",
+          "frequency": "Every 12 min",
+          "lastBus": "22:40"
+        }
+      ],
+      "seniorNote": "Step-free lift access to street level at Exit 1."
+    },
+    {
+      "id": "shivaji-chowk-hinjawadi",
+      "code": "PMR-07",
+      "lineId": "line-3-pink",
+      "name": {
+        "en": "Shivaji Chowk, Hinjawadi",
+        "mr": "श्री शिवछत्रपती शिवाजी महाराज चौक, हिंजवडी",
+        "hi": "श्री शिवछत्रपति शिवाजी महाराज चौक, हिंजवडी"
+      },
+      "aliases": [
+        "shivaji chowk",
+        "hinjawadi chowk",
+        "laxmi chowk"
+      ],
+      "type": "elevated",
+      "status": "OPEN",
+      "lat": 18.5914,
+      "lng": 73.7438,
+      "frequencyEstimate": "About every 5–8 min",
+      "lastTrainTowardsDistrictCourt": "22:39",
+      "lastTrainTowardsMaan": "22:18",
+      "feederBusLastTime": "22:45",
+      "exits": [
+        "Exit 1 (Laxmi Chowk Feeder)",
+        "Exit 2 (Hinjawadi Gaon Auto Stand)"
+      ],
+      "lifts": [
+        "Exit 1",
+        "Exit 2"
+      ],
+      "singleStaircaseWarning": false,
+      "interchange": [],
+      "feederBuses": [
+        {
+          "route": "PMPML 333",
+          "to": "Marunji & Laxmi Chowk",
+          "frequency": "Every 12–15 min",
+          "lastBus": "22:45"
+        }
+      ],
+      "seniorNote": "Major Hinjawadi junction. Cross the road via the metro concourse rather than street level."
+    },
+    {
+      "id": "hinjawadi-ph1",
+      "code": "PMR-08",
+      "lineId": "line-3-pink",
+      "name": {
+        "en": "Hinjawadi Phase I",
+        "mr": "हिंजवडी फेज-I",
+        "hi": "हिंजवडी फेज-I"
+      },
+      "aliases": [
+        "phase 1",
+        "hinjawadi phase 1",
+        "hinjewadi phase 1",
+        "hinjawadi ph1",
+        "cognizant",
+        "infosys phase 1"
+      ],
+      "type": "elevated",
+      "status": "OPEN",
+      "lat": 18.5922,
+      "lng": 73.7512,
+      "frequencyEstimate": "About every 5–8 min",
+      "lastTrainTowardsDistrictCourt": "22:40",
+      "lastTrainTowardsMaan": "22:16",
+      "feederBusLastTime": "22:45",
+      "exits": [
+        "Exit 1 (Feeder Bus)",
+        "Exit 2 (Auto Stand)"
+      ],
+      "lifts": [
+        "Exit 1",
+        "Exit 2"
+      ],
+      "singleStaircaseWarning": false,
+      "interchange": [],
+      "feederBuses": [
+        {
+          "route": "PMPML H1-F1",
+          "to": "Phase I IT Park & Xion Mall",
+          "frequency": "Every 8–10 min",
+          "lastBus": "22:45"
+        },
+        {
+          "route": "PMPML 115",
+          "to": "Wakad & Bhumkar Chowk",
+          "frequency": "Every 12 min",
+          "lastBus": "22:40"
+        }
+      ],
+      "seniorNote": "High commuter volume; Exit 1 has priority lift directly to the feeder bus bay."
+    },
+    {
+      "id": "wakad-chowk",
+      "code": "PMR-09",
+      "lineId": "line-3-pink",
+      "name": {
+        "en": "Wakad Chowk",
+        "mr": "वाकड चौक",
+        "hi": "वाकड चौक"
+      },
+      "aliases": [
+        "wakad",
+        "bhumkar chowk",
+        "wakad bridge",
+        "dange chowk"
+      ],
+      "type": "elevated",
+      "status": "OPEN",
+      "lat": 18.5986,
+      "lng": 73.7628,
+      "frequencyEstimate": "About every 5–8 min",
+      "lastTrainTowardsDistrictCourt": "22:42",
+      "lastTrainTowardsMaan": "22:14",
+      "feederBusLastTime": "22:50",
+      "exits": [
+        "Exit 1 (PMPML Feeder Hub)",
+        "Exit 2 (Wakad Highway Auto Stand)"
+      ],
+      "lifts": [
+        "Exit 1",
+        "Exit 2"
+      ],
+      "singleStaircaseWarning": false,
+      "interchange": [],
+      "feederBuses": [
+        {
+          "route": "PMPML W1-F1",
+          "to": "Wakad Societies & Datta Mandir Road",
+          "frequency": "Every 8–10 min",
+          "lastBus": "22:50"
+        },
+        {
+          "route": "PMPML W2-F2",
+          "to": "Pimple Saudagar & Kaspate Wasti",
+          "frequency": "Every 10–12 min",
+          "lastBus": "22:45"
+        },
+        {
+          "route": "PMPML 36",
+          "to": "Dange Chowk & Chinchwad",
+          "frequency": "Every 15 min",
+          "lastBus": "22:30"
+        }
+      ],
+      "seniorNote": "Major PMPML feeder hub (including 5 new PCMC feeder routes) serving Wakad societies."
+    },
+    {
+      "id": "balewadi-stadium",
+      "code": "PMR-10",
+      "lineId": "line-3-pink",
+      "name": {
+        "en": "Sports Complex, Mahalunge",
+        "mr": "श्री शिवछत्रपती क्रीडा संकुल, महाळुंगे",
+        "hi": "श्री शिवछत्रपति क्रीड़ा संकुल, महालुंगे"
+      },
+      "aliases": [
+        "mahalunge",
+        "balewadi stadium",
+        "sports complex"
+      ],
+      "type": "elevated",
+      "status": "OPEN",
+      "lat": 18.5754,
+      "lng": 73.7642,
+      "frequencyEstimate": "About every 5–8 min",
+      "lastTrainTowardsDistrictCourt": "22:44",
+      "lastTrainTowardsMaan": "22:12",
+      "feederBusLastTime": "22:40",
+      "exits": [
+        "Exit 1 (Stadium Gate)",
+        "Exit 2 (Mahalunge Road)"
+      ],
+      "lifts": [
+        "Exit 1"
+      ],
+      "singleStaircaseWarning": true,
+      "interchange": [],
+      "feederBuses": [
+        {
+          "route": "PMPML M1-F1",
+          "to": "Mahalunge Gaon & Nande",
+          "frequency": "Every 15 min",
+          "lastBus": "22:40"
+        }
+      ],
+      "seniorNote": "Near Balewadi Stadium. Single staircase on Exit 2 side—use Exit 1 lift."
+    },
+    {
+      "id": "mitcon-balewadi",
+      "code": "PMR-11",
+      "lineId": "line-3-pink",
+      "name": {
+        "en": "Mitcon Balewadi",
+        "mr": "मिटकॉन बालेवाडी",
+        "hi": "मिटकॉन बालेवाडी"
+      },
+      "aliases": [
+        "mitcon",
+        "nicmar"
+      ],
+      "type": "elevated",
+      "status": "OPEN",
+      "lat": 18.5731,
+      "lng": 73.7731,
+      "frequencyEstimate": "About every 5–8 min",
+      "lastTrainTowardsDistrictCourt": "22:45",
+      "lastTrainTowardsMaan": "22:10",
+      "feederBusLastTime": "22:40",
+      "exits": [
+        "Exit 1 (Mitcon Side Lift)",
+        "Exit 2 (Balewadi Road)"
+      ],
+      "lifts": [
+        "Exit 1"
+      ],
+      "singleStaircaseWarning": false,
+      "interchange": [],
+      "feederBuses": [
+        {
+          "route": "PMPML 113",
+          "to": "Balewadi Gaon & Baner",
+          "frequency": "Every 15 min",
+          "lastBus": "22:40"
+        }
+      ],
+      "seniorNote": "Elevated station along the Balewadi-Baner stretch."
+    },
+    {
+      "id": "rk-laxman-museum",
+      "code": "PMR-12",
+      "lineId": "line-3-pink",
+      "name": {
+        "en": "R K Laxman Museum",
+        "mr": "आर. के. लक्ष्मण संग्रहालय",
+        "hi": "आर. के. लक्ष्मण संग्रहालय"
+      },
+      "aliases": [
+        "rk laxman",
+        "balewadi",
+        "dasara chowk"
+      ],
+      "type": "elevated",
+      "status": "OPEN",
+      "lat": 18.5712,
+      "lng": 73.7798,
+      "frequencyEstimate": "About every 5–8 min",
+      "lastTrainTowardsDistrictCourt": "22:46",
+      "lastTrainTowardsMaan": "22:08",
+      "feederBusLastTime": "22:45",
+      "exits": [
+        "Exit 1 (Museum Side Lift)",
+        "Exit 2 (Auto Stand)"
+      ],
+      "lifts": [
+        "Exit 1"
+      ],
+      "singleStaircaseWarning": false,
+      "interchange": [],
+      "feederBuses": [
+        {
+          "route": "PMPML B1-F1",
+          "to": "Balewadi Gaon & High Street",
+          "frequency": "Every 12 min",
+          "lastBus": "22:45"
+        }
+      ],
+      "seniorNote": "Balewadi / Baner access point with lifts and auto stand."
+    },
+    {
+      "id": "balewadi-high-street",
+      "code": "PMR-13",
+      "lineId": "line-3-pink",
+      "name": {
+        "en": "Balewadi High Street",
+        "mr": "बालेवाडी हाय स्ट्रीट",
+        "hi": "बालेवाडी हाई स्ट्रीट"
+      },
+      "aliases": [
+        "high street",
+        "cummins",
+        "siemens"
+      ],
+      "type": "elevated",
+      "status": "OPEN",
+      "lat": 18.5698,
+      "lng": 73.7842,
+      "frequencyEstimate": "About every 5–8 min",
+      "lastTrainTowardsDistrictCourt": "22:48",
+      "lastTrainTowardsMaan": "22:06",
+      "feederBusLastTime": "22:45",
+      "exits": [
+        "Exit 1 (High Street Walk)",
+        "Exit 2 (Baner Link Auto Stand)"
+      ],
+      "lifts": [
+        "Exit 1"
+      ],
+      "singleStaircaseWarning": true,
+      "interchange": [],
+      "feederBuses": [
+        {
+          "route": "PMPML B2-F1",
+          "to": "Balewadi High Street & Baner Road",
+          "frequency": "Every 10–15 min",
+          "lastBus": "22:45"
+        }
+      ],
+      "seniorNote": "Verify active exit gate on arrival; single staircase on Exit 2 side—use Exit 1 lift."
+    },
+    {
+      "id": "balewadi-phata",
+      "code": "PMR-14",
+      "lineId": "line-3-pink",
+      "name": {
+        "en": "Balewadi Phata",
+        "mr": "बालेवाडी फाटा",
+        "hi": "बालेवाडी फाटा"
+      },
+      "aliases": [
+        "balewadi phata",
+        "baner",
+        "jupiter hospital",
+        "baner road"
+      ],
+      "type": "elevated",
+      "status": "OPEN",
+      "lat": 18.5665,
+      "lng": 73.7905,
+      "frequencyEstimate": "About every 5–8 min",
+      "lastTrainTowardsDistrictCourt": "22:50",
+      "lastTrainTowardsMaan": "22:30",
+      "feederBusLastTime": "22:45",
+      "exits": [
+        "Gate A (Lift & Baner Road Feeder Bus)",
+        "Gate B (Balewadi Phata Auto Stand)"
+      ],
+      "lifts": [
+        "Gate A"
+      ],
+      "singleStaircaseWarning": true,
+      "interchange": [],
+      "feederBuses": [
+        {
+          "route": "PMPML 113-F",
+          "to": "Baner Gaon & Baner Pashan Link Road",
+          "frequency": "Every 8–12 min",
+          "lastBus": "22:45"
+        },
+        {
+          "route": "PMPML 2",
+          "to": "Baner & Shivajinagar",
+          "frequency": "Every 15 min",
+          "lastBus": "22:30"
+        }
+      ],
+      "seniorNote": "Nearest open station for Baner Gaon riders. Single-staircase warning on Gate B—always use Gate A lift."
+    },
+    {
+      "id": "baner-gaon",
+      "code": "PMR-15",
+      "lineId": "line-3-pink",
+      "name": {
+        "en": "Baner Gaon",
+        "mr": "बाणेर गाव",
+        "hi": "बाणेर गांव"
+      },
+      "aliases": [
+        "baner gaon",
+        "baner village",
+        "baner main"
+      ],
+      "type": "elevated",
+      "status": "CLOSED",
+      "lat": 18.5594,
+      "lng": 73.7964,
+      "frequencyEstimate": "Station closed — use Balewadi Phata",
+      "lastTrainTowardsDistrictCourt": "22:50",
+      "lastTrainTowardsMaan": "22:30",
+      "feederBusLastTime": "22:45",
+      "exits": [],
+      "lifts": [],
+      "singleStaircaseWarning": false,
+      "interchange": [],
+      "feederBuses": [],
+      "seniorNote": "Station not yet open (scheduled by Jan 2027). Alight at Balewadi Phata or Aundh instead.",
+      "redirectStationId": "aundh",
+      "note": "Closed until ~Jan 2027. Alight at Balewadi Phata (1.4 km away) and take PMPML 113-F or meter auto."
+    },
+    {
+      "id": "baner-pashan-link-road",
+      "code": "PMR-16",
+      "lineId": "line-3-pink",
+      "name": {
+        "en": "Baner Pashan Link Road",
+        "mr": "बाणेर पाषाण लिंक रोड",
+        "hi": "बाणेर पाषाण लिंक रोड"
+      },
+      "aliases": [
+        "pashan",
+        "baner pashan",
+        "sus road",
+        "someshwarwadi"
+      ],
+      "type": "elevated",
+      "status": "CLOSED",
+      "lat": 18.5542,
+      "lng": 73.8021,
+      "frequencyEstimate": "Station closed — use Balewadi Phata or Aundh",
+      "lastTrainTowardsDistrictCourt": "22:52",
+      "lastTrainTowardsMaan": "22:25",
+      "feederBusLastTime": "22:45",
+      "exits": [],
+      "lifts": [],
+      "singleStaircaseWarning": false,
+      "interchange": [],
+      "feederBuses": [],
+      "seniorNote": "Station not yet open (scheduled by Jan 2027). Use Balewadi Phata or Aundh station.",
+      "redirectStationId": "aundh",
+      "note": "Closed until ~Jan 2027. Use Balewadi Phata or Aundh station as nearest open stop."
+    },
+    {
+      "id": "aundh",
+      "code": "PMR-17",
+      "lineId": "line-3-pink",
+      "name": {
+        "en": "Aundh",
+        "mr": "औंध",
+        "hi": "औंध"
+      },
+      "aliases": [
+        "aundh",
+        "parihar chowk",
+        "breman chowk",
+        "westend mall",
+        "dp road aundh"
+      ],
+      "type": "elevated",
+      "status": "OPEN",
+      "lat": 18.5582,
+      "lng": 73.8095,
+      "frequencyEstimate": "About every 5–8 min",
+      "lastTrainTowardsDistrictCourt": "22:54",
+      "lastTrainTowardsMaan": "22:22",
+      "feederBusLastTime": "22:45",
+      "exits": [
+        "Exit 1 (University Road Lift)",
+        "Exit 2 (Parihar Chowk Auto Stand)"
+      ],
+      "lifts": [
+        "Exit 1",
+        "Exit 2"
+      ],
+      "singleStaircaseWarning": false,
+      "interchange": [],
+      "feederBuses": [
+        {
+          "route": "PMPML A1-F1",
+          "to": "Parihar Chowk, Westend Mall & Sangvi",
+          "frequency": "Every 10 min",
+          "lastBus": "22:45"
+        },
+        {
+          "route": "PMPML 114",
+          "to": "Pashan & NCL",
+          "frequency": "Every 15 min",
+          "lastBus": "22:30"
+        }
+      ],
+      "seniorNote": "Major residential hub for seniors; use concourse lift at Exit 1 for step-free access to University Road."
+    },
+    {
+      "id": "sakal-nagar",
+      "code": "PMR-18",
+      "lineId": "line-3-pink",
+      "name": {
+        "en": "Sakal Nagar",
+        "mr": "सकाळ नगर",
+        "hi": "सकाल नगर"
+      },
+      "aliases": [
+        "sakal nagar",
+        "baner phata"
+      ],
+      "type": "elevated",
+      "status": "OPEN",
+      "lat": 18.5535,
+      "lng": 73.8168,
+      "frequencyEstimate": "About every 5–8 min",
+      "lastTrainTowardsDistrictCourt": "22:55",
+      "lastTrainTowardsMaan": "22:20",
+      "feederBusLastTime": "22:40",
+      "exits": [
+        "Exit 1 (Sakal Nagar Lift)",
+        "Exit 2 (Ganeshkhind Road)"
+      ],
+      "lifts": [
+        "Exit 1"
+      ],
+      "singleStaircaseWarning": false,
+      "interchange": [],
+      "feederBuses": [
+        {
+          "route": "PMPML 108",
+          "to": "Aundh & Pune University",
+          "frequency": "Every 12 min",
+          "lastBus": "22:40"
+        }
+      ],
+      "seniorNote": "Calm residential stop on Baner / Aundh corridor."
+    },
+    {
+      "id": "pune-university",
+      "code": "PMR-19",
+      "lineId": "line-3-pink",
+      "name": {
+        "en": "Savitribai Phule Pune University",
+        "mr": "सावित्रीबाई फुले पुणे विद्यापीठ",
+        "hi": "सावित्रीबाई फुले पुणे विश्वविद्यालय"
+      },
+      "aliases": [
+        "university",
+        "sppu",
+        "pune university",
+        "university chowk",
+        "senapati bapat"
+      ],
+      "type": "elevated",
+      "status": "OPEN",
+      "lat": 18.5498,
+      "lng": 73.8256,
+      "frequencyEstimate": "About every 5–8 min",
+      "lastTrainTowardsDistrictCourt": "22:57",
+      "lastTrainTowardsMaan": "22:18",
+      "feederBusLastTime": "22:45",
+      "exits": [
+        "Exit 1 (University Main Gate Skywalk)",
+        "Exit 2 (SB Road / E-Square Feeder)"
+      ],
+      "lifts": [
+        "Exit 1",
+        "Exit 2"
+      ],
+      "singleStaircaseWarning": false,
+      "interchange": [],
+      "feederBuses": [
+        {
+          "route": "PMPML U1-F1",
+          "to": "Senapati Bapat Road, JW Marriott & Gokhalenagar",
+          "frequency": "Every 10 min",
+          "lastBus": "22:45"
+        }
+      ],
+      "seniorNote": "Heavy traffic at University Circle; stay on pedestrian footpath and use metro skywalk."
+    },
+    {
+      "id": "bhosalenagar-rbi",
+      "code": "PMR-20",
+      "lineId": "line-3-pink",
+      "name": {
+        "en": "Bhosalenagar - RBI",
+        "mr": "भोसलेनगर - आरबीआय",
+        "hi": "भोसलेनगर - आरबीआई"
+      },
+      "aliases": [
+        "rbi",
+        "bhosalenagar",
+        "range hills corner"
+      ],
+      "type": "elevated",
+      "status": "CLOSED",
+      "lat": 18.5432,
+      "lng": 73.8331,
+      "frequencyEstimate": "Station closed — use Pune University or Agriculture College",
+      "lastTrainTowardsDistrictCourt": "22:58",
+      "lastTrainTowardsMaan": "22:16",
+      "feederBusLastTime": "22:40",
+      "exits": [],
+      "lifts": [],
+      "singleStaircaseWarning": false,
+      "interchange": [],
+      "feederBuses": [],
+      "seniorNote": "Station not yet open (scheduled by Jan 2027). Use Pune University or Agriculture College.",
+      "redirectStationId": "pune-university",
+      "note": "Closed until ~Jan 2027. Use Pune University or Agriculture College station."
+    },
+    {
+      "id": "agriculture-college",
+      "code": "PMR-21",
+      "lineId": "line-3-pink",
+      "name": {
+        "en": "Agriculture College",
+        "mr": "कृषी महाविद्यालय",
+        "hi": "कृषि महाविद्यालय"
+      },
+      "aliases": [
+        "agriculture college",
+        "sinchan nagar",
+        "model colony"
+      ],
+      "type": "elevated",
+      "status": "OPEN",
+      "lat": 18.5366,
+      "lng": 73.8404,
+      "frequencyEstimate": "About every 5–8 min",
+      "lastTrainTowardsDistrictCourt": "23:00",
+      "lastTrainTowardsMaan": "22:14",
+      "feederBusLastTime": "22:45",
+      "exits": [
+        "Exit 1 (Ganeshkhind Road Lift)",
+        "Exit 2 (Model Colony Side)"
+      ],
+      "lifts": [
+        "Exit 1"
+      ],
+      "singleStaircaseWarning": false,
+      "interchange": [],
+      "feederBuses": [
+        {
+          "route": "PMPML 103",
+          "to": "Model Colony & FC Road",
+          "frequency": "Every 12 min",
+          "lastBus": "22:45"
+        }
+      ],
+      "seniorNote": "Near Ganeshkhind Road and Shivajinagar approach."
+    },
+    {
+      "id": "shivajinagar",
+      "code": "PMR-22",
+      "lineId": "line-3-pink",
+      "name": {
+        "en": "Shivajinagar (Line 3 / Line 1)",
+        "mr": "शिवाजीनगर",
+        "hi": "शिवाजीनगर"
+      },
+      "aliases": [
+        "shivajinagar",
+        "shivaji nagar",
+        "st stand",
+        "fc road",
+        "jm road"
+      ],
+      "type": "elevated",
+      "status": "CLOSED",
+      "lat": 18.5314,
+      "lng": 73.8476,
+      "frequencyEstimate": "About every 5–8 min",
+      "lastTrainTowardsDistrictCourt": "23:02",
+      "lastTrainTowardsMaan": "22:12",
+      "feederBusLastTime": "22:50",
+      "exits": [
+        "Exit 1 (Shivajinagar Railway Station Lift)",
+        "Exit 2 (PMPML Bus Hub & Wakdewadi)"
+      ],
+      "lifts": [
+        "Exit 1",
+        "Exit 2"
+      ],
+      "singleStaircaseWarning": false,
+      "interchange": [
+        "line-1-purple"
+      ],
+      "feederBuses": [
+        {
+          "route": "PMPML 11",
+          "to": "FC Road & Deccan",
+          "frequency": "Every 8–10 min",
+          "lastBus": "22:50"
+        },
+        {
+          "route": "PMPML 29",
+          "to": "Swargate via JM Road",
+          "frequency": "Every 10 min",
+          "lastBus": "22:45"
+        }
+      ],
+      "seniorNote": "Connected to Shivajinagar Railway Station and PMPML bus hub. Follow yellow lift signs.",
+      "redirectStationId": "district-court",
+      "note": "Purple Line (Line 1) platform is OPEN. Pink Line (Line 3) stop is not yet open for passengers; use District Court for Line 3."
+    },
+    {
+      "id": "district-court",
+      "code": "PMR-23",
+      "lineId": "line-3-pink",
+      "name": {
+        "en": "District Court",
+        "mr": "जिल्हा न्यायालय",
+        "hi": "जिला न्यायालय"
+      },
+      "aliases": [
+        "district court",
+        "civil court",
+        "interchange"
+      ],
+      "type": "elevated",
+      "status": "OPEN",
+      "lat": 18.5268,
+      "lng": 73.8548,
+      "frequencyEstimate": "About every 5–8 min",
+      "lastTrainTowardsDistrictCourt": "23:05",
+      "lastTrainTowardsMaan": "22:30",
+      "feederBusLastTime": "22:55",
+      "exits": [
+        "Exit 1 (Line 1/2 Interchange Footbridge ~150m)",
+        "Exit 2 (District Court / PMC Road Auto Stand)"
+      ],
+      "lifts": [
+        "Exit 1",
+        "Exit 2",
+        "Interchange Lift Tower"
+      ],
+      "singleStaircaseWarning": false,
+      "interchange": [
+        "line-1-purple",
+        "line-2-aqua"
+      ],
+      "feederBuses": [
+        {
+          "route": "PMPML DC-F1",
+          "to": "PMC Bhavan & Shaniwar Wada",
+          "frequency": "Every 8 min",
+          "lastBus": "22:55"
+        },
+        {
+          "route": "PMPML 158",
+          "to": "Pune Railway Station",
+          "frequency": "Every 10 min",
+          "lastBus": "22:50"
+        }
+      ],
+      "seniorNote": "Eastern terminal & 3-line interchange hub. Separate ticket required for Line 1/2 across the ~150m footbridge—use the Interchange Lift Tower.",
+      "interchangeNote": "Separate ticket required between Line 3 (Pink Line) and Maha Metro Line 1 (Purple) / Line 2 (Aqua) via ~150m footbridge."
+    }
+  ],
+  "otherLinesSummary": {
+    "line-1-purple": {
+      "name": {
+        "en": "Purple Line (Line 1)",
+        "mr": "जांभळी मार्गिका (लाइन १)",
+        "hi": "पर्पल लाइन (लाइन 1)"
+      },
+      "operator": "Maha Metro",
+      "route": "PCMC — Swargate",
+      "stations": [
+        "PCMC",
+        "Sant Tukaram Nagar",
+        "Bhosari (Nashik Phata)",
+        "Kasarwadi",
+        "Phugewadi",
+        "Dapodi",
+        "Bopodi",
+        "Khadki",
+        "Range Hill",
+        "Shivajinagar (Line 3 / Line 1)",
+        "District Court",
+        "Kasba Peth",
+        "Mahatma Phule Mandai",
+        "Swargate"
+      ]
+    },
+    "line-2-aqua": {
+      "name": {
+        "en": "Aqua Line (Line 2)",
+        "mr": "ॲक्वा मार्गिका (लाइन २)",
+        "hi": "एक्वा लाइन (लाइन 2)"
+      },
+      "operator": "Maha Metro",
+      "route": "Vanaz — Ramwadi",
+      "stations": [
+        "Vanaz",
+        "Anand Nagar",
+        "Ideal Colony",
+        "Nal Stop",
+        "Garware College",
+        "Deccan Gymkhana",
+        "Chhatrapati Sambhaji Udyan",
+        "PMC",
+        "District Court",
+        "Mangalwar Peth (RTO)",
+        "Pune Railway Station",
+        "Ruby Hall Clinic",
+        "Bund Garden",
+        "Yerawada",
+        "Kalyani Nagar",
+        "Ramwadi"
+      ]
+    }
+  },
+  "weeklyHotspotsSeed": [
+    {
+      "station": "Hinjawadi Phase I",
+      "stationId": "hinjawadi-ph1",
+      "exit": "Exit 2",
+      "issue": "NO_AUTOS",
+      "peakWindow": "8–10 AM",
+      "count": 46,
+      "agency": "PMPML Feeder Buses"
+    },
+    {
+      "station": "Wakad Chowk",
+      "stationId": "wakad-chowk",
+      "exit": "Exit 1",
+      "issue": "BUS_LATE",
+      "peakWindow": "6–7 PM",
+      "count": 31,
+      "agency": "PMPML Feeder Buses"
+    },
+    {
+      "station": "Hinjawadi Phase II",
+      "stationId": "hinjawadi-ph2",
+      "exit": "Exit 1 (Wipro Circle)",
+      "issue": "NO_AUTOS",
+      "peakWindow": "5:30–8 PM",
+      "count": 29,
+      "agency": "Hinjawadi Companies"
+    },
+    {
+      "station": "District Court",
+      "stationId": "district-court",
+      "exit": "Interchange Footbridge",
+      "issue": "OTHER",
+      "peakWindow": "All Day",
+      "count": 24,
+      "agency": "Pune IT City Metro Line 3"
+    },
+    {
+      "station": "Balewadi Phata",
+      "stationId": "balewadi-phata",
+      "exit": "Gate B",
+      "issue": "LIFT_BROKEN",
+      "peakWindow": "All Day",
+      "count": 15,
+      "agency": "Pune IT City Metro Line 3"
+    },
+    {
+      "station": "Balewadi Phata",
+      "stationId": "balewadi-phata",
+      "exit": "Gate B Auto Stand",
+      "issue": "OVERCHARGING",
+      "peakWindow": "7–9 PM",
+      "count": 18,
+      "agency": "PMC / PMRDA"
+    },
+    {
+      "station": "Hinjawadi Phase II - Circle II",
+      "stationId": "hinjawadi-ph2-circle2",
+      "exit": "Exit 2",
+      "issue": "DARK_EXIT",
+      "peakWindow": "9–11 PM",
+      "count": 12,
+      "agency": "PMC / PMRDA"
+    }
+  ]
+}

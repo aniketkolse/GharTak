@@ -1,0 +1,1206 @@
+Drop this file directly into server/services/doorToDoorEngine.ts (Node 20+ native fetch, zero extra npm dependencies). It loads your pune_metro_network.json and pmpml_gtfs_index.json / pmpml_routes.json once into memory, validates Pune GPS bounds, handles the 19 operational / 4 closed Pink Line stations, runs spatial stop-to-stop PMPML bus matching, fetches real walking and driving routes, and calculates exact Pune RTA auto fares.1. server/services/doorToDoorEngine.tsTypeScriptimport fs from "node:fs";
+import path from "node:path";
+
+// ============================================================================
+// TYPES & CONTRACTS
+// ============================================================================
+
+export interface LatLng {
+  lat: number;
+  lng: number;
+}
+
+export interface StationExit {
+  id: string;
+  label: string; // e.g., "Exit 1"
+  side: string; // e.g., "PMPML Feeder / Wakad-Pimple Saudagar Side"
+  lat: number;
+  lng: number;
+  hasLift: boolean;
+  hasAutoStand: boolean;
+  hasPmpmlStop: boolean;
+  connectsTo?: string[];
+}
+
+export interface MetroStation {
+  id: string; // e.g., "PMR-09"
+  code?: string;
+  name: string;
+  line: "pink" | "purple" | "aqua";
+  sequence: number;
+  lat: number;
+  lng: number;
+  status: "open" | "closed";
+  redirectStationId?: string;
+  firstTrain?: string; // "06:00"
+  lastTrainToEnd?: string; // e.g., towards District Court / Swargate / Ramwadi
+  lastTrainToStart?: string; // e.g., towards Maan / PCMC / Vanaz
+  isInterchange?: boolean;
+  interchangeNote?: string;
+  singleStaircaseWarning?: boolean;
+  exits?: StationExit[];
+}
+
+export interface PmpmlStop {
+  id: string;
+  name: string;
+  lat: number;
+  lng: number;
+}
+
+export interface PmpmlRouteRecord {
+  routeNumber: string; // Official government/PMPML number: "MS-54", "2", "100", "325"
+  routeName: string;
+  isMetroFeeder?: boolean;
+  frequencyText?: string;
+  stopIds: string[]; // Ordered stop sequence
+}
+
+export interface PmpmlGtfsIndex {
+  stops: Record<string, PmpmlStop>;
+  routes: PmpmlRouteRecord[];
+}
+
+export interface LiveExitAlert {
+  stationId: string;
+  station: string;
+  exit?: string;
+  type: string;
+  text: string;
+  minutesAgo?: number;
+}
+
+export interface AutoFareBreakdown {
+  distanceKm: number;
+  durationMin: number;
+  baseFareInr: number;
+  extraDistanceKm: number;
+  extraFareInr: number;
+  dayFareInr: number;
+  isNightWindow: boolean;
+  nightSurchargeInr: number;
+  luggageFeeInr: number;
+  finalFareInr: number;
+  breakdownText: string;
+  nightRuleNote: string;
+  distanceSource: "google_routes" | "osrm" | "estimated_haversine";
+  routeGeometry?: [number, number][]; // [lat, lng] polyline for react-leaflet
+}
+
+export interface PmpmlBusMatch {
+  routeNumber: string;
+  routeName: string;
+  isMetroFeeder: boolean;
+  boardingStopName: string;
+  boardingWalkMeters: number;
+  dropStopName: string;
+  dropStopCoords: LatLng;
+  stopsCount: number;
+  walkToDestinationKm: number;
+  walkToDestinationMin: number;
+  walkGeometry?: [number, number][];
+  frequencyText: string;
+}
+
+export interface DoorToDoorInput {
+  destinationQuery: string;
+  originText?: string;
+  userCoords?: LatLng | null;
+  extraHelp?: boolean;
+  nightMode?: boolean;
+  luggageCount?: number;
+  currentTimeIST?: Date;
+  activeAlerts?: LiveExitAlert[];
+}
+
+export interface DoorToDoorPlan {
+  status: "ok" | "needs_origin" | "destination_not_found";
+  errorMessage?: string;
+  origin: {
+    label: string;
+    coords: LatLng;
+    source: "live_gps" | "origin_text";
+  };
+  destination: {
+    name: string;
+    coords: LatLng;
+    source: "local_cache" | "google_geocode" | "nominatim";
+  };
+  skipMetro: boolean;
+  skipMetroReason?: string;
+  firstMile?: {
+    distanceKm: number;
+    walkMin: number;
+    estimatedAutoInr: number;
+  };
+  metroLeg?: {
+    boardingStation: MetroStation;
+    alightingStation: MetroStation;
+    closedStationWarnings: string[];
+    linesUsed: ("pink" | "purple" | "aqua")[];
+    requiresInterchange: boolean;
+    interchangeNote?: string;
+    stopsCount: number;
+    estimatedRideMin: number;
+    estimatedMetroFareInr: number;
+    nextDeparturesEstimated: string[];
+    headwayNote: string;
+    lastTrainTime: string;
+    recommendedExit: {
+      label: string;
+      side: string;
+      coords: LatLng;
+      hasLift: boolean;
+      reason: string;
+    };
+    liveExitWarnings: LiveExitAlert[];
+    alternateExitSuggestion?: string;
+  };
+  pmpmlOption: {
+    available: boolean;
+    matches: PmpmlBusMatch[];
+    note: string;
+  };
+  autoOption: AutoFareBreakdown;
+}
+
+// ============================================================================
+// CONSTANTS & PUNE FALLBACK LANDMARKS
+// ============================================================================
+
+const PUNE_BOUNDS = {
+  minLat: 18.38,
+  maxLat: 18.72,
+  minLng: 73.65,
+  maxLng: 74.05,
+};
+
+// Instant zero-latency cache for high-frequency Pune landmarks + demo queries
+const PUNE_LANDMARK_CACHE: Record<string, { name: string; lat: number; lng: number }> = {
+  "savitribai phule udyan": {
+    name: "Dnyanjyoti Savitribai Phule Udyan, Pimple Saudagar",
+    lat: 18.5948,
+    lng: 73.7924,
+  },
+  "dnyanjyoti savitribai phule udyan": {
+    name: "Dnyanjyoti Savitribai Phule Udyan, Pimple Saudagar",
+    lat: 18.5948,
+    lng: 73.7924,
+  },
+  "wipro phase 2": {
+    name: "Wipro Campus, Hinjawadi Phase 2",
+    lat: 18.5877,
+    lng: 73.7072,
+  },
+  "infosys phase 2": {
+    name: "Infosys Campus, Hinjawadi Phase 2",
+    lat: 18.5936,
+    lng: 73.7026,
+  },
+  "balewadi high street": {
+    name: "Balewadi High Street, Baner-Balewadi",
+    lat: 18.5768,
+    lng: 73.7764,
+  },
+  "phoenix marketcity": {
+    name: "Phoenix Marketcity, Viman Nagar",
+    lat: 18.5621,
+    lng: 73.9167,
+  },
+  "dagdusheth": {
+    name: "Shreemant Dagdusheth Halwai Ganpati Temple",
+    lat: 18.5164,
+    lng: 73.8561,
+  },
+  "shaniwar wada": {
+    name: "Shaniwar Wada, Pune",
+    lat: 18.5195,
+    lng: 73.8553,
+  },
+  "pune railway station": {
+    name: "Pune Junction Railway Station",
+    lat: 18.5289,
+    lng: 73.8744,
+  },
+  "hinjawadi phase 1": {
+    name: "Hinjawadi Phase 1, Pune",
+    lat: 18.5913,
+    lng: 73.7389,
+  },
+};
+
+const dynamicGeocodeCache = new Map<string, { name: string; lat: number; lng: number }>();
+
+// ============================================================================
+// DATA LOADER (LAZY IN-MEMORY SINGLETON FOR FAST CLOUD RUN COLD STARTS)
+// ============================================================================
+
+let cachedStations: MetroStation[] | null = null;
+let cachedPmpmlIndex: PmpmlGtfsIndex | null = null;
+
+function resolveDataPath(filename: string): string {
+  const candidates = [
+    path.resolve(process.cwd(), "server", "data", filename),
+    path.resolve(process.cwd(), "data", filename),
+    path.resolve(process.cwd(), filename),
+  ];
+  return candidates.find((p) => fs.existsSync(p)) ?? candidates[0];
+}
+
+export function loadMetroStations(): MetroStation[] {
+  if (cachedStations) return cachedStations;
+  const filePath = resolveDataPath("pune_metro_network.json");
+  if (!fs.existsSync(filePath)) {
+    throw new Error(`Missing metro dataset at ${filePath}`);
+  }
+  const raw = JSON.parse(fs.readFileSync(filePath, "utf-8"));
+  // Supports either flat array or { lines: { pink: [...], purple: [...], aqua: [...] } }
+  const list: MetroStation[] = Array.isArray(raw)
+    ? raw
+    : [
+        ...(raw.stations ?? []),
+        ...(raw.lines?.pink ?? []),
+        ...(raw.lines?.purple ?? []),
+        ...(raw.lines?.aqua ?? []),
+      ];
+  cachedStations = list;
+  return list;
+}
+
+export function loadPmpmlIndex(): PmpmlGtfsIndex {
+  if (cachedPmpmlIndex) return cachedPmpmlIndex;
+
+  const stops: Record<string, PmpmlStop> = {};
+  const routes: PmpmlRouteRecord[] = [];
+
+  // 1. Load full GTFS index if generated via `npm run sync-transit`
+  const gtfsPath = resolveDataPath("pmpml_gtfs_index.json");
+  if (fs.existsSync(gtfsPath)) {
+    const gtfs = JSON.parse(fs.readFileSync(gtfsPath, "utf-8")) as PmpmlGtfsIndex;
+    Object.assign(stops, gtfs.stops ?? {});
+    routes.push(...(gtfs.routes ?? []));
+  }
+
+  // 2. Always merge bundled Line 3 Metro Shuttles (MS-31..MS-56) + core city routes
+  const bundledPath = resolveDataPath("pmpml_routes.json");
+  if (fs.existsSync(bundledPath)) {
+    const bundled = JSON.parse(fs.readFileSync(bundledPath, "utf-8"));
+    if (bundled.stops) Object.assign(stops, bundled.stops);
+    if (Array.isArray(bundled.routes)) {
+      const existingNums = new Set(routes.map((r) => r.routeNumber.toUpperCase()));
+      for (const r of bundled.routes as PmpmlRouteRecord[]) {
+        if (!existingNums.has(r.routeNumber.toUpperCase())) {
+          routes.push(r);
+        }
+      }
+    }
+  }
+
+  cachedPmpmlIndex = { stops, routes };
+  return cachedPmpmlIndex;
+}
+
+// ============================================================================
+// GEOSPATIAL & ROUTING UTILITIES
+// ============================================================================
+
+export function isWithinPuneBounds(coords?: LatLng | null): coords is LatLng {
+  if (!coords || !Number.isFinite(coords.lat) || !Number.isFinite(coords.lng)) {
+    return false;
+  }
+  return (
+    coords.lat >= PUNE_BOUNDS.minLat &&
+    coords.lat <= PUNE_BOUNDS.maxLat &&
+    coords.lng >= PUNE_BOUNDS.minLng &&
+    coords.lng <= PUNE_BOUNDS.maxLng
+  );
+}
+
+export function haversineKm(a: LatLng, b: LatLng): number {
+  const R = 6371;
+  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
+  const dLng = ((b.lng - a.lng) * Math.PI) / 180;
+  const lat1 = (a.lat * Math.PI) / 180;
+  const lat2 = (b.lat * Math.PI) / 180;
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+export async function geocodePunePlace(
+  query: string
+): Promise<{ name: string; lat: number; lng: number; source: "local_cache" | "google_geocode" | "nominatim" } | null> {
+  const clean = query.trim().toLowerCase();
+  if (!clean) return null;
+
+  // 1. Check instant local cache
+  for (const [key, val] of Object.entries(PUNE_LANDMARK_CACHE)) {
+    if (clean === key || clean.includes(key)) {
+      return { ...val, source: "local_cache" };
+    }
+  }
+  if (dynamicGeocodeCache.has(clean)) {
+    return { ...dynamicGeocodeCache.get(clean)!, source: "local_cache" };
+  }
+
+  // 2. Check Google Geocoding API if configured
+  const googleKey = process.env.GOOGLE_MAPS_API_KEY;
+  if (googleKey) {
+    try {
+      const url = new URL("https://maps.googleapis.com/maps/api/geocode/json");
+      url.searchParams.set("address", `${query}, Pune, Maharashtra, India`);
+      url.searchParams.set(
+        "bounds",
+        `${PUNE_BOUNDS.minLat},${PUNE_BOUNDS.minLng}|${PUNE_BOUNDS.maxLat},${PUNE_BOUNDS.maxLng}`
+      );
+      url.searchParams.set("key", googleKey);
+
+      const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+      if (res.ok) {
+        const data = (await res.json()) as any;
+        const top = data.results?.[0];
+        if (top?.geometry?.location) {
+          const coords = {
+            lat: Number(top.geometry.location.lat),
+            lng: Number(top.geometry.location.lng),
+          };
+          if (isWithinPuneBounds(coords)) {
+            const hit = {
+              name: top.formatted_address?.split(",").slice(0, 2).join(", ") || query,
+              ...coords,
+            };
+            dynamicGeocodeCache.set(clean, hit);
+            return { ...hit, source: "google_geocode" };
+          }
+        }
+      }
+    } catch {
+      // Fall through to Nominatim
+    }
+  }
+
+  // 3. Free OpenStreetMap Nominatim strictly bounded to Pune
+  try {
+    const url = new URL("https://nominatim.openstreetmap.org/search");
+    url.searchParams.set("q", `${query}, Pune`);
+    url.searchParams.set("format", "jsonv2");
+    url.searchParams.set("limit", "3");
+    url.searchParams.set(
+      "viewbox",
+      `${PUNE_BOUNDS.minLng},${PUNE_BOUNDS.maxLat},${PUNE_BOUNDS.maxLng},${PUNE_BOUNDS.minLat}`
+    );
+    url.searchParams.set("bounded", "1");
+
+    const res = await fetch(url, {
+      headers: { "User-Agent": "GharTak-PuneMetro-TransitApp/1.0" },
+      signal: AbortSignal.timeout(4500),
+    });
+    if (res.ok) {
+      const results = (await res.json()) as any[];
+      const match = results.find((r) =>
+        isWithinPuneBounds({ lat: Number(r.lat), lng: Number(r.lon) })
+      );
+      if (match) {
+        const hit = {
+          name: match.name || match.display_name.split(",").slice(0, 2).join(", "),
+          lat: Number(match.lat),
+          lng: Number(match.lon),
+        };
+        dynamicGeocodeCache.set(clean, hit);
+        return { ...hit, source: "nominatim" };
+      }
+    }
+  } catch {
+    // Unreachable
+  }
+
+  return null;
+}
+
+/**
+ * Fetches real road driving or footpath walking distance + GeoJSON polyline.
+ * Uses Google Routes API if key is set, otherwise OSRM public car/foot servers,
+ * with deterministic Haversine road-factor fallback so it never crashes offline.
+ */
+async function getRoutedDistance(
+  from: LatLng,
+  to: LatLng,
+  mode: "driving" | "walking"
+): Promise<{
+  distanceKm: number;
+  durationMin: number;
+  source: "google_routes" | "osrm" | "estimated_haversine";
+  geometry?: [number, number][];
+}> {
+  const googleKey = process.env.GOOGLE_MAPS_API_KEY;
+
+  // 1. Google Routes API (preferred in production when key is configured)
+  if (googleKey) {
+    try {
+      const res = await fetch(
+        "https://routes.googleapis.com/directions/v2:computeRoutes",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Goog-Api-Key": googleKey,
+            "X-Goog-FieldMask": "routes.distanceMeters,routes.duration",
+          },
+          body: JSON.stringify({
+            origin: { location: { latLng: { latitude: from.lat, longitude: from.lng } } },
+            destination: { location: { latLng: { latitude: to.lat, longitude: to.lng } } },
+            travelMode: mode === "driving" ? "DRIVE" : "WALK",
+          }),
+          signal: AbortSignal.timeout(4000),
+        }
+      );
+      if (res.ok) {
+        const data = (await res.json()) as any;
+        const route = data.routes?.[0];
+        if (route?.distanceMeters) {
+          const seconds = parseInt(String(route.duration || "0").replace("s", ""), 10) || 0;
+          return {
+            distanceKm: Math.round((route.distanceMeters / 1000) * 10) / 10,
+            durationMin: Math.max(1, Math.round(seconds / 60)),
+            source: "google_routes",
+          };
+        }
+      }
+    } catch {
+      // Fall through to OSRM
+    }
+  }
+
+  // 2. Free OSRM (dedicated OSM.de foot server for walking, project-osrm for driving)
+  const osrmBase =
+    mode === "walking"
+      ? "https://routing.openstreetmap.de/routed-foot/route/v1/foot"
+      : "https://router.project-osrm.org/route/v1/driving";
+
+  try {
+    const url = `${osrmBase}/${from.lng},${from.lat};${to.lng},${to.lat}?overview=simplified&geometries=geojson`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+    if (res.ok) {
+      const data = (await res.json()) as any;
+      const route = data.routes?.[0];
+      if (route?.distance != null) {
+        const coords: [number, number][] | undefined =
+          route.geometry?.coordinates?.map(([lng, lat]: [number, number]) => [lat, lng]);
+        return {
+          distanceKm: Math.round((route.distance / 1000) * 10) / 10,
+          durationMin: Math.max(1, Math.round((route.duration || 60) / 60)),
+          source: "osrm",
+          geometry: coords,
+        };
+      }
+    }
+  } catch {
+    // Fall through to offline Haversine estimate
+  }
+
+  // 3. Offline Haversine fallback (urban road detour factor)
+  const factor = mode === "driving" ? 1.35 : 1.25;
+  const distKm = Math.max(0.1, Math.round(haversineKm(from, to) * factor * 10) / 10);
+  const speedKmh = mode === "driving" ? 22 : 4.8;
+  return {
+    distanceKm: distKm,
+    durationMin: Math.max(1, Math.round((distKm / speedKmh) * 60)),
+    source: "estimated_haversine",
+    geometry: [
+      [from.lat, from.lng],
+      [to.lat, to.lng],
+    ],
+  };
+}
+
+// ============================================================================
+// PUNE RTA AUTO-RICKSHAW FARE CALCULATOR (EFFECTIVE SEPT 2026)
+// ============================================================================
+
+export function getISTParts(date = new Date()): { hour: number; minute: number } {
+  const formatter = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+  const [h, m] = formatter.format(date).split(":").map(Number);
+  return { hour: h === 24 ? 0 : h, minute: m };
+}
+
+export function calculatePuneAutoFare(
+  distanceKm: number,
+  options: {
+    durationMin?: number;
+    currentTimeIST?: Date;
+    forceNightWindow?: boolean;
+    luggageCount?: number;
+    distanceSource?: "google_routes" | "osrm" | "estimated_haversine";
+    routeGeometry?: [number, number][];
+  } = {}
+): AutoFareBreakdown {
+  const cleanKm = Math.max(0.1, Math.round(distanceKm * 10) / 10);
+  const baseFareInr = 30; // Covers first 1.5 km
+  const extraDistanceKm = Math.max(0, Math.round((cleanKm - 1.5) * 10) / 10);
+  const extraFareInr = Math.round(extraDistanceKm * 20);
+  const dayFareInr = baseFareInr + extraFareInr;
+
+  const { hour } = getISTParts(options.currentTimeIST);
+  const isNightWindow =
+    options.forceNightWindow !== undefined
+      ? options.forceNightWindow
+      : hour >= 0 && hour < 5;
+
+  const nightSurchargeInr = isNightWindow ? Math.round(dayFareInr * 0.25) : 0;
+  const luggageFeeInr = Math.max(0, Math.floor(options.luggageCount ?? 0)) * 3;
+  const finalFareInr = dayFareInr + nightSurchargeInr + luggageFeeInr;
+
+  const breakdownParts = [
+    `${cleanKm} km: ₹${baseFareInr} (first 1.5 km)`,
+    ...(extraDistanceKm > 0
+      ? [`₹${extraFareInr} (${extraDistanceKm} km × ₹20)`]
+      : []),
+    ...(nightSurchargeInr > 0 ? [`₹${nightSurchargeInr} (+25% 12–5 AM night)`] : []),
+    ...(luggageFeeInr > 0 ? [`₹${luggageFeeInr} (luggage)`] : []),
+  ];
+
+  const nightRuleNote = isNightWindow
+    ? "25% Pune RTA night surcharge included (applies 12:00 AM – 5:00 AM)."
+    : "Standard daytime meter rate. No night surcharge applies before 12:00 AM.";
+
+  return {
+    distanceKm: cleanKm,
+    durationMin: options.durationMin ?? Math.max(3, Math.round((cleanKm / 22) * 60)),
+    baseFareInr,
+    extraDistanceKm,
+    extraFareInr,
+    dayFareInr,
+    isNightWindow,
+    nightSurchargeInr,
+    luggageFeeInr,
+    finalFareInr,
+    breakdownText: `${breakdownParts.join(" + ")} = ₹${finalFareInr}`,
+    nightRuleNote,
+    distanceSource: options.distanceSource ?? "osrm",
+    routeGeometry: options.routeGeometry,
+  };
+}
+
+// ============================================================================
+// METRO SCHEDULING, STATION & EXIT MATCHING
+// ============================================================================
+
+function findNearestStations(coords: LatLng, stations: MetroStation[]) {
+  const sortedAll = [...stations]
+    .map((station) => ({ station, distKm: haversineKm(coords, station) }))
+    .sort((a, b) => a.distKm - b.distKm);
+
+  const nearestAny = sortedAll[0];
+  const nearestOpen = sortedAll.find((item) => item.station.status === "open")!;
+
+  let closedWarning: string | null = null;
+  if (nearestAny.station.status === "closed") {
+    const redirect =
+      stations.find((s) => s.id === nearestAny.station.redirectStationId && s.status === "open") ??
+      nearestOpen.station;
+    closedWarning = `${nearestAny.station.name} is currently CLOSED (scheduled to open by Jan 2027). Use ${redirect.name} instead.`;
+    return {
+      openStation: redirect,
+      openDistKm: haversineKm(coords, redirect),
+      closedWarning,
+    };
+  }
+
+  return {
+    openStation: nearestOpen.station,
+    openDistKm: nearestOpen.distKm,
+    closedWarning,
+  };
+}
+
+function estimateMetroLeg(
+  boarding: MetroStation,
+  alighting: MetroStation,
+  stations: MetroStation[],
+  nowIST: Date
+) {
+  const requiresInterchange = boarding.line !== alighting.line;
+  const linesUsed: ("pink" | "purple" | "aqua")[] = requiresInterchange
+    ? [boarding.line, alighting.line]
+    : [boarding.line];
+
+  let stopsCount = 0;
+  let fareInr = 0;
+
+  if (!requiresInterchange) {
+    stopsCount = Math.abs(alighting.sequence - boarding.sequence);
+    const estKm = haversineKm(boarding, alighting) * 1.15;
+    fareInr = estimateSingleLineFare(boarding.line, estKm);
+  } else {
+    const dcStart = stations.find(
+      (s) => s.line === boarding.line && s.isInterchange
+    );
+    const dcEnd = stations.find(
+      (s) => s.line === alighting.line && s.isInterchange
+    );
+    const leg1Stops = dcStart ? Math.abs(dcStart.sequence - boarding.sequence) : 6;
+    const leg2Stops = dcEnd ? Math.abs(alighting.sequence - dcEnd.sequence) : 4;
+    stopsCount = leg1Stops + leg2Stops;
+    fareInr =
+      estimateSingleLineFare(boarding.line, leg1Stops * 1.05) +
+      estimateSingleLineFare(alighting.line, leg2Stops * 1.05);
+  }
+
+  const { hour, minute } = getISTParts(nowIST);
+  const totalMins = hour * 60 + minute;
+  const isPeak =
+    (totalMins >= 7 * 60 + 30 && totalMins <= 9 * 60 + 30) ||
+    (totalMins >= 17 * 60 && totalMins <= 20 * 60);
+  const headwayMin = isPeak ? 6 : 9;
+
+  const nextDeparturesEstimated: string[] = [];
+  if (hour >= 6 && hour < 23) {
+    for (let i = 1; i <= 3; i++) {
+      const depTotal = totalMins + i * headwayMin;
+      const dh = Math.floor(depTotal / 60) % 24;
+      const dm = depTotal % 60;
+      nextDeparturesEstimated.push(
+        `${String(dh).padStart(2, "0")}:${String(dm).padStart(2, "0")}`
+      );
+    }
+  }
+
+  const goingForward = alighting.sequence >= boarding.sequence;
+  const lastTrainTime = goingForward
+    ? boarding.lastTrainToEnd ?? (boarding.line === "pink" ? "22:30" : "23:00")
+    : boarding.lastTrainToStart ?? (boarding.line === "pink" ? "23:40" : "23:00");
+
+  const interchangeNote = requiresInterchange
+    ? "Change at District Court (Civil Court) via the ~150m footbridge. Separate tickets are required between Pink Line (Line 3) and Purple/Aqua Lines."
+    : undefined;
+
+  return {
+    linesUsed,
+    requiresInterchange,
+    interchangeNote,
+    stopsCount,
+    estimatedRideMin: Math.max(3, Math.round(stopsCount * 1.9) + (requiresInterchange ? 7 : 0)),
+    estimatedMetroFareInr: fareInr,
+    nextDeparturesEstimated,
+    headwayNote: isPeak
+      ? "Estimated every 5.5–6 min (peak timetable)"
+      : "Estimated every 8–10 min (off-peak timetable)",
+    lastTrainTime,
+  };
+}
+
+function estimateSingleLineFare(line: "pink" | "purple" | "aqua", km: number): number {
+  if (line === "pink") {
+    if (km <= 2) return 12;
+    if (km <= 4) return 25;
+    if (km <= 8) return 37;
+    if (km <= 12) return 43;
+    if (km <= 18) return 49;
+    return 62;
+  }
+  // Purple & Aqua Maha-Metro slabs
+  if (km <= 2) return 10;
+  if (km <= 4) return 15;
+  if (km <= 8) return 20;
+  if (km <= 12) return 25;
+  if (km <= 16) return 30;
+  return 35;
+}
+
+function selectBestExit(
+  station: MetroStation,
+  destinationCoords: LatLng,
+  extraHelp: boolean,
+  activeAlerts: LiveExitAlert[]
+) {
+  const stationAlerts = activeAlerts.filter(
+    (a) =>
+      a.stationId?.toLowerCase() === station.id.toLowerCase() ||
+      a.station?.toLowerCase().includes(station.name.toLowerCase().slice(0, 8))
+  );
+
+  const exits: StationExit[] =
+    station.exits && station.exits.length > 0
+      ? station.exits
+      : [
+          {
+            id: "exit-1",
+            label: "Exit 1",
+            side: "Main Road / PMPML Bus & Auto Side",
+            lat: station.lat,
+            lng: station.lng,
+            hasLift: true,
+            hasAutoStand: true,
+            hasPmpmlStop: true,
+          },
+        ];
+
+  // Score each exit: closer to destination, lift preference for Extra Help, penalize active alerts
+  const scored = exits
+    .map((exit) => {
+      const distKm = haversineKm(exit, destinationCoords);
+      const exitAlerts = stationAlerts.filter(
+        (a) => a.exit && exit.label.toLowerCase().includes(a.exit.toLowerCase())
+      );
+      let score = distKm * 10;
+      if (extraHelp && !exit.hasLift) score += 50;
+      if (exitAlerts.some((a) => a.type === "NO_AUTOS" || a.type === "DARK_EXIT")) score += 25;
+      if (extraHelp && exitAlerts.some((a) => a.type === "LIFT_BROKEN")) score += 100;
+      return { exit, exitAlerts, score };
+    })
+    .sort((a, b) => a.score - b.score);
+
+  const best = scored[0];
+  const reasons: string[] = [];
+  if (extraHelp && best.exit.hasLift) reasons.push("Lift available");
+  if (best.exit.hasPmpmlStop && best.exit.hasAutoStand) {
+    reasons.push("Direct access to both PMPML bus stop & auto stand");
+  } else if (best.exit.hasPmpmlStop) {
+    reasons.push("Nearest side for PMPML connecting buses");
+  } else if (best.exit.hasAutoStand) {
+    reasons.push("Nearest side for auto stand");
+  } else {
+    reasons.push("Faces your destination side");
+  }
+
+  let alternateExitSuggestion: string | undefined;
+  if (stationAlerts.length > 0 && scored.length > 1) {
+    const flagged = scored.find((s) => s.exitAlerts.length > 0);
+    if (flagged && flagged.exit.id !== best.exit.id) {
+      alternateExitSuggestion = `Live alert at ${flagged.exit.label} (${flagged.exitAlerts[0].text}). Redirected to ${best.exit.label} (${best.exit.side}).`;
+    }
+  }
+
+  return {
+    recommendedExit: {
+      label: best.exit.label,
+      side: best.exit.side,
+      coords: { lat: best.exit.lat, lng: best.exit.lng },
+      hasLift: best.exit.hasLift,
+      reason: reasons.join(" · "),
+    },
+    liveExitWarnings: stationAlerts,
+    alternateExitSuggestion,
+  };
+}
+
+// ============================================================================
+// UNIVERSAL SPATIAL PMPML BUS MATCHER (GTFS + METRO SHUTTLES)
+// ============================================================================
+
+async function findConnectingPmpmlBuses(
+  boardingPoint: LatLng,
+  destinationCoords: LatLng,
+  index: PmpmlGtfsIndex
+): Promise<PmpmlBusMatch[]> {
+  const allStops = Object.values(index.stops);
+  if (allStops.length === 0 || index.routes.length === 0) return [];
+
+  // 1. Stops near the alighting Metro exit (within 550m)
+  const originStopDist = new Map<string, number>();
+  for (const stop of allStops) {
+    const dKm = haversineKm(boardingPoint, stop);
+    if (dKm <= 0.55) {
+      originStopDist.set(stop.id, Math.round(dKm * 1000));
+    }
+  }
+
+  // 2. Stops near the destination (within 1.2 km)
+  const destStopDist = new Map<string, number>();
+  for (const stop of allStops) {
+    const dKm = haversineKm(destinationCoords, stop);
+    if (dKm <= 1.2) {
+      destStopDist.set(stop.id, dKm);
+    }
+  }
+
+  if (originStopDist.size === 0 || destStopDist.size === 0) return [];
+
+  // 3. Intersect directed routes: originStopIdx < destStopIdx
+  interface RawCandidate {
+    route: PmpmlRouteRecord;
+    originStop: PmpmlStop;
+    originWalkMeters: number;
+    dropStop: PmpmlStop;
+    dropStraightKm: number;
+    stopsCount: number;
+  }
+
+  const bestPerRoute = new Map<string, RawCandidate>();
+
+  for (const route of index.routes) {
+    let bestOriginIdx = -1;
+    let bestOriginMeters = Infinity;
+
+    for (let i = 0; i < route.stopIds.length; i++) {
+      const m = originStopDist.get(route.stopIds[i]);
+      if (m !== undefined && m < bestOriginMeters) {
+        bestOriginMeters = m;
+        bestOriginIdx = i;
+      }
+    }
+    if (bestOriginIdx === -1) continue;
+
+    let bestDestIdx = -1;
+    let bestDropKm = Infinity;
+    for (let j = bestOriginIdx + 1; j < route.stopIds.length; j++) {
+      const d = destStopDist.get(route.stopIds[j]);
+      if (d !== undefined && d < bestDropKm) {
+        bestDropKm = d;
+        bestDestIdx = j;
+      }
+    }
+    if (bestDestIdx === -1) continue;
+
+    const originStop = index.stops[route.stopIds[bestOriginIdx]];
+    const dropStop = index.stops[route.stopIds[bestDestIdx]];
+    if (!originStop || !dropStop) continue;
+
+    const key = route.routeNumber.toUpperCase();
+    const existing = bestPerRoute.get(key);
+    if (!existing || bestDropKm < existing.dropStraightKm) {
+      bestPerRoute.set(key, {
+        route,
+        originStop,
+        originWalkMeters: bestOriginMeters,
+        dropStop,
+        dropStraightKm: bestDropKm,
+        stopsCount: bestDestIdx - bestOriginIdx,
+      });
+    }
+  }
+
+  // 4. Rank top 3 routes by lowest final walking distance (preferring Metro Shuttles on ties)
+  const topCandidates = [...bestPerRoute.values()]
+    .sort((a, b) => {
+      const diff = a.dropStraightKm - b.dropStraightKm;
+      if (Math.abs(diff) > 0.15) return diff;
+      return (b.route.isMetroFeeder ? 1 : 0) - (a.route.isMetroFeeder ? 1 : 0);
+    })
+    .slice(0, 3);
+
+  // 5. Enrich top 3 with real OSRM footpath walking distance from dropStop -> destination
+  const enriched = await Promise.all(
+    topCandidates.map(async (c): Promise<PmpmlBusMatch> => {
+      const walk = await getRoutedDistance(c.dropStop, destinationCoords, "walking");
+      return {
+        routeNumber: c.route.routeNumber,
+        routeName: c.route.routeName,
+        isMetroFeeder: Boolean(c.route.isMetroFeeder),
+        boardingStopName: c.originStop.name,
+        boardingWalkMeters: c.originWalkMeters,
+        dropStopName: c.dropStop.name,
+        dropStopCoords: { lat: c.dropStop.lat, lng: c.dropStop.lng },
+        stopsCount: c.stopsCount,
+        walkToDestinationKm: walk.distanceKm,
+        walkToDestinationMin: walk.durationMin,
+        walkGeometry: walk.geometry,
+        frequencyText: c.route.frequencyText ?? "Every 15–25 min (PMPML schedule)",
+      };
+    })
+  );
+
+  return enriched;
+}
+
+// ============================================================================
+// MAIN ORCHESTRATOR — UNIVERSAL START-TO-END DOOR-TO-DOOR PLANNER
+// ============================================================================
+
+export async function planDoorToDoorTrip(
+  input: DoorToDoorInput
+): Promise<DoorToDoorPlan> {
+  const nowIST = input.currentTimeIST ?? new Date();
+  const stations = loadMetroStations();
+  const pmpmlIndex = loadPmpmlIndex();
+
+  // 1. Resolve Origin (explicit originText overrides live GPS; otherwise require Pune GPS)
+  let originCoords: LatLng | null = null;
+  let originLabel = "Your Current Location";
+  let originSource: "live_gps" | "origin_text" = "live_gps";
+
+  if (input.originText?.trim()) {
+    const geoOrigin = await geocodePunePlace(input.originText);
+    if (geoOrigin) {
+      originCoords = { lat: geoOrigin.lat, lng: geoOrigin.lng };
+      originLabel = geoOrigin.name;
+      originSource = "origin_text";
+    }
+  }
+  if (!originCoords && isWithinPuneBounds(input.userCoords)) {
+    originCoords = input.userCoords;
+    originSource = "live_gps";
+  }
+
+  // 2. Geocode ANY Pune Destination
+  const destGeo = await geocodePunePlace(input.destinationQuery);
+  if (!destGeo) {
+    return {
+      status: "destination_not_found",
+      errorMessage: `Could not locate "${input.destinationQuery}" inside Pune. Please add a nearby area or landmark name (e.g., Wakad, Baner, Shivajinagar).`,
+      origin: {
+        label: originLabel,
+        coords: originCoords ?? { lat: 18.5204, lng: 73.8567 },
+        source: originSource,
+      },
+      destination: {
+        name: input.destinationQuery,
+        coords: { lat: 18.5204, lng: 73.8567 },
+        source: "nominatim",
+      },
+      skipMetro: true,
+      pmpmlOption: { available: false, matches: [], note: "" },
+      autoOption: calculatePuneAutoFare(1.5, { currentTimeIST: nowIST }),
+    };
+  }
+
+  if (!originCoords) {
+    return {
+      status: "needs_origin",
+      errorMessage:
+        "Live GPS is off or outside Pune. Please tap a starting area in Pune (e.g., Hinjawadi Phase 1, Wakad, Baner) or mention where you are starting from.",
+      origin: {
+        label: "Not set",
+        coords: { lat: 18.5204, lng: 73.8567 },
+        source: "live_gps",
+      },
+      destination: {
+        name: destGeo.name,
+        coords: { lat: destGeo.lat, lng: destGeo.lng },
+        source: destGeo.source,
+      },
+      skipMetro: true,
+      pmpmlOption: { available: false, matches: [], note: "" },
+      autoOption: calculatePuneAutoFare(1.5, { currentTimeIST: nowIST }),
+    };
+  }
+
+  const destCoords: LatLng = { lat: destGeo.lat, lng: destGeo.lng };
+
+  // 3. Nearest Open Metro Stations (Origin & Destination) + Closed-Station Redirects
+  const originMetro = findNearestStations(originCoords, stations);
+  const destMetro = findNearestStations(destCoords, stations);
+  const directStraightKm = haversineKm(originCoords, destCoords);
+
+  // 4. Short-Trip Guard: skip Metro if destination is <= 2.5 km away or same station
+  if (
+    directStraightKm <= 2.5 ||
+    originMetro.openStation.id === destMetro.openStation.id
+  ) {
+    const [directDrive, directBuses] = await Promise.all([
+      getRoutedDistance(originCoords, destCoords, "driving"),
+      findConnectingPmpmlBuses(originCoords, destCoords, pmpmlIndex),
+    ]);
+
+    const autoOption = calculatePuneAutoFare(directDrive.distanceKm, {
+      durationMin: directDrive.durationMin,
+      currentTimeIST: nowIST,
+      luggageCount: input.luggageCount,
+      distanceSource: directDrive.source,
+      routeGeometry: directDrive.geometry,
+    });
+
+    return {
+      status: "ok",
+      origin: { label: originLabel, coords: originCoords, source: originSource },
+      destination: { name: destGeo.name, coords: destCoords, source: destGeo.source },
+      skipMetro: true,
+      skipMetroReason:
+        directStraightKm <= 2.5
+          ? `Your destination is only ~${directDrive.distanceKm} km away—taking a direct auto or PMPML bus is faster than boarding the Metro.`
+          : `Both your start point and destination share the same nearest Metro station (${originMetro.openStation.name}), so travel directly by PMPML bus or auto.`,
+      pmpmlOption: {
+        available: directBuses.length > 0,
+        matches: directBuses,
+        note:
+          directBuses.length > 0
+            ? "Direct PMPML buses available near your current location."
+            : "No single direct PMPML route matched in local GTFS near your exact coordinates; auto-rickshaw is the quickest option.",
+      },
+      autoOption,
+    };
+  }
+
+  // 5. Full Multimodal Trip: First Mile + Metro Leg + Best Exit + Last Mile (PMPML & Auto)
+  const closedStationWarnings = [
+    originMetro.closedWarning,
+    destMetro.closedWarning,
+  ].filter(Boolean) as string[];
+
+  const metroDetails = estimateMetroLeg(
+    originMetro.openStation,
+    destMetro.openStation,
+    stations,
+    nowIST
+  );
+
+  const exitDecision = selectBestExit(
+    destMetro.openStation,
+    destCoords,
+    Boolean(input.extraHelp),
+    input.activeAlerts ?? []
+  );
+
+  // Run First-Mile, Last-Mile Auto Road Route, and Last-Mile PMPML Spatial Match concurrently
+  const [firstMileDrive, lastMileDrive, pmpmlMatches] = await Promise.all([
+    getRoutedDistance(originCoords, originMetro.openStation, "driving"),
+    getRoutedDistance(exitDecision.recommendedExit.coords, destCoords, "driving"),
+    findConnectingPmpmlBuses(
+      exitDecision.recommendedExit.coords,
+      destCoords,
+      pmpmlIndex
+    ),
+  ]);
+
+  const firstMileAuto = calculatePuneAutoFare(firstMileDrive.distanceKm, {
+    currentTimeIST: nowIST,
+  });
+
+  const lastMileAuto = calculatePuneAutoFare(lastMileDrive.distanceKm, {
+    durationMin: lastMileDrive.durationMin,
+    currentTimeIST: nowIST,
+    luggageCount: input.luggageCount,
+    distanceSource: lastMileDrive.source,
+    routeGeometry: lastMileDrive.geometry,
+  });
+
+  return {
+    status: "ok",
+    origin: { label: originLabel, coords: originCoords, source: originSource },
+    destination: { name: destGeo.name, coords: destCoords, source: destGeo.source },
+    skipMetro: false,
+    firstMile: {
+      distanceKm: firstMileDrive.distanceKm,
+      walkMin: Math.max(2, Math.round((firstMileDrive.distanceKm / 4.8) * 60)),
+      estimatedAutoInr: firstMileAuto.finalFareInr,
+    },
+    metroLeg: {
+      boardingStation: originMetro.openStation,
+      alightingStation: destMetro.openStation,
+      closedStationWarnings,
+      ...metroDetails,
+      recommendedExit: exitDecision.recommendedExit,
+      liveExitWarnings: exitDecision.liveExitWarnings,
+      alternateExitSuggestion: exitDecision.alternateExitSuggestion,
+    },
+    pmpmlOption: {
+      available: pmpmlMatches.length > 0,
+      matches: pmpmlMatches,
+      note:
+        pmpmlMatches.length > 0
+          ? `Found ${pmpmlMatches.length} connecting PMPML bus route(s) outside ${destMetro.openStation.name} (${exitDecision.recommendedExit.label}).`
+          : `No direct single-bus PMPML route matched from ${destMetro.openStation.name} to ${destGeo.name} in the loaded GTFS index. Take an auto from ${exitDecision.recommendedExit.label}.`,
+    },
+    autoOption: lastMileAuto,
+  };
+}
+2. Wire It into POST /api/plan (server/gemini.ts)Add the tool declaration and execution loop to your existing gemini-4-hydrogen handler so Gemini never invents stops, exit sides, bus numbers, or auto fares:   TypeScriptimport { GoogleGenAI, Type } from "@google/genai";
+import { planDoorToDoorTrip, type LiveExitAlert, type LatLng } from "./services/doorToDoorEngine.js";
+
+const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+
+const doorToDoorTool = {
+  functionDeclarations: [
+    {
+      name: "plan_door_to_door_trip",
+      description:
+        "Plans a verified start-to-end Pune trip from user GPS (or origin text) to ANY destination: nearest open Metro, alighting Metro, exact exit side, connecting PMPML buses with drop stop & walk km, AND Pune RTA auto fare.",
+      parameters: {
+        type: Type.OBJECT,
+        properties: {
+          destination_query: { type: Type.STRING, description: "Target place in Pune" },
+          origin_text: { type: Type.STRING, description: "Optional start location if user typed one" },
+          luggage_count: { type: Type.NUMBER, description: "Optional number of large bags" },
+        },
+        required: ["destination_query"],
+      },
+    },
+  ],
+};
+
+export async function handleChatPlan(params: {
+  query: string;
+  lang: "mr" | "hi" | "en";
+  userCoords?: LatLng | null;
+  extraHelp?: boolean;
+  nightMode?: boolean;
+  activeAlerts: LiveExitAlert[];
+}) {
+  const systemInstruction = `You are GharTak, Pune's multimodal Metro + PMPML + Auto transit assistant.
+Reply strictly in language "${params.lang}" (mr=Marathi, hi=Hindi, en=English).
+Whenever the user wants to travel anywhere, ALWAYS call plan_door_to_door_trip first.
+Present the verified tool result clearly in 5 steps:
+1. Nearest open Metro station to them (+ distance).
+2. Which Metro line to board, which station to get down at, next estimated trains & last train.
+3. Exact Exit / Side to take (+ any live 30-min alert).
+4. PMPML Bus option: exact official bus number(s), drop bus stop name, and exact km to walk from that stop.
+5. Auto-rickshaw option: exact road km from the Metro exit and itemized ₹30 (first 1.5 km) + ₹20/km math + final fare.
+Never invent bus numbers, timings, or fares not present in the tool output.`;
+
+  const first = await ai.models.generateContent({
+    model: "gemini-4-hydrogen",
+    contents: params.query,
+    config: {
+      systemInstruction,
+      tools: [doorToDoorTool],
+      thinkingConfig: { thinkingLevel: "MEDIUM" },
+    },
+  });
+
+  const call = first.functionCalls?.find((c) => c.name === "plan_door_to_door_trip");
+  if (!call) {
+    return { replyText: first.text ?? "", structuredPlan: null };
+  }
+
+  const args = call.args as {
+    destination_query: string;
+    origin_text?: string;
+    luggage_count?: number;
+  };
+
+  // Run deterministic server engine using real GPS + live 30-min Firestore alerts
+  const structuredPlan = await planDoorToDoorTrip({
+    destinationQuery: args.destination_query,
+    originText: args.origin_text,
+    userCoords: params.userCoords,
+    extraHelp: params.extraHelp,
+    nightMode: params.nightMode,
+    luggageCount: args.luggage_count,
+    activeAlerts: params.activeAlerts,
+  });
+
+  const final = await ai.models.generateContent({
+    model: "gemini-4-hydrogen",
+    contents: [
+      { role: "user", parts: [{ text: params.query }] },
+      { role: "model", parts: [{ functionCall: call }] },
+      {
+        role: "user",
+        parts: [
+          {
+            functionResponse: {
+              name: "plan_door_to_door_trip",
+              response: structuredPlan as unknown as Record<string, unknown>,
+            },
+          },
+        ],
+      },
+    ],
+    config: {
+      systemInstruction,
+      thinkingConfig: { thinkingLevel: "LOW" },
+    },
+  });
+
+  return {
+    replyText: final.text ?? "",
+    structuredPlan,
+  };
+}
+3. Expected JSON Shapes in server/data/Ensure your two JSON files match the loader interfaces above:server/data/pune_metro_network.json — array of MetroStation objects (or { lines: { pink, purple, aqua } }) with status: "closed" set ONLY on the 4 remaining closed Line 3 stations (Baner Gaon, Baner-Pashan Link Road, Bhosalenagar - RBI, Shivaji Nagar Line 3) and status: "open" on the other 19 Pink Line stations (including Balewadi High Street and Balewadi Phata) plus all 14 Purple and 16 Aqua stations.server/data/pmpml_routes.json & server/data/pmpml_gtfs_index.json — object shaped as { "stops": { "<stopId>": { "id", "name", "lat", "lng" } }, "routes": [{ "routeNumber": "MS-54", "routeName": "...", "isMetroFeeder": true, "frequencyText": "40 trips/day", "stopIds": ["stop_1", "stop_2", ...] }] }.

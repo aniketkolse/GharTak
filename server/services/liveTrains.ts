@@ -1,0 +1,262 @@
+/**
+ * Pluggable GTFS-RT + Honest Timetable-Projected Live Metro Train Tracker
+ *
+ * - If GTFS_RT_FEED_URL is set and reachable, ingests real GTFS-RT vehicle positions (`source: 'gtfs-rt'`).
+ * - Otherwise projects live interpolated positions from verified Pune Metro timetables
+ *   and station coordinates (`source: 'timetable-projected'`).
+ * - Outside IST service hours, returns 0 active trains (honesty rule).
+ */
+import { getLine, getMapPayload, type TransitLineId } from './transitEngine';
+import { minutesOfHhMm, nowISTParts } from './ist';
+
+export type LiveTrainSource = 'gtfs-rt' | 'timetable-projected';
+
+export interface LiveTrainVehicle {
+  id: string;
+  lineId: TransitLineId;
+  direction: 'forward' | 'reverse';
+  directionLabel: string;
+  lat: number;
+  lng: number;
+  bearingDeg: number;
+  fromStationId: string;
+  fromStationName: string;
+  nextStationId: string;
+  nextStationName: string;
+  etaMinutes: number;
+  speedKmh: number;
+  status: 'IN_TRANSIT_TO' | 'STOPPED_AT';
+  source: LiveTrainSource;
+  updatedAtIso: string;
+}
+
+export interface LiveTrainsFeedResponse {
+  trains: LiveTrainVehicle[];
+  source: LiveTrainSource;
+  feedConfigured: boolean;
+  serviceActive: boolean;
+  note: string;
+  updatedAtIso: string;
+}
+
+function computeBearingDeg(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const toDeg = (r: number) => (r * 180) / Math.PI;
+  const dLng = toRad(lng2 - lng1);
+  const y = Math.sin(dLng) * Math.cos(toRad(lat2));
+  const x =
+    Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
+    Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(dLng);
+  return Math.round((toDeg(Math.atan2(y, x)) + 360) % 360);
+}
+
+function isPeakTime(minutesOfDay: number, peakWindows: string[]): boolean {
+  for (const w of peakWindows) {
+    const [startRaw, endRaw] = w.split('-');
+    const s = minutesOfHhMm(startRaw);
+    const e = minutesOfHhMm(endRaw);
+    if (s !== null && e !== null && minutesOfDay >= s && minutesOfDay < e) return true;
+  }
+  return false;
+}
+
+export function computeTimetableProjectedTrains(params?: {
+  nowMs?: number;
+  timeIST?: string | null;
+  lineId?: TransitLineId | null;
+}): LiveTrainsFeedResponse {
+  const nowMs = params?.nowMs ?? Date.now();
+  const istOverrideMin = minutesOfHhMm(params?.timeIST ?? null);
+  const ist = nowISTParts(new Date(nowMs));
+  const nowMinutesFloat =
+    istOverrideMin !== null
+      ? istOverrideMin
+      : ist.minutesOfDay + (new Date(nowMs).getUTCSeconds() || 0) / 60;
+
+  const mapPayload = getMapPayload();
+  const trains: LiveTrainVehicle[] = [];
+  let anyServiceActive = false;
+
+  for (const linePayload of mapPayload.lines) {
+    if (params?.lineId && linePayload.id !== params.lineId) continue;
+    const lineMeta = getLine(linePayload.id);
+    const firstMin = minutesOfHhMm(lineMeta.firstTrain) ?? 6 * 60;
+    const lastMin = minutesOfHhMm(lineMeta.lastTrain) ?? 22 * 60 + 30;
+    const stations = linePayload.stations;
+    if (stations.length < 2) continue;
+
+    if (nowMinutesFloat < firstMin || nowMinutesFloat > lastMin) {
+      continue;
+    }
+
+    anyServiceActive = true;
+    const headwayMin = isPeakTime(nowMinutesFloat, lineMeta.peakWindows)
+      ? lineMeta.headwayMinutes.peak
+      : lineMeta.headwayMinutes.offPeak;
+    const secPerStop = Math.max(1.5, lineMeta.minutesPerStop);
+    const totalSegments = stations.length - 1;
+    const totalTripMin = totalSegments * secPerStop;
+
+    for (const direction of ['forward', 'reverse'] as const) {
+      const ordered = direction === 'forward' ? stations : stations.slice().reverse();
+      const terminalName = ordered[ordered.length - 1].name.en;
+      const offsetShift = direction === 'forward' ? 0 : headwayMin / 2;
+
+      const earliestDeparture = Math.max(firstMin, nowMinutesFloat - totalTripMin);
+      const latestDeparture = Math.min(lastMin, nowMinutesFloat);
+
+      const firstSlot = Math.ceil((earliestDeparture - firstMin - offsetShift) / headwayMin);
+      const lastSlot = Math.floor((latestDeparture - firstMin - offsetShift) / headwayMin);
+
+      for (let slot = Math.max(0, firstSlot); slot <= lastSlot; slot += 1) {
+        const departMin = firstMin + offsetShift + slot * headwayMin;
+        const elapsedMin = nowMinutesFloat - departMin;
+        if (elapsedMin < 0 || elapsedMin > totalTripMin) continue;
+
+        const exactSegmentFloat = elapsedMin / secPerStop;
+        const segIdx = Math.min(totalSegments - 1, Math.max(0, Math.floor(exactSegmentFloat)));
+        const frac = Math.min(1, Math.max(0, exactSegmentFloat - segIdx));
+
+        const fromSt = ordered[segIdx];
+        const nextSt = ordered[segIdx + 1];
+        const lat = Number((fromSt.lat + (nextSt.lat - fromSt.lat) * frac).toFixed(6));
+        const lng = Number((fromSt.lng + (nextSt.lng - fromSt.lng) * frac).toFixed(6));
+        const etaMinutes = Math.max(0, Math.round((1 - frac) * secPerStop * 10) / 10);
+        const status = frac < 0.08 || frac > 0.94 ? 'STOPPED_AT' : 'IN_TRANSIT_TO';
+
+        trains.push({
+          id: `${linePayload.id}-${direction === 'forward' ? 'F' : 'R'}-${slot}`,
+          lineId: linePayload.id,
+          direction,
+          directionLabel: `Towards ${terminalName}`,
+          lat,
+          lng,
+          bearingDeg: computeBearingDeg(fromSt.lat, fromSt.lng, nextSt.lat, nextSt.lng),
+          fromStationId: fromSt.id,
+          fromStationName: fromSt.name.en,
+          nextStationId: nextSt.id,
+          nextStationName: nextSt.name.en,
+          etaMinutes,
+          speedKmh: status === 'STOPPED_AT' ? 0 : 34,
+          status,
+          source: 'timetable-projected',
+          updatedAtIso: new Date(nowMs).toISOString(),
+        });
+      }
+    }
+  }
+
+  return {
+    trains,
+    source: 'timetable-projected',
+    feedConfigured: Boolean(process.env.GTFS_RT_FEED_URL?.trim()),
+    serviceActive: anyServiceActive,
+    note: anyServiceActive
+      ? 'Timetable-projected live tracker along Pune Metro corridors (plug GTFS_RT_FEED_URL for live GPS telemetry).'
+      : 'Metro service is closed for the night; first train resumes at 06:00 IST.',
+    updatedAtIso: new Date(nowMs).toISOString(),
+  };
+}
+
+let cachedGtfsFeed: { expiresAtMs: number; payload: LiveTrainsFeedResponse } | null = null;
+
+function mapRouteToLineId(routeRaw: string): TransitLineId {
+  const lower = routeRaw.toLowerCase();
+  if (lower.includes('purple') || lower.includes('line1') || lower.includes('l1')) return 'purple';
+  if (lower.includes('aqua') || lower.includes('line2') || lower.includes('l2')) return 'aqua';
+  return 'pink';
+}
+
+export async function getLiveMetroTrains(params?: {
+  lineId?: TransitLineId | null;
+  timeIST?: string | null;
+}): Promise<LiveTrainsFeedResponse> {
+  const feedUrl = process.env.GTFS_RT_FEED_URL?.trim();
+  if (feedUrl && !params?.timeIST) {
+    if (cachedGtfsFeed && cachedGtfsFeed.expiresAtMs > Date.now()) {
+      return params?.lineId
+        ? {
+            ...cachedGtfsFeed.payload,
+            trains: cachedGtfsFeed.payload.trains.filter((t) => t.lineId === params.lineId),
+          }
+        : cachedGtfsFeed.payload;
+    }
+
+    try {
+      const headers: Record<string, string> = {
+        'User-Agent': 'GharTak/1.0 (Pune Metro Tracker)',
+      };
+      if (process.env.GTFS_RT_API_KEY?.trim()) {
+        headers.Authorization = `Bearer ${process.env.GTFS_RT_API_KEY.trim()}`;
+      }
+      const res = await fetch(feedUrl, {
+        headers,
+        signal: AbortSignal.timeout(2500),
+      });
+      if (res.ok) {
+        const json = (await res.json()) as {
+          entity?: Array<{
+            id?: string;
+            vehicle?: {
+              position?: { latitude?: number; longitude?: number; bearing?: number; speed?: number };
+              trip?: { route_id?: string; routeId?: string; direction_id?: number };
+              stop_id?: string;
+              current_status?: string;
+            };
+          }>;
+        };
+        const entities = Array.isArray(json.entity) ? json.entity : [];
+        const gtfsTrains: LiveTrainVehicle[] = [];
+        for (const ent of entities) {
+          const v = ent.vehicle;
+          const lat = Number(v?.position?.latitude);
+          const lng = Number(v?.position?.longitude);
+          if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+          const routeId = String(v?.trip?.route_id ?? v?.trip?.routeId ?? 'pink');
+          const lineId = mapRouteToLineId(routeId);
+          const dir = v?.trip?.direction_id === 1 ? 'reverse' : 'forward';
+          const stopId = String(v?.stop_id ?? 'district-court');
+          gtfsTrains.push({
+            id: String(ent.id ?? `gtfs-${gtfsTrains.length + 1}`),
+            lineId,
+            direction: dir,
+            directionLabel: lineId === 'pink' ? (dir === 'forward' ? 'Towards District Court' : 'Towards Maan') : `Line ${lineId}`,
+            lat,
+            lng,
+            bearingDeg: Number(v?.position?.bearing ?? 0),
+            fromStationId: stopId,
+            fromStationName: stopId,
+            nextStationId: stopId,
+            nextStationName: stopId,
+            etaMinutes: 2,
+            speedKmh: Math.round((Number(v?.position?.speed ?? 9.5) || 9.5) * 3.6),
+            status: v?.current_status === 'STOPPED_AT' ? 'STOPPED_AT' : 'IN_TRANSIT_TO',
+            source: 'gtfs-rt',
+            updatedAtIso: new Date().toISOString(),
+          });
+        }
+        if (gtfsTrains.length > 0) {
+          const payload: LiveTrainsFeedResponse = {
+            trains: gtfsTrains,
+            source: 'gtfs-rt',
+            feedConfigured: true,
+            serviceActive: true,
+            note: 'Live GTFS-RT train telemetry active.',
+            updatedAtIso: new Date().toISOString(),
+          };
+          cachedGtfsFeed = { expiresAtMs: Date.now() + 4000, payload };
+          return params?.lineId
+            ? { ...payload, trains: gtfsTrains.filter((t) => t.lineId === params.lineId) }
+            : payload;
+        }
+      }
+    } catch (err) {
+      console.warn('[liveTrains] GTFS-RT upstream unavailable, falling back to timetable tracker:', err instanceof Error ? err.message : err);
+    }
+  }
+
+  return computeTimetableProjectedTrains({
+    timeIST: params?.timeIST ?? null,
+    lineId: params?.lineId ?? null,
+  });
+}
