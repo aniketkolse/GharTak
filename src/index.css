@@ -428,3 +428,14 @@
 .gt-sheet-rise {
   animation: gt-sheet-rise 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
+
+@keyframes gt-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.gt-skeleton {
+  background: linear-gradient(90deg, var(--cream) 25%, var(--track) 50%, var(--cream) 75%);
+  background-size: 200% 100%;
+  animation: gt-shimmer 1.35s ease-in-out infinite;
+}

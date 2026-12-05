@@ -12,6 +12,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { ListCardSkeleton } from '../components/Skeletons';
 import { safeFetchJson } from '../lib/api';
 import {
   fetchPlaceDetails,
@@ -31,6 +32,7 @@ export const MyTrips: React.FC = () => {
     savedRoutes,
     saveRoute,
     removeSavedRoute,
+    stationsLoading,
     navigate,
     userLocation,
     nearestStation,
@@ -322,7 +324,9 @@ export const MyTrips: React.FC = () => {
 
       {/* Scrollable Trips List */}
       <div className="gt-scroll-body gt-no-scrollbar px-4 py-3 flex flex-col gap-2.5">
-        {mergedTrips.length === 0 ? (
+        {stationsLoading && mergedTrips.length === 0 ? (
+          <ListCardSkeleton count={3} />
+        ) : mergedTrips.length === 0 ? (
           <div className="gt-card p-6 flex flex-col items-center justify-center text-center gap-3 my-auto">
             <div className="w-12 h-12 rounded-[16px] bg-[var(--pink-soft)] flex items-center justify-center">
               <Route className="w-6 h-6 text-[var(--pink)]" />

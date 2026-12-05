@@ -179,6 +179,32 @@
       ],
       "minutesPerStop": 2,
       "routeDistanceKm": 23.2,
+      "corridorPath": [
+        [18.5912, 73.7024],
+        [18.5918, 73.7115],
+        [18.5924, 73.7186],
+        [18.5931, 73.7262],
+        [18.5919, 73.7335],
+        [18.5905, 73.7389],
+        [18.5914, 73.7438],
+        [18.5922, 73.7512],
+        [18.5986, 73.7628],
+        [18.5872, 73.7636],
+        [18.5754, 73.7642],
+        [18.5731, 73.7731],
+        [18.5712, 73.7798],
+        [18.5698, 73.7842],
+        [18.5665, 73.7905],
+        [18.5594, 73.7964],
+        [18.5542, 73.8021],
+        [18.5582, 73.8095],
+        [18.5535, 73.8168],
+        [18.5498, 73.8256],
+        [18.5432, 73.8331],
+        [18.5366, 73.8404],
+        [18.5327, 73.8496],
+        [18.5269, 73.8580]
+      ],
       "membership": [
         {
           "stationId": "maan",
@@ -367,6 +393,24 @@
       ],
       "minutesPerStop": 1.8,
       "routeDistanceKm": 16.6,
+      "corridorPath": [
+        [18.6294, 73.8033],
+        [18.6221, 73.8094],
+        [18.6146, 73.8158],
+        [18.6094, 73.8201],
+        [18.5997, 73.8273],
+        [18.5912, 73.8312],
+        [18.5838, 73.8338],
+        [18.5697, 73.8381],
+        [18.5623, 73.8418],
+        [18.5510, 73.8450],
+        [18.5416, 73.8473],
+        [18.5327, 73.8496],
+        [18.5269, 73.8580],
+        [18.5212, 73.8595],
+        [18.5130, 73.8569],
+        [18.4996, 73.8578]
+      ],
       "membership": [
         {
           "stationId": "pcmc",
@@ -492,6 +536,28 @@
       ],
       "minutesPerStop": 1.8,
       "routeDistanceKm": 14.7,
+      "corridorPath": [
+        [18.5071, 73.8053],
+        [18.5096, 73.8141],
+        [18.5091, 73.8221],
+        [18.5086, 73.8241],
+        [18.5079, 73.8264],
+        [18.5073, 73.8288],
+        [18.5120, 73.8380],
+        [18.5163, 73.8445],
+        [18.5201, 73.8476],
+        [18.5227, 73.8535],
+        [18.5269, 73.8580],
+        [18.5299, 73.8660],
+        [18.5297, 73.8726],
+        [18.5326, 73.8778],
+        [18.5402, 73.8832],
+        [18.5455, 73.8877],
+        [18.5450, 73.8968],
+        [18.5444, 73.9057],
+        [18.5508, 73.9080],
+        [18.5571, 73.9097]
+      ],
       "membership": [
         {
           "stationId": "vanaz",
@@ -1469,8 +1535,8 @@
         "jm road"
       ],
       "type": "elevated",
-      "lat": 18.5314,
-      "lng": 73.8476,
+      "lat": 18.5327,
+      "lng": 73.8496,
       "facilitiesVerified": true,
       "exits": [
         "Exit 1 (Shivajinagar Railway Station Lift)",
@@ -1518,8 +1584,8 @@
         "interchange"
       ],
       "type": "elevated",
-      "lat": 18.5268,
-      "lng": 73.8548,
+      "lat": 18.5269,
+      "lng": 73.8580,
       "facilitiesVerified": true,
       "exits": [
         "Exit 1 (Line 1/2 Interchange Footbridge ~150m)",
@@ -1565,8 +1631,8 @@
       },
       "aliases": [],
       "type": "elevated",
-      "lat": 18.6298,
-      "lng": 73.7997,
+      "lat": 18.6294,
+      "lng": 73.8033,
       "facilitiesVerified": false,
       "exits": [
         "Exit 1",
@@ -1587,8 +1653,8 @@
       },
       "aliases": [],
       "type": "elevated",
-      "lat": 18.6258,
-      "lng": 73.8062,
+      "lat": 18.6146,
+      "lng": 73.8158,
       "facilitiesVerified": false,
       "exits": [
         "Exit 1",
@@ -1609,8 +1675,8 @@
       },
       "aliases": [],
       "type": "elevated",
-      "lat": 18.622,
-      "lng": 73.8155,
+      "lat": 18.6094,
+      "lng": 73.8201,
       "facilitiesVerified": false,
       "exits": [
         "Exit 1",
@@ -1631,8 +1697,8 @@
       },
       "aliases": [],
       "type": "elevated",
-      "lat": 18.615,
-      "lng": 73.821,
+      "lat": 18.5997,
+      "lng": 73.8273,
       "facilitiesVerified": false,
       "exits": [
         "Exit 1",
@@ -1653,8 +1719,8 @@
       },
       "aliases": [],
       "type": "elevated",
-      "lat": 18.605,
-      "lng": 73.828,
+      "lat": 18.5912,
+      "lng": 73.8312,
       "facilitiesVerified": false,
       "exits": [
         "Exit 1",
@@ -1675,8 +1741,8 @@
       },
       "aliases": [],
       "type": "elevated",
-      "lat": 18.593,
-      "lng": 73.833,
+      "lat": 18.5838,
+      "lng": 73.8338,
       "facilitiesVerified": false,
       "exits": [
         "Exit 1",
@@ -1697,8 +1763,8 @@
       },
       "aliases": [],
       "type": "elevated",
-      "lat": 18.581,
-      "lng": 73.839,
+      "lat": 18.5697,
+      "lng": 73.8381,
       "facilitiesVerified": false,
       "exits": [
         "Exit 1",
@@ -1719,8 +1785,8 @@
       },
       "aliases": [],
       "type": "elevated",
-      "lat": 18.568,
-      "lng": 73.844,
+      "lat": 18.5623,
+      "lng": 73.8418,
       "facilitiesVerified": false,
       "exits": [
         "Exit 1",
@@ -1741,8 +1807,8 @@
       },
       "aliases": [],
       "type": "elevated",
-      "lat": 18.556,
-      "lng": 73.848,
+      "lat": 18.551,
+      "lng": 73.845,
       "facilitiesVerified": false,
       "exits": [
         "Exit 1",
@@ -1763,8 +1829,8 @@
       },
       "aliases": [],
       "type": "underground",
-      "lat": 18.5195,
-      "lng": 73.8585,
+      "lat": 18.5212,
+      "lng": 73.8595,
       "facilitiesVerified": false,
       "exits": [
         "Exit 1",
@@ -1785,8 +1851,8 @@
       },
       "aliases": [],
       "type": "underground",
-      "lat": 18.5135,
-      "lng": 73.857,
+      "lat": 18.513,
+      "lng": 73.8569,
       "facilitiesVerified": false,
       "exits": [
         "Exit 1",
@@ -1807,8 +1873,8 @@
       },
       "aliases": [],
       "type": "underground",
-      "lat": 18.5015,
-      "lng": 73.8605,
+      "lat": 18.4996,
+      "lng": 73.8578,
       "facilitiesVerified": false,
       "exits": [
         "Exit 1",
@@ -1829,8 +1895,8 @@
       },
       "aliases": [],
       "type": "elevated",
-      "lat": 18.5079,
-      "lng": 73.8079,
+      "lat": 18.5071,
+      "lng": 73.8053,
       "facilitiesVerified": false,
       "exits": [
         "Exit 1",
@@ -1849,10 +1915,12 @@
         "mr": "आनंद नगर",
         "hi": "आनंद नगर"
       },
-      "aliases": [],
+      "aliases": [
+        "paud road"
+      ],
       "type": "elevated",
-      "lat": 18.5092,
-      "lng": 73.8153,
+      "lat": 18.5096,
+      "lng": 73.8141,
       "facilitiesVerified": false,
       "exits": [
         "Exit 1",
@@ -1871,10 +1939,12 @@
         "mr": "आयडियल कॉलनी",
         "hi": "आइडियल कॉलोनी"
       },
-      "aliases": [],
+      "aliases": [
+        "paud phata"
+      ],
       "type": "elevated",
-      "lat": 18.5102,
-      "lng": 73.8224,
+      "lat": 18.5091,
+      "lng": 73.8221,
       "facilitiesVerified": false,
       "exits": [
         "Exit 1",
@@ -1893,10 +1963,14 @@
         "mr": "नळ स्टॉप",
         "hi": "नल स्टॉप"
       },
-      "aliases": [],
+      "aliases": [
+        "sndt",
+        "sndt college",
+        "karve road"
+      ],
       "type": "elevated",
-      "lat": 18.5113,
-      "lng": 73.8292,
+      "lat": 18.5073,
+      "lng": 73.8288,
       "facilitiesVerified": false,
       "exits": [
         "Exit 1",
@@ -1917,8 +1991,8 @@
       },
       "aliases": [],
       "type": "elevated",
-      "lat": 18.5122,
-      "lng": 73.8362,
+      "lat": 18.512,
+      "lng": 73.838,
       "facilitiesVerified": false,
       "exits": [
         "Exit 1",
@@ -1939,8 +2013,8 @@
       },
       "aliases": [],
       "type": "elevated",
-      "lat": 18.5145,
-      "lng": 73.8418,
+      "lat": 18.5163,
+      "lng": 73.8445,
       "facilitiesVerified": false,
       "exits": [
         "Exit 1",
@@ -1961,8 +2035,8 @@
       },
       "aliases": [],
       "type": "elevated",
-      "lat": 18.5162,
-      "lng": 73.847,
+      "lat": 18.5201,
+      "lng": 73.8476,
       "facilitiesVerified": false,
       "exits": [
         "Exit 1",
@@ -1983,8 +2057,8 @@
       },
       "aliases": [],
       "type": "elevated",
-      "lat": 18.5185,
-      "lng": 73.852,
+      "lat": 18.5227,
+      "lng": 73.8535,
       "facilitiesVerified": false,
       "exits": [
         "Exit 1",
@@ -2005,8 +2079,8 @@
       },
       "aliases": [],
       "type": "underground",
-      "lat": 18.5262,
-      "lng": 73.862,
+      "lat": 18.5299,
+      "lng": 73.866,
       "facilitiesVerified": false,
       "exits": [
         "Exit 1",
@@ -2027,8 +2101,8 @@
       },
       "aliases": [],
       "type": "underground",
-      "lat": 18.5286,
-      "lng": 73.8738,
+      "lat": 18.5297,
+      "lng": 73.8726,
       "facilitiesVerified": false,
       "exits": [
         "Exit 1",
@@ -2049,8 +2123,8 @@
       },
       "aliases": [],
       "type": "underground",
-      "lat": 18.5324,
-      "lng": 73.8785,
+      "lat": 18.5326,
+      "lng": 73.8778,
       "facilitiesVerified": false,
       "exits": [
         "Exit 1",
@@ -2071,8 +2145,8 @@
       },
       "aliases": [],
       "type": "underground",
-      "lat": 18.5355,
-      "lng": 73.885,
+      "lat": 18.5402,
+      "lng": 73.8832,
       "facilitiesVerified": false,
       "exits": [
         "Exit 1",
@@ -2093,8 +2167,8 @@
       },
       "aliases": [],
       "type": "underground",
-      "lat": 18.5482,
-      "lng": 73.8885,
+      "lat": 18.5455,
+      "lng": 73.8877,
       "facilitiesVerified": false,
       "exits": [
         "Exit 1",
@@ -2115,8 +2189,8 @@
       },
       "aliases": [],
       "type": "underground",
-      "lat": 18.5486,
-      "lng": 73.9005,
+      "lat": 18.5444,
+      "lng": 73.9057,
       "facilitiesVerified": false,
       "exits": [
         "Exit 1",
@@ -2137,8 +2211,8 @@
       },
       "aliases": [],
       "type": "elevated",
-      "lat": 18.5505,
-      "lng": 73.9108,
+      "lat": 18.5571,
+      "lng": 73.9097,
       "facilitiesVerified": false,
       "exits": [
         "Exit 1",

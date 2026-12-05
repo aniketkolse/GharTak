@@ -154,6 +154,17 @@ export const VOICE_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
       },
     },
   },
+  {
+    name: 'end_active_trip',
+    description:
+      'End and clear the rider active planned trip when the rider says they have arrived, wants to end the trip, or cancels navigation.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        reason: { type: Type.STRING, description: 'Optional brief reason such as arrived or cancelled' },
+      },
+    },
+  },
 ];
 
 const VALID_SCREENS = new Set([
@@ -377,23 +388,28 @@ export async function executeVoiceToolCall(
     const replyText = buildDeterministicDoorToDoorReply(structuredPlan, ctx.lang);
     const plan = doorToDoorToTripPlan(structuredPlan, replyText, ctx.lang);
 
-    actions.push({
-      type: 'PLAN_ROUTE',
-      from: origin,
-      to: destination,
-      stationId: structuredPlan.metroLeg?.alightingStation.id,
-    });
-    if (structuredPlan.metroLeg?.alightingStation.id) {
+    const needsClarification = structuredPlan.status !== 'ok';
+    if (!needsClarification) {
       actions.push({
-        type: 'FOCUS_STATION',
-        stationId: structuredPlan.metroLeg.alightingStation.id,
-        setAsTarget: true,
+        type: 'PLAN_ROUTE',
+        from: origin,
+        to: destination,
+        stationId: structuredPlan.metroLeg?.alightingStation.id,
       });
+      if (structuredPlan.metroLeg?.alightingStation.id) {
+        actions.push({
+          type: 'FOCUS_STATION',
+          stationId: structuredPlan.metroLeg.alightingStation.id,
+          setAsTarget: true,
+        });
+      }
     }
 
     return {
       toolResult: {
         status: structuredPlan.status,
+        needsClarification,
+        clarificationPrompt: needsClarification ? structuredPlan.errorMessage : null,
         origin: structuredPlan.origin.label,
         destination: structuredPlan.destination.name,
         boardingStation: structuredPlan.metroLeg?.boardingStation.name ?? null,
@@ -412,7 +428,7 @@ export async function executeVoiceToolCall(
         summary: replyText,
       },
       actions,
-      planPayload: { plan, structuredPlan, replyText },
+      planPayload: needsClarification ? undefined : { plan, structuredPlan, replyText },
     };
   }
 
@@ -541,6 +557,17 @@ export async function executeVoiceToolCall(
       toolResult: {
         updated: true,
         lang: args.lang,
+      },
+      actions,
+    };
+  }
+
+  if (name === 'end_active_trip') {
+    actions.push({ type: 'END_TRIP' });
+    return {
+      toolResult: {
+        ended: true,
+        reason: typeof args.reason === 'string' ? args.reason : 'ended_by_rider',
       },
       actions,
     };

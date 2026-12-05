@@ -202,6 +202,7 @@ export interface MapLinePayload {
   name: LocalizedText;
   colorVar: string;
   operator: string;
+  corridorPath?: Array<{ lat: number; lng: number }>;
   stations: Array<StationRef & { lat: number; lng: number; facilitiesVerified: boolean }>;
 }
 

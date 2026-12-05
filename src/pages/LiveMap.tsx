@@ -41,7 +41,7 @@ export const LiveMap: React.FC = () => {
     geoStatus,
     requestLocation,
     activeDoorToDoorPlan,
-    setActiveDoorToDoorPlan,
+    endActiveTrip,
     setPrefillPlanQuery,
     liveTrains,
     liveTrainsServiceActive,
@@ -380,11 +380,11 @@ export const LiveMap: React.FC = () => {
             </span>
             <button
               type="button"
-              onClick={() => setActiveDoorToDoorPlan(null)}
-              className="min-h-[30px] text-[11px] font-extrabold px-2.5 rounded-full bg-[var(--white)] text-[var(--ink)] border border-[var(--line)] inline-flex items-center gap-1 shrink-0"
+              onClick={() => endActiveTrip()}
+              className="min-h-[30px] text-[11px] font-extrabold px-2.5 rounded-full bg-[var(--red-soft)] text-[var(--red)] border border-[var(--red)]/25 inline-flex items-center gap-1 shrink-0"
             >
               <X className="w-3 h-3" />
-              <span>{t.d2dMapClearRouteBtn}</span>
+              <span>{lang === 'mr' ? 'प्रवास संपवा' : lang === 'hi' ? 'यात्रा समाप्त' : 'End Trip'}</span>
             </button>
           </div>
         ) : focusedStreetPoint ? (
@@ -419,58 +419,67 @@ export const LiveMap: React.FC = () => {
           <div
             role="status"
             aria-live="polite"
-            className="rounded-[12px] bg-[var(--ink)] text-[var(--white)] border border-[var(--line)] px-3 py-2 flex items-center justify-between gap-2 shadow-[var(--shadow-sm)]"
+            className="rounded-[14px] bg-[var(--white)] text-[var(--ink)] border border-[var(--line)] overflow-hidden shadow-[var(--shadow-hard-small)]"
           >
-            <div className="flex items-center gap-2 min-w-0">
-              <Moon className="w-4 h-4 text-[var(--yellow)] shrink-0" aria-hidden="true" />
-              <div className="min-w-0">
-                <p className="text-[11px] font-extrabold leading-tight truncate">
+            <div className="grid grid-cols-3 h-1 w-full" aria-hidden="true">
+              <span className="bg-[var(--violet)]" />
+              <span className="bg-[var(--aqua-line)]" />
+              <span className="bg-[var(--pink)]" />
+            </div>
+            <div className="px-3 py-2 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-7 h-7 rounded-full bg-[var(--cream)] border border-[var(--line)] flex items-center justify-center shrink-0">
+                  <Moon className="w-3.5 h-3.5 text-[var(--violet)]" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-extrabold leading-tight truncate text-[var(--ink)]">
+                    {lang === 'mr'
+                      ? previewTrainsMode
+                        ? 'मेट्रो प्रिव्ह्यू सुरू (पीक-अवर डेमो)'
+                        : 'पुणे मेट्रो सेवा बंद (रात्री १०:३० – सकाळी ६:००)'
+                      : lang === 'hi'
+                        ? previewTrainsMode
+                          ? 'मेट्रो प्रीव्यू चालू (पीक-आवर डेमो)'
+                          : 'पुणे मेट्रो सेवा बंद (रात 10:30 – सुबह 6:00)'
+                        : previewTrainsMode
+                          ? 'Previewing peak-hour Pune Metro trains'
+                          : 'Metro service closed (10:30 PM – 6:00 AM IST)'}
+                  </p>
+                  <p className="text-[10px] font-semibold text-[var(--muted)] truncate">
+                    {lang === 'mr'
+                      ? 'लाइव्ह ट्रेन पाहण्यासाठी प्रिव्ह्यू सुरू करा'
+                      : lang === 'hi'
+                        ? 'चलती ट्रेन देखने के लिए प्रीव्यू चालू करें'
+                        : 'Real trains resume at 6:00 AM · Toggle demo preview'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewTrainsMode(!previewTrainsMode)}
+                aria-pressed={previewTrainsMode}
+                className={`min-h-[32px] px-3 rounded-full text-[11px] font-extrabold inline-flex items-center gap-1.5 shrink-0 transition-all ${
+                  previewTrainsMode
+                    ? 'bg-[var(--yellow)] text-[var(--ink)] border border-[var(--orange)]/30'
+                    : 'bg-[var(--pink)] text-[var(--white)]'
+                }`}
+              >
+                <Play className="w-3 h-3" aria-hidden="true" />
+                <span>
                   {lang === 'mr'
                     ? previewTrainsMode
-                      ? 'मेट्रो प्रिव्ह्यू सुरू (पीक-अवर डेमो)'
-                      : 'पुणे मेट्रो सेवा बंद (रात्री १०:३० – सकाळी ६:००)'
+                      ? 'प्रिव्ह्यू बंद'
+                      : 'ट्रेन प्रिव्ह्यू'
                     : lang === 'hi'
                       ? previewTrainsMode
-                        ? 'मेट्रो प्रीव्यू चालू (पीक-आवर डेमो)'
-                        : 'पुणे मेट्रो सेवा बंद (रात 10:30 – सुबह 6:00)'
+                        ? 'प्रीव्यू बंद'
+                        : 'ट्रेन प्रीव्यू'
                       : previewTrainsMode
-                        ? 'Previewing peak-hour Pune Metro trains'
-                        : 'Metro service closed (10:30 PM – 6:00 AM IST)'}
-                </p>
-                <p className="text-[10px] text-[var(--white)]/75 truncate">
-                  {lang === 'mr'
-                    ? 'लाइव्ह ट्रेन पाहण्यासाठी प्रिव्ह्यू सुरू करा'
-                    : lang === 'hi'
-                      ? 'चलती ट्रेन देखने के लिए प्रीव्यू चालू करें'
-                      : 'Real trains resume at 6:00 AM · Toggle demo preview'}
-                </p>
-              </div>
+                        ? 'Stop Preview'
+                        : 'Preview Trains'}
+                </span>
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setPreviewTrainsMode(!previewTrainsMode)}
-              aria-pressed={previewTrainsMode}
-              className={`min-h-[32px] px-3 rounded-full text-[11px] font-extrabold inline-flex items-center gap-1.5 shrink-0 transition-all ${
-                previewTrainsMode
-                  ? 'bg-[var(--yellow)] text-[var(--ink)]'
-                  : 'bg-[var(--pink)] text-[var(--white)]'
-              }`}
-            >
-              <Play className="w-3 h-3" aria-hidden="true" />
-              <span>
-                {lang === 'mr'
-                  ? previewTrainsMode
-                    ? 'प्रिव्ह्यू बंद'
-                    : 'ट्रेन प्रिव्ह्यू'
-                  : lang === 'hi'
-                    ? previewTrainsMode
-                      ? 'प्रीव्यू बंद'
-                      : 'ट्रेन प्रीव्यू'
-                    : previewTrainsMode
-                      ? 'Stop Preview'
-                      : 'Preview Trains'}
-              </span>
-            </button>
           </div>
         )}
       </div>

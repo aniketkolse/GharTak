@@ -68,6 +68,69 @@ function isPeakTime(minutesOfDay: number, peakWindows: string[]): boolean {
   return false;
 }
 
+function findClosestPathIdx(
+  pathPts: Array<{ lat: number; lng: number }>,
+  target: { lat: number; lng: number },
+  minIdx = 0
+): number {
+  let bestIdx = minIdx;
+  let bestDist = Number.POSITIVE_INFINITY;
+  for (let i = minIdx; i < pathPts.length; i += 1) {
+    const d = (pathPts[i].lat - target.lat) ** 2 + (pathPts[i].lng - target.lng) ** 2;
+    if (d < bestDist) {
+      bestDist = d;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+function interpolateAlongCorridor(
+  pts: Array<{ lat: number; lng: number }>,
+  frac: number
+): { lat: number; lng: number; bearingDeg: number } {
+  if (pts.length <= 1) {
+    return { lat: pts[0]?.lat ?? 18.5269, lng: pts[0]?.lng ?? 73.858, bearingDeg: 0 };
+  }
+  if (pts.length === 2) {
+    const a = pts[0];
+    const b = pts[1];
+    return {
+      lat: Number((a.lat + (b.lat - a.lat) * frac).toFixed(6)),
+      lng: Number((a.lng + (b.lng - a.lng) * frac).toFixed(6)),
+      bearingDeg: computeBearingDeg(a.lat, a.lng, b.lat, b.lng),
+    };
+  }
+  const cum: number[] = [0];
+  for (let i = 1; i < pts.length; i += 1) {
+    cum.push(cum[i - 1] + haversineKm(pts[i - 1], pts[i]));
+  }
+  const total = cum[cum.length - 1];
+  if (total <= 0) {
+    const a = pts[0];
+    const b = pts[pts.length - 1];
+    return {
+      lat: Number(a.lat.toFixed(6)),
+      lng: Number(a.lng.toFixed(6)),
+      bearingDeg: computeBearingDeg(a.lat, a.lng, b.lat, b.lng),
+    };
+  }
+  const targetKm = Math.min(total, Math.max(0, frac * total));
+  let seg = 0;
+  while (seg < cum.length - 2 && cum[seg + 1] < targetKm) {
+    seg += 1;
+  }
+  const segLen = Math.max(1e-6, cum[seg + 1] - cum[seg]);
+  const localFrac = Math.min(1, Math.max(0, (targetKm - cum[seg]) / segLen));
+  const a = pts[seg];
+  const b = pts[seg + 1];
+  return {
+    lat: Number((a.lat + (b.lat - a.lat) * localFrac).toFixed(6)),
+    lng: Number((a.lng + (b.lng - a.lng) * localFrac).toFixed(6)),
+    bearingDeg: computeBearingDeg(a.lat, a.lng, b.lat, b.lng),
+  };
+}
+
 export function computeTimetableProjectedTrains(params?: {
   nowMs?: number;
   timeIST?: string | null;
@@ -121,8 +184,24 @@ export function computeTimetableProjectedTrains(params?: {
           ? 'Purple Line'
           : 'Pink Line';
 
+    const forwardCorridor =
+      linePayload.corridorPath && linePayload.corridorPath.length >= stations.length
+        ? linePayload.corridorPath
+        : stations.map((s) => ({ lat: s.lat, lng: s.lng }));
+
     for (const direction of ['forward', 'reverse'] as const) {
       const ordered = direction === 'forward' ? stations : stations.slice().reverse();
+      const orderedCorridor =
+        direction === 'forward' ? forwardCorridor : forwardCorridor.slice().reverse();
+
+      const stationCorridorIndices: number[] = [];
+      let searchFrom = 0;
+      for (const st of ordered) {
+        const foundIdx = findClosestPathIdx(orderedCorridor, st, searchFrom);
+        stationCorridorIndices.push(foundIdx);
+        searchFrom = foundIdx;
+      }
+
       const terminalName = ordered[ordered.length - 1].name.en;
       const offsetShift = direction === 'forward' ? 0 : headwayMin / 2;
 
@@ -158,8 +237,16 @@ export function computeTimetableProjectedTrains(params?: {
 
         const fromSt = ordered[segIdx];
         const nextSt = ordered[segIdx + 1];
-        const lat = Number((fromSt.lat + (nextSt.lat - fromSt.lat) * frac).toFixed(6));
-        const lng = Number((fromSt.lng + (nextSt.lng - fromSt.lng) * frac).toFixed(6));
+        const pathStart = stationCorridorIndices[segIdx] ?? segIdx;
+        const pathEnd = Math.max(pathStart, stationCorridorIndices[segIdx + 1] ?? segIdx + 1);
+        const subPolyline = [
+          { lat: fromSt.lat, lng: fromSt.lng },
+          ...orderedCorridor.slice(pathStart + 1, pathEnd),
+          { lat: nextSt.lat, lng: nextSt.lng },
+        ];
+        const interp = interpolateAlongCorridor(subPolyline, frac);
+        const lat = interp.lat;
+        const lng = interp.lng;
         const etaMinutes = Math.max(0, Math.round((1 - frac) * secPerStop * 10) / 10);
         const status = frac < 0.08 || frac > 0.94 ? 'STOPPED_AT' : 'IN_TRANSIT_TO';
 
@@ -186,7 +273,7 @@ export function computeTimetableProjectedTrains(params?: {
           directionLabel: `Towards ${terminalName}`,
           lat,
           lng,
-          bearingDeg: computeBearingDeg(fromSt.lat, fromSt.lng, nextSt.lat, nextSt.lng),
+          bearingDeg: interp.bearingDeg,
           fromStationId: fromSt.id,
           fromStationName: fromSt.name.en,
           nextStationId: nextSt.id,

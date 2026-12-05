@@ -84,7 +84,8 @@ export type AppView =
   | 'desk-exit'
   | 'desk-replies'
   | 'team'
-  | 'onboarding-lang';
+  | 'onboarding-lang'
+  | 'not-found';
 
 export interface AssistantAction {
   type:
@@ -96,7 +97,8 @@ export interface AssistantAction {
     | 'FILTER_MAP'
     | 'PREFILL_REPORT'
     | 'OPEN_COMPLAINT'
-    | 'TOGGLE_MODE';
+    | 'TOGGLE_MODE'
+    | 'END_TRIP';
   view?: AppView;
   cameraMode?: 'sign' | 'ticket' | 'notice';
   from?: string;
@@ -411,7 +413,7 @@ export function pathToAppView(pathname: string): AppView {
   if (clean.startsWith('/desk/exits/')) return 'desk-exit';
   if (clean === '/desk' || clean === '/desk/feeders' || clean === '/desk/lifts') return 'desk';
   if (clean === '/team') return 'team';
-  return 'home';
+  return 'not-found';
 }
 
 export function appViewToPath(view: AppView): string {
@@ -603,6 +605,7 @@ interface AppContextValue {
     replyText: string;
     query?: string;
   }) => void;
+  endActiveTrip: () => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -1801,6 +1804,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [setActiveView]
   );
 
+  const endActiveTrip = useCallback(() => {
+    setActiveDoorToDoorPlan(null);
+    setLatestTripResult(null);
+    setFocusedStreetPoint(null);
+    setSelectedLiveBus(null);
+    setSelectedBusRoute(null);
+    setTargetStationId(nearestStation?.id || 'hinjawadi-ph1');
+    setMetroAiCaption('');
+    setMetroAiUserTranscript('');
+    showToast(
+      lang === 'mr'
+        ? 'प्रवास समाप्त झाला.'
+        : lang === 'hi'
+          ? 'यात्रा समाप्त हुई।'
+          : 'Trip ended.'
+    );
+  }, [lang, nearestStation?.id, showToast]);
+
   const dispatchAppActions = useCallback(
     (actions: AssistantAction[]) => {
       for (const act of actions) {
@@ -1848,10 +1869,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           });
         } else if (act.type === 'TOGGLE_MODE') {
           if (act.lang) setLang(act.lang);
+        } else if (act.type === 'END_TRIP') {
+          endActiveTrip();
         }
       }
     },
-    [stations, selectedStationId, openComplaintDrafter, setActiveView, setLang]
+    [stations, selectedStationId, openComplaintDrafter, setActiveView, setLang, endActiveTrip]
   );
 
   const value: AppContextValue = {
@@ -1985,6 +2008,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setActiveDoorToDoorPlan,
     dispatchAppActions,
     applyVoicePlanPayload,
+    endActiveTrip,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

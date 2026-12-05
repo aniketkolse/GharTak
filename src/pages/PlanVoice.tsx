@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { X, Mic, Keyboard, Sparkles, MapPin, Navigation, ArrowRight } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { TakuMascot } from '../components/TakuMascot';
+import { TripPlanSkeleton } from '../components/Skeletons';
 import { safeFetchJson } from '../lib/api';
 import {
   fetchPlaceDetails,
@@ -163,7 +164,10 @@ export const PlanVoice: React.FC = () => {
         setErrorMsg(data.structuredPlan.errorMessage || data.replyText || t.d2dNeedsOriginTitle);
         return;
       }
-      if (data.structuredPlan?.status === 'destination_not_found') {
+      if (
+        data.structuredPlan?.status === 'destination_not_found' ||
+        data.structuredPlan?.status === 'needs_clarification'
+      ) {
         setErrorMsg(
           data.structuredPlan.errorMessage || data.replyText || t.d2dNotFoundTitle
         );
@@ -237,6 +241,10 @@ export const PlanVoice: React.FC = () => {
 
       {/* Scrollable Workspace */}
       <div className="gt-scroll-body gt-no-scrollbar px-4 pt-4 pb-3 flex flex-col gap-4">
+        {planning ? (
+          <TripPlanSkeleton />
+        ) : (
+        <>
         {/* Route Origin + Destination Card */}
         <section className="gt-card p-4 flex flex-col gap-3">
           {/* Origin Row */}
@@ -387,6 +395,8 @@ export const PlanVoice: React.FC = () => {
             {t.metroAiSubtitle}
           </p>
         </section>
+        </>
+        )}
       </div>
 
       {/* Sticky Bottom Error + Primary CTA */}

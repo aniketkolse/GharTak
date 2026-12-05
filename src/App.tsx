@@ -30,6 +30,7 @@ import { WeeklyReportCard } from './pages/desk/WeeklyReportCard';
 import { ExitDetail } from './pages/desk/ExitDetail';
 import { ReplyToRiders } from './pages/desk/ReplyToRiders';
 import { TeamConsole } from './pages/team/TeamConsole';
+import { NotFound404 } from './pages/NotFound404';
 import { readTokenColor } from './lib/tokens';
 
 function getThemeColorToken(routePath: string): string {
@@ -48,6 +49,7 @@ function GharTakRouterShell() {
     t,
     lang,
     routePath,
+    activeView,
     navigate,
     globalToast,
     unreadReplyAlert,
@@ -95,6 +97,7 @@ function GharTakRouterShell() {
     if (routePath === '/report') return <ReportProblem />;
     if (routePath === '/report/thanks') return <ReportThanks />;
     if (routePath === '/complaint') return <ComplaintReady />;
+    if (activeView === 'not-found') return <NotFound404 />;
     return <Home />;
   };
 

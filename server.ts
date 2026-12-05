@@ -807,6 +807,15 @@ async function startServer() {
         Number.isFinite(rawCoords.lng)
           ? { lat: rawCoords.lat, lng: rawCoords.lng }
           : null;
+      const rawDestCoords = req.body?.destinationCoords;
+      const destinationCoords =
+        rawDestCoords &&
+        typeof rawDestCoords.lat === 'number' &&
+        typeof rawDestCoords.lng === 'number' &&
+        Number.isFinite(rawDestCoords.lat) &&
+        Number.isFinite(rawDestCoords.lng)
+          ? { lat: rawDestCoords.lat, lng: rawDestCoords.lng }
+          : null;
       const originText =
         typeof req.body?.originText === 'string' && req.body.originText.trim().length > 0
           ? req.body.originText.trim()
@@ -820,6 +829,7 @@ async function startServer() {
         query,
         lang,
         userCoords,
+        destinationCoords,
         originText,
         luggageCount,
         extraHelp,
@@ -1836,7 +1846,9 @@ async function startServer() {
 ${archContext}`
           : `YOU ARE METRO AI — SITE-WIDE VOICE CO-PILOT FOR ALL OF PUNE:
 - Always introduce yourself as "Metro AI" (NEVER say Taku or Taco AI).
-- You control GharTak via tool calls (navigate_screen, get_my_location_and_pmpml, lookup_pmpml_bus, plan_door_to_door_trip, get_live_trains_and_alerts, focus_map_or_street, prefill_or_submit_report, toggle_rider_mode).
+- You control GharTak via tool calls (navigate_screen, get_my_location_and_pmpml, lookup_pmpml_bus, plan_door_to_door_trip, end_active_trip, get_live_trains_and_alerts, focus_map_or_street, prefill_or_submit_report, toggle_rider_mode).
+- Never pass vague or single-word guesses to plan_door_to_door_trip. If destination speech is unclear or plan_door_to_door_trip returns needsClarification, ask 1 brief clarifying question instead of guessing a short walk.
+- If the rider says they arrived or asks to end, cut, or cancel their active trip, call end_active_trip immediately.
 - Give full step-by-step multi-line guidance across Blue Line (Aqua), Purple Line, and Pink Line, including exact floor-to-floor switching at District Court (Top Floor +2 Elevated Blue Line, Middle Floor +1 Concourse & ~150m Pink Skywalk with separate ticket, Deep Underground -33m Purple Line) and exact Platform 1 vs Platform 2 direction.
 - Always state distances under 1 km in meters (e.g. "450 meters") and distances >= 1 km in kilometers (e.g. "2.4 km").
 - Continue seamlessly from the ongoing session chat history and active trip plan below. If the rider says "I reached X station, what next?", tell them the exact next train/platform/floor/interchange/exit/bus step without restarting.`;

@@ -19,6 +19,7 @@ import type {
 } from '../../lib/transitApi';
 import { readTokenColor } from '../../lib/tokens';
 import { formatDistance } from '../../lib/distance';
+import { MapSkeleton } from '../../components/Skeletons';
 import type { DoorToDoorPlan, LatLng } from '../../types/doorToDoor';
 
 export interface MapAlertPin {
@@ -787,7 +788,9 @@ const CanvasVehiclesOverlay: React.FC<{
   const indexedTracks = useMemo(() => {
     const result: Record<string, IndexedLineTrack | null> = {};
     for (const line of lines) {
-      result[line.id] = buildIndexedTrack(line.stations);
+      const pts =
+        line.corridorPath && line.corridorPath.length >= 2 ? line.corridorPath : line.stations;
+      result[line.id] = buildIndexedTrack(pts);
     }
     return result;
   }, [lines]);
@@ -960,12 +963,12 @@ const CanvasVehiclesOverlay: React.FC<{
     class SingleCanvasOverlay extends google.maps.OverlayView {
       onAdd() {
         const panes = this.getPanes();
-        // Mount in floatPane (prepended so InfoWindows still float above) so ALL 3D trains & buses
-        // ALWAYS render ABOVE Purple, Blue (Aqua), Pink Metro polylines and bus route paths!
-        if (panes?.floatPane) {
-          panes.floatPane.insertBefore(canvas, panes.floatPane.firstChild);
-        } else if (panes?.overlayMouseTarget) {
-          panes.overlayMouseTarget.appendChild(canvas);
+        // Mount in overlayMouseTarget (BELOW floatPane InfoWindows, ABOVE overlayLayer polylines)
+        // so moving 3D vehicles NEVER bleed through open station/bus/train InfoWindow popups!
+        if (panes?.overlayMouseTarget) {
+          panes.overlayMouseTarget.insertBefore(canvas, panes.overlayMouseTarget.firstChild);
+        } else if (panes?.markerLayer) {
+          panes.markerLayer.insertBefore(canvas, panes.markerLayer.firstChild);
         } else if (panes?.overlayLayer) {
           panes.overlayLayer.appendChild(canvas);
         }
@@ -1041,8 +1044,8 @@ const CanvasVehiclesOverlay: React.FC<{
     };
 
     /**
-     * Draw a sleek, luxury horizontal side callout box parallel to the right (or left) side of each bus:
-     * [ directional heading arrow ] [ Route Number ] [ AC ] — upright, never diagonal, balanced contrast!
+     * Draw an upright, parallel-aligned rectangular bus badge cleanly attached to the upper side flank
+     * beside the bus body (never floating diagonally behind the tail, never sitting on the bus roof).
      */
     const drawBusSideCallout = (
       ctx: CanvasRenderingContext2D,
@@ -1055,46 +1058,69 @@ const CanvasVehiclesOverlay: React.FC<{
       isAc: boolean
     ) => {
       ctx.font = selected
-        ? '800 10.5px "Plus Jakarta Sans", system-ui, sans-serif'
-        : '800 10px "Plus Jakarta Sans", system-ui, sans-serif';
+        ? '800 10px "Plus Jakarta Sans", system-ui, sans-serif'
+        : '800 9.5px "Plus Jakarta Sans", system-ui, sans-serif';
       const numWidth = Math.ceil(ctx.measureText(routeNum).width);
-      const arrowChipW = 14;
-      const acTagW = isAc ? 20 : 0;
-      const gap = 4;
-      const padX = 5;
+      const arrowChipW = 13;
+      const acTagW = isAc ? 18 : 0;
+      const gap = 3.5;
+      const padX = 4.5;
       const boxW = padX + arrowChipW + gap + numWidth + (isAc ? gap + acTagW : 0) + padX;
-      const boxH = 18;
+      const boxH = 16;
 
-      // Place cleanly parallel to the right side of the bus (or left if close to right viewport edge)
-      const sideOffset = Math.round(18 * scale);
-      const bx = Math.round(cx + sideOffset);
-      const by = Math.round(cy - boxH / 2 - 2 * scale);
+      // Bus screen forward vector (fx, fy) and upright text angle parallel to the bus corridor
+      const rad = (bearingDeg * Math.PI) / 180;
+      const fx = Math.sin(rad);
+      const fy = -Math.cos(rad);
+      let parallelAngle = Math.atan2(fy, fx);
+      let arrowPointsLeft = false;
+      if (parallelAngle > Math.PI / 2) {
+        parallelAngle -= Math.PI;
+        arrowPointsLeft = true;
+      } else if (parallelAngle < -Math.PI / 2) {
+        parallelAngle += Math.PI;
+        arrowPointsLeft = true;
+      }
 
-      // Soft ground shadow
+      // Choose the normal pointing toward the upper flank of the bus (or right side for N/S routes)
+      let nx = Math.sin(parallelAngle);
+      let ny = -Math.cos(parallelAngle);
+      if (ny > 0.15 || (Math.abs(ny) <= 0.15 && nx < 0)) {
+        nx = -nx;
+        ny = -ny;
+      }
+
+      // Anchor centered just outside the upper bus flank (accounting for 3D roof height elevation)
+      const busVisualOffset = (5.4 + 9.2) * scale;
+      const anchorX = cx + nx * busVisualOffset;
+      const anchorY = cy - 4.4 * scale + ny * busVisualOffset;
+
       ctx.save();
+      ctx.translate(anchorX, anchorY);
+      ctx.rotate(parallelAngle);
+
+      const bx = -boxW / 2;
+      const by = -boxH / 2;
+
+      // Crisp micro-shadow
       ctx.fillStyle = 'rgba(15, 23, 42, 0.16)';
-      drawRoundedRectPath(ctx, bx + 1, by + 2, boxW, boxH, 6);
+      drawRoundedRectPath(ctx, bx + 0.5, by + 1.5, boxW, boxH, 5);
       ctx.fill();
 
-      // Callout card background
-      ctx.fillStyle = selected
-        ? palette.yellow
-        : isAc
-          ? 'rgba(255, 255, 255, 0.96)'
-          : 'rgba(255, 255, 255, 0.95)';
-      drawRoundedRectPath(ctx, bx, by, boxW, boxH, 6);
+      // Clean white or selected yellow badge
+      ctx.fillStyle = selected ? palette.yellow : 'rgba(255, 255, 255, 0.97)';
+      drawRoundedRectPath(ctx, bx, by, boxW, boxH, 5);
       ctx.fill();
 
-      // Subtle luxury border tuned per bus type
       ctx.strokeStyle = selected
         ? palette.ink
         : isAc
-          ? 'rgba(29, 99, 216, 0.45)'
-          : 'rgba(21, 128, 61, 0.48)';
-      ctx.lineWidth = selected ? 1.3 : 1;
+          ? 'rgba(29, 99, 216, 0.55)'
+          : 'rgba(21, 128, 61, 0.58)';
+      ctx.lineWidth = selected ? 1.25 : 1;
       ctx.stroke();
 
-      // Small circular directional arrow chip pointing along bus travel bearing
+      // Directional arrow pointing forward along the bus travel line
       const arrowCx = bx + padX + arrowChipW / 2;
       const arrowCy = by + boxH / 2;
       ctx.fillStyle = selected
@@ -1103,42 +1129,42 @@ const CanvasVehiclesOverlay: React.FC<{
           ? 'rgb(29, 99, 216)'
           : 'rgb(21, 128, 61)';
       ctx.beginPath();
-      ctx.arc(arrowCx, arrowCy, 6, 0, Math.PI * 2);
+      ctx.arc(arrowCx, arrowCy, 5.5, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.save();
       ctx.translate(arrowCx, arrowCy);
-      ctx.rotate((bearingDeg * Math.PI) / 180);
+      ctx.rotate(arrowPointsLeft ? -Math.PI / 2 : Math.PI / 2);
       ctx.beginPath();
-      ctx.moveTo(0, -3.4);
-      ctx.lineTo(2.6, 2.4);
-      ctx.lineTo(0, 1.1);
-      ctx.lineTo(-2.6, 2.4);
+      ctx.moveTo(0, -3.1);
+      ctx.lineTo(2.4, 2.1);
+      ctx.lineTo(0, 0.9);
+      ctx.lineTo(-2.4, 2.1);
       ctx.closePath();
       ctx.fillStyle = 'rgb(255, 255, 255)';
       ctx.fill();
       ctx.restore();
 
-      // Upright crisp bus route number
+      // Crisp bus route number
       const textX = bx + padX + arrowChipW + gap;
       ctx.fillStyle = selected ? palette.ink : 'rgb(15, 23, 42)';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(routeNum, textX, by + boxH / 2 + 0.5);
+      ctx.fillText(routeNum, textX, by + boxH / 2 + 0.4);
 
-      // Refined inline AC tag for white AC e-buses
+      // Compact inline AC tag on AC e-Buses
       if (isAc) {
         const acX = textX + numWidth + gap;
-        const acY = by + 3;
-        const acH = boxH - 6;
+        const acY = by + 2.5;
+        const acH = boxH - 5;
         ctx.fillStyle = selected ? 'rgb(15, 23, 42)' : 'rgba(29, 99, 216, 0.14)';
-        drawRoundedRectPath(ctx, acX, acY, acTagW, acH, 3.5);
+        drawRoundedRectPath(ctx, acX, acY, acTagW, acH, 3);
         ctx.fill();
-        ctx.font = '800 8px "Plus Jakarta Sans", system-ui, sans-serif';
+        ctx.font = '800 7.5px "Plus Jakarta Sans", system-ui, sans-serif';
         ctx.fillStyle = selected ? palette.yellow : 'rgb(29, 99, 216)';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('AC', acX + acTagW / 2, acY + acH / 2 + 0.3);
+        ctx.fillText('AC', acX + acTagW / 2, acY + acH / 2 + 0.2);
       }
 
       ctx.restore();
@@ -1683,9 +1709,11 @@ function RoutePolylinesLayer({
     const lineColorFor = (lineId: 'pink' | 'purple' | 'aqua') =>
       lineId === 'purple' ? violetColor : lineId === 'aqua' ? aquaColor : pinkColor;
 
-    // 1. Base Pune Metro lines (Blue Line (Aqua), Purple Line, Pink Line)
+    // 1. Base Pune Metro lines (Blue Line (Aqua), Purple Line, Pink Line) using curved corridorPath
     for (const line of lines) {
-      const path = line.stations.map((s) => ({ lat: s.lat, lng: s.lng }));
+      const sourcePts =
+        line.corridorPath && line.corridorPath.length >= 2 ? line.corridorPath : line.stations;
+      const path = sourcePts.map((s) => ({ lat: s.lat, lng: s.lng }));
       if (path.length < 2) continue;
       const strokeColor = readTokenColor(tokenToCssVar(line.colorVar)) || pinkColor;
       created.push(
@@ -1934,6 +1962,7 @@ export const TransitMap: React.FC<Props> = ({
   const topBus = activeRoute?.pmpmlOption.matches[0] ?? null;
 
   const [advancedMarkersReady, setAdvancedMarkersReady] = useState<boolean>(false);
+  const [mapReady, setMapReady] = useState<boolean>(false);
   const useAdvancedMarkers = Boolean(configuredMapId) && advancedMarkersReady;
 
   const [anchorMarker, setAnchorMarker] = useState<AdvancedMarkerInstance | null>(null);
@@ -2181,6 +2210,8 @@ export const TransitMap: React.FC<Props> = ({
           streetViewControl={false}
           mapTypeControl={false}
           fullscreenControl={false}
+          onTilesLoaded={() => setMapReady(true)}
+          onIdle={() => setMapReady(true)}
           onMapCapabilitiesChanged={(ev) => {
             if (!configuredMapId) {
               setAdvancedMarkersReady(false);
@@ -2444,6 +2475,11 @@ export const TransitMap: React.FC<Props> = ({
           )}
         </GoogleMap>
       </APIProvider>
+      {(!mapReady || lines.length === 0) && (
+        <div className="absolute inset-0 z-30 pointer-events-none">
+          <MapSkeleton />
+        </div>
+      )}
     </div>
   );
 };

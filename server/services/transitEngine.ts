@@ -233,6 +233,7 @@ interface NetworkLine {
   peakWindows: string[];
   minutesPerStop: number;
   routeDistanceKm: number;
+  corridorPath?: Array<[number, number]>;
   membership: Membership[];
 }
 
@@ -1053,18 +1054,15 @@ export interface MapLinePayload {
   name: LocalizedText;
   colorVar: string;
   operator: string;
+  corridorPath?: Array<{ lat: number; lng: number }>;
   stations: Array<StationRef & { lat: number; lng: number; facilitiesVerified: boolean }>;
 }
 
 export function getMapPayload(): { lines: MapLinePayload[]; generatedAtIso: string } {
   const network = getNetwork();
   return {
-    lines: network.lines.map((line) => ({
-      id: line.id,
-      name: line.name,
-      colorVar: line.colorVar,
-      operator: line.operator,
-      stations: line.membership
+    lines: network.lines.map((line) => {
+      const stations = line.membership
         .slice()
         .sort((a, b) => a.sequence - b.sequence)
         .map((member) => {
@@ -1081,8 +1079,20 @@ export function getMapPayload(): { lines: MapLinePayload[]; generatedAtIso: stri
             lng: station.lng,
             facilitiesVerified: station.facilitiesVerified,
           };
-        }),
-    })),
+        });
+      const corridorPath =
+        Array.isArray(line.corridorPath) && line.corridorPath.length >= 2
+          ? line.corridorPath.map(([lat, lng]) => ({ lat, lng }))
+          : stations.map((s) => ({ lat: s.lat, lng: s.lng }));
+      return {
+        id: line.id,
+        name: line.name,
+        colorVar: line.colorVar,
+        operator: line.operator,
+        corridorPath,
+        stations,
+      };
+    }),
     generatedAtIso: new Date().toISOString(),
   };
 }

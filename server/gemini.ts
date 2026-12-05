@@ -1479,7 +1479,8 @@ export interface AssistantAction {
     | 'FILTER_MAP'
     | 'PREFILL_REPORT'
     | 'OPEN_COMPLAINT'
-    | 'TOGGLE_MODE';
+    | 'TOGGLE_MODE'
+    | 'END_TRIP';
   view?: 'home' | 'map' | 'trips' | 'helpers' | 'plan' | 'guide' | 'report' | 'complaint' | 'desk' | 'team';
   cameraMode?: 'sign' | 'ticket' | 'notice';
   from?: string;
@@ -1681,6 +1682,7 @@ You have full access to every screen and data feed:
 - Camera controls: OPEN_CAMERA with cameraMode ('sign' | 'ticket' | 'notice').
 - Report controls: PREFILL_REPORT (set autoSubmit:true if user explicitly says "report this right now").
 - Language toggle: TOGGLE_MODE (lang).
+- Trip controls: END_TRIP when the rider says they arrived or wants to end/cancel the current trip.
 
 Current UI, Accurate Live GPS & Session Context:
 - Active screen: ${params.currentView}
@@ -1901,14 +1903,23 @@ export function buildDeterministicDoorToDoorReply(
     );
   }
 
-  if (plan.status === 'destination_not_found') {
+  if (plan.status === 'destination_not_found' || plan.status === 'needs_clarification') {
     if (lang === 'mr') {
-      return `"${plan.destination.name}" पुण्यात सापडले नाही. कृपया जवळचा भाग किंवा प्रसिद्ध ठिकाणाचे नाव जोडून पुन्हा प्रयत्न करा.`;
+      return plan.status === 'needs_clarification'
+        ? 'तुम्हाला पुण्यात नक्की कुठे जायचे आहे? कृपया मॉल, चौक किंवा जवळचे मेट्रो स्टेशन सांगा.'
+        : `"${plan.destination.name}" पुण्यात सापडले नाही. कृपया जवळचा भाग किंवा प्रसिद्ध ठिकाणाचे नाव जोडून पुन्हा प्रयत्न करा.`;
     }
     if (lang === 'hi') {
-      return `"${plan.destination.name}" पुणे में नहीं मिला। कृपया पास के इलाके या लैंडमार्क का नाम जोड़कर दोबारा कोशिश करें।`;
+      return plan.status === 'needs_clarification'
+        ? 'आपको पुणे में कहाँ जाना है? कृपया किसी मॉल, चौक या नज़दीकी मेट्रो स्टेशन का नाम बताएं।'
+        : `"${plan.destination.name}" पुणे में नहीं मिला। कृपया पास के इलाके या लैंडमार्क का नाम जोड़कर दोबारा कोशिश करें।`;
     }
-    return plan.errorMessage || `Could not locate "${plan.destination.name}" inside Pune.`;
+    return (
+      plan.errorMessage ||
+      (plan.status === 'needs_clarification'
+        ? 'Could you clarify your destination in Pune (e.g. landmark, mall, or area name)?'
+        : `Could not locate "${plan.destination.name}" inside Pune.`)
+    );
   }
 
   const topBus = plan.pmpmlOption.matches[0];
@@ -2093,6 +2104,7 @@ export async function handleChatPlan(params: {
   query: string;
   lang: SupportedLang;
   userCoords?: LatLng | null;
+  destinationCoords?: LatLng | null;
   originText?: string;
   luggageCount?: number;
   extraHelp?: boolean;
@@ -2243,6 +2255,7 @@ If the user wants directions, invite them to share any Pune locality, shop, town
   // STEP 3B: Unconditional deterministic server-side Door-to-Door routing (ZERO hallucination)
   const structuredPlan = await planDoorToDoorTrip({
     destinationQuery,
+    destinationCoords: params.destinationCoords,
     originText: extractedOrigin,
     userCoords: params.userCoords,
     luggageCount: extractedLuggage,
@@ -2278,7 +2291,7 @@ Using ONLY the verified JSON provided, give the rider ONE COMPLETE, ACTIONABLE a
 5. **Option B — Auto-Rickshaw Fair Fare**: State the EXACT road distanceKm and itemized ₹30 (first 1.5 km) + ₹20/km math + finalFareInr + nightRuleNote + combined end-to-end totals if present.
 6. **Smart Choice (Walk vs Bus vs Auto)**: Use modeRecommendation to clearly compare whether paying ₹${structuredPlan.autoOption.finalFareInr} for an auto vs waiting for a PMPML bus vs walking (${structuredPlan.autoOption.distanceKm} km) makes the most sense right now.
 If skipMetro=true, format cleanly as Direct Trip + ALL PMPML Buses + Auto Fair Fare + Smart Choice.
-If status="needs_origin" or "destination_not_found", clearly state the errorMessage so the rider knows what to adjust.
+If status="needs_origin", "destination_not_found", or "needs_clarification", clearly state the errorMessage so the rider knows what to adjust.
 STRICT RULE: Never invent numbers, bus routes, stops, exits, or fares. Never ask unnecessary follow-up questions when status="ok".`;
 
   let replyText = '';

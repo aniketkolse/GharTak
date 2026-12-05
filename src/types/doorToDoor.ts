@@ -98,7 +98,7 @@ export interface MetroTrackSegment {
 }
 
 export interface DoorToDoorPlan {
-  status: 'ok' | 'needs_origin' | 'destination_not_found';
+  status: 'ok' | 'needs_origin' | 'destination_not_found' | 'needs_clarification';
   errorMessage?: string;
   origin: {
     label: string;

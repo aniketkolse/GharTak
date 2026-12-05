@@ -208,28 +208,28 @@ export const Helpers: React.FC = () => {
         </div>
 
         {/* Hero Story Card with 3 Pune Metro Line Accent Strip */}
-        <section className="gt-card-dark p-4 relative overflow-hidden shrink-0">
+        <section className="gt-card bg-[var(--white)] border border-[var(--line)] relative overflow-hidden shrink-0">
           <div
             aria-hidden="true"
-            className="absolute top-0 left-0 right-0 h-1.5 flex"
+            className="grid grid-cols-3 h-1.5 w-full"
           >
-            <span className="flex-1 bg-[var(--violet)]" />
-            <span className="flex-1 bg-[var(--aqua-line)]" />
-            <span className="flex-1 bg-[var(--pink)]" />
+            <span className="bg-[var(--violet)]" />
+            <span className="bg-[var(--aqua-line)]" />
+            <span className="bg-[var(--pink)]" />
           </div>
-          <div className="flex items-start gap-3 mt-1">
-            <div className="w-11 h-11 rounded-[14px] bg-[var(--pink)] text-[var(--white)] flex items-center justify-center shrink-0">
+          <div className="p-4 flex items-start gap-3">
+            <div className="w-11 h-11 rounded-[14px] bg-[var(--pink-soft)] border border-[var(--pink)]/20 text-[var(--pink)] flex items-center justify-center shrink-0">
               <Heart className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-[16px] font-extrabold text-[var(--white)] leading-snug">
+              <h2 className="text-[16px] font-extrabold text-[var(--ink)] leading-snug">
                 {lang === 'mr'
                   ? 'घरतक आवडले का? आमच्या टीमला प्रोत्साहन द्या'
                   : lang === 'hi'
                     ? 'क्या आपको GharTak पसंद आया? हमारी टीम का हौसला बढ़ाएं'
                     : 'Love GharTak? Fuel the Pune transit builders'}
               </h2>
-              <p className="text-xs font-medium text-[var(--white)]/80 mt-1 leading-relaxed">
+              <p className="text-xs font-medium text-[var(--muted)] mt-1 leading-relaxed">
                 {lang === 'mr'
                   ? 'तुमच्या स्वेच्छा मदतीमुळे पुणे मेट्रो ३ लाईन्स, लाइव्ह PMPML बस ट्रॅकिंग आणि मराठी/हिंदी AI नेव्हिगेशन सर्वांसाठी मोफत राहते.'
                   : lang === 'hi'
@@ -340,8 +340,8 @@ export const Helpers: React.FC = () => {
                   onClick={() => setPaymentMethod(tab.id)}
                   className={`min-h-[54px] rounded-[12px] border px-1.5 py-2 flex flex-col items-center justify-center gap-1 transition-all ${
                     active
-                      ? 'bg-[var(--ink)] text-[var(--white)] border-[var(--ink)]'
-                      : 'bg-[var(--cream)] text-[var(--ink)] border-[var(--line)] hover:border-[var(--ink)]/40'
+                      ? 'bg-[var(--pink)] text-[var(--white)] border-[var(--pink)] shadow-[var(--shadow-hard-pink)]'
+                      : 'bg-[var(--cream)] text-[var(--ink)] border-[var(--line)] hover:border-[var(--pink)]/40'
                   }`}
                 >
                   <Icon className="w-4 h-4" />

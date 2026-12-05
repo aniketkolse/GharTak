@@ -63,6 +63,7 @@ export const MetroAiOverlay: React.FC = () => {
     registerLiveVisionSender,
     dispatchAppActions,
     applyVoicePlanPayload,
+    endActiveTrip,
     showToast,
   } = useApp();
 
@@ -144,12 +145,15 @@ export const MetroAiOverlay: React.FC = () => {
     if (uText) {
       pendingUserTurnRef.current = '';
       appendMetroAiMessage('user', uText);
+      setInputTranscript('');
+      setMetroAiUserTranscript('');
     }
     if (aText) {
       pendingAssistantTurnRef.current = '';
       appendMetroAiMessage('assistant', aText);
+      setAssistantReply('');
     }
-  }, [appendMetroAiMessage]);
+  }, [appendMetroAiMessage, setMetroAiUserTranscript]);
 
   const sendLiveContextUpdate = useCallback(() => {
     const ws = wsRef.current;
@@ -410,12 +414,21 @@ export const MetroAiOverlay: React.FC = () => {
                 const uText = pendingUserTurnRef.current.trim();
                 pendingUserTurnRef.current = '';
                 appendMetroAiMessage('user', uText);
+                setInputTranscript('');
+                setMetroAiUserTranscript('');
               }
+              const prev = pendingAssistantTurnRef.current;
               const chunk = msg.text;
-              pendingAssistantTurnRef.current = `${pendingAssistantTurnRef.current}${
-                pendingAssistantTurnRef.current ? ' ' : ''
-              }${chunk}`.trim();
-              setAssistantReply(pendingAssistantTurnRef.current);
+              let merged = prev;
+              if (!prev) {
+                merged = chunk;
+              } else if (/\s$/.test(prev) || /^\s/.test(chunk) || /^[.,!?;:)'"\]]/.test(chunk)) {
+                merged = `${prev}${chunk}`;
+              } else {
+                merged = `${prev} ${chunk}`;
+              }
+              pendingAssistantTurnRef.current = merged;
+              setAssistantReply(merged.trim());
             } else if (msg.type === 'turnComplete') {
               flushPendingVoiceTurn();
             } else if (msg.type === 'action') {
@@ -625,7 +638,8 @@ export const MetroAiOverlay: React.FC = () => {
       }
 
       const reply = res.data.spoken_reply || '';
-      setAssistantReply(reply);
+      setInputTranscript('');
+      setAssistantReply('');
       if (reply) {
         appendMetroAiMessage('assistant', reply);
       }
@@ -852,7 +866,7 @@ export const MetroAiOverlay: React.FC = () => {
         {drawerOpen && routePath === '/map' && (
           <div className="pointer-events-auto max-w-[404px] w-full rounded-[20px] bg-[var(--white)] border border-[var(--line)] shadow-[var(--shadow-hard)] overflow-hidden flex flex-col gt-sheet-rise">
             <div className="px-3.5 py-2 bg-[var(--cream)] border-b border-[var(--line)] flex items-center justify-between gap-2">
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <div className="text-[11px] font-extrabold text-[var(--ink)] uppercase tracking-wider">
                   Metro AI Session
                 </div>
@@ -866,7 +880,19 @@ export const MetroAiOverlay: React.FC = () => {
                   </div>
                 )}
               </div>
-              <div className="flex items-center gap-1 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
+                {activeTripSummary && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      touchActivity();
+                      endActiveTrip();
+                    }}
+                    className="px-2.5 py-1 rounded-full bg-[var(--red-soft)] text-[var(--red)] text-[10px] font-extrabold inline-flex items-center gap-1 hover:opacity-90"
+                  >
+                    {lang === 'mr' ? 'प्रवास संपवा' : lang === 'hi' ? 'यात्रा समाप्त' : 'End Trip'}
+                  </button>
+                )}
                 {!liveConnected && !liveConnecting && (
                   <button
                     type="button"
@@ -899,42 +925,60 @@ export const MetroAiOverlay: React.FC = () => {
               ref={historyScrollRef}
               className="px-3 py-2.5 flex flex-col gap-2 max-h-[210px] overflow-y-auto bg-[var(--white)]"
             >
-              {metroAiHistory.length === 0 ? (
+              {metroAiHistory.length === 0 && !inputTranscript.trim() && !assistantReply.trim() ? (
                 <p className="text-xs font-semibold text-[var(--muted)] text-center py-3 m-0">
                   Ask Metro AI about any Pune Metro line, station interchange, PMPML bus, or destination.
                 </p>
               ) : (
-                metroAiHistory.map((item) => (
-                  <div
-                    key={item.id}
-                    className={`flex ${item.role === 'user' ? 'justify-end' : 'justify-start'}`}
-                  >
+                <>
+                  {metroAiHistory.map((item) => (
                     <div
-                      className={`max-w-[85%] rounded-[14px] px-3 py-2 text-xs leading-snug ${
-                        item.role === 'user'
-                          ? 'bg-[var(--pink)] text-[var(--white)] font-bold rounded-br-[4px]'
-                          : 'bg-[var(--cream)] text-[var(--ink)] border border-[var(--line)] font-semibold rounded-bl-[4px]'
-                      }`}
+                      key={item.id}
+                      className={`flex ${item.role === 'user' ? 'justify-end' : 'justify-start'}`}
                     >
-                      <div className="flex items-start gap-2">
-                        <span className="break-words">{item.text}</span>
-                        {item.role === 'assistant' && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              touchActivity();
-                              void speakWithGeminiOrBrowser({ text: item.text, lang });
-                            }}
-                            aria-label={t.speakAloudBtn}
-                            className="w-6 h-6 rounded-full bg-[var(--pink-soft)] text-[var(--pink)] flex items-center justify-center shrink-0 mt-0.5"
-                          >
-                            <Volume2 className="w-3 h-3" />
-                          </button>
-                        )}
+                      <div
+                        className={`max-w-[85%] rounded-[14px] px-3 py-2 text-xs leading-snug ${
+                          item.role === 'user'
+                            ? 'bg-[var(--pink)] text-[var(--white)] font-bold rounded-br-[4px]'
+                            : 'bg-[var(--cream)] text-[var(--ink)] border border-[var(--line)] font-semibold rounded-bl-[4px]'
+                        }`}
+                      >
+                        <div className="flex items-start gap-2">
+                          <span className="break-words">{item.text}</span>
+                          {item.role === 'assistant' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                touchActivity();
+                                void speakWithGeminiOrBrowser({ text: item.text, lang });
+                              }}
+                              aria-label={t.speakAloudBtn}
+                              className="w-6 h-6 rounded-full bg-[var(--pink-soft)] text-[var(--pink)] flex items-center justify-center shrink-0 mt-0.5"
+                            >
+                              <Volume2 className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))
+                  ))}
+                  {inputTranscript.trim() && (
+                    <div className="flex justify-end">
+                      <div className="max-w-[85%] rounded-[14px] rounded-br-[4px] px-3 py-2 text-xs leading-snug bg-[var(--pink)]/90 text-[var(--white)] font-bold flex items-center gap-1.5">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--white)] animate-pulse shrink-0" />
+                        <span className="break-words">{inputTranscript.trim()}</span>
+                      </div>
+                    </div>
+                  )}
+                  {assistantReply.trim() && (
+                    <div className="flex justify-start">
+                      <div className="max-w-[85%] rounded-[14px] rounded-bl-[4px] px-3 py-2 text-xs leading-snug bg-[var(--cream)] text-[var(--ink)] border border-[var(--pink)]/35 font-semibold flex items-start gap-2">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--pink)] animate-pulse shrink-0 mt-1.5" />
+                        <span className="break-words">{assistantReply.trim()}</span>
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
             </div>
 
@@ -1077,33 +1121,25 @@ export const MetroAiOverlay: React.FC = () => {
         className="flex-1 min-h-0 overflow-y-auto gt-no-scrollbar px-4 py-4 flex flex-col gap-3"
       >
         {activeTripSummary && (
-          <div className="rounded-[14px] bg-[var(--white)] border border-[var(--line)] px-3 py-2 text-[11px] font-semibold text-[var(--ink)] flex items-center gap-2">
-            <Sparkles className="w-3.5 h-3.5 text-[var(--pink)] shrink-0" />
-            <span className="truncate">{activeTripSummary}</span>
-          </div>
-        )}
-
-        {/* Live Voice Caption Pill when speaking or listening */}
-        {(inputTranscript || (liveConnected && assistantReply)) && (
-          <div className="rounded-[14px] bg-[var(--white)] border border-[var(--pink)]/25 px-3.5 py-2.5 flex items-center gap-2.5">
-            <div className="flex items-center gap-[2.5px] h-4 shrink-0" aria-hidden="true">
-              {[0, 1, 2, 3].map((i) => (
-                <span
-                  key={i}
-                  className={`w-[2.5px] rounded-full bg-[var(--pink)] ${
-                    liveConnected || metroAiSpeaking ? 'gt-eq-bar h-3.5' : 'h-1.5 opacity-40'
-                  }`}
-                  style={{ animationDelay: `${i * 80}ms` }}
-                />
-              ))}
+          <div className="rounded-[14px] bg-[var(--white)] border border-[var(--line)] px-3 py-2 text-[11px] font-semibold text-[var(--ink)] flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Sparkles className="w-3.5 h-3.5 text-[var(--pink)] shrink-0" />
+              <span className="truncate">{activeTripSummary}</span>
             </div>
-            <p className="text-xs font-semibold text-[var(--ink)] m-0 leading-snug line-clamp-2">
-              {inputTranscript ? `"${inputTranscript}"` : assistantReply}
-            </p>
+            <button
+              type="button"
+              onClick={() => {
+                touchActivity();
+                endActiveTrip();
+              }}
+              className="min-h-[30px] px-2.5 py-1 rounded-full bg-[var(--red-soft)] text-[var(--red)] text-[11px] font-extrabold shrink-0 hover:opacity-90 active:scale-95 transition-all"
+            >
+              {lang === 'mr' ? 'प्रवास संपवा' : lang === 'hi' ? 'यात्रा समाप्त' : 'End Trip'}
+            </button>
           </div>
         )}
 
-        {metroAiHistory.length === 0 ? (
+        {metroAiHistory.length === 0 && !inputTranscript.trim() && !assistantReply.trim() && !busy ? (
           <div className="my-auto flex flex-col items-center text-center gap-4 py-6">
             <div className="gt-float-slow">
               <TakuMascot variant={takuVariant} size="sm" />
@@ -1140,37 +1176,59 @@ export const MetroAiOverlay: React.FC = () => {
             </div>
           </div>
         ) : (
-          metroAiHistory.map((item) => (
-            <div
-              key={item.id}
-              className={`flex items-end gap-2 ${item.role === 'user' ? 'justify-end' : 'justify-start'}`}
-            >
+          <>
+            {metroAiHistory.map((item) => (
               <div
-                className={`max-w-[84%] rounded-[18px] px-3.5 py-2.5 text-[13px] leading-relaxed ${
-                  item.role === 'user'
-                    ? 'bg-[var(--navy)] text-[var(--white)] font-semibold rounded-br-[6px]'
-                    : 'bg-[var(--white)] text-[var(--ink)] border border-[var(--line)] font-medium rounded-bl-[6px]'
-                }`}
+                key={item.id}
+                className={`flex items-end gap-2 ${item.role === 'user' ? 'justify-end' : 'justify-start'}`}
               >
-                <div className="flex items-start gap-2">
-                  <span className="break-words">{item.text}</span>
-                  {item.role === 'assistant' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        touchActivity();
-                        void speakWithGeminiOrBrowser({ text: item.text, lang });
-                      }}
-                      aria-label={t.speakAloudBtn}
-                      className="w-7 h-7 rounded-full bg-[var(--cream)] text-[var(--muted)] flex items-center justify-center shrink-0 mt-0.5 hover:bg-[var(--pink-soft)] hover:text-[var(--pink)] transition-colors"
-                    >
-                      <Volume2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
+                <div
+                  className={`max-w-[84%] rounded-[18px] px-3.5 py-2.5 text-[13px] leading-relaxed ${
+                    item.role === 'user'
+                      ? 'bg-[var(--navy)] text-[var(--white)] font-semibold rounded-br-[6px]'
+                      : 'bg-[var(--white)] text-[var(--ink)] border border-[var(--line)] font-medium rounded-bl-[6px]'
+                  }`}
+                >
+                  <div className="flex items-start gap-2">
+                    <span className="break-words">{item.text}</span>
+                    {item.role === 'assistant' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          touchActivity();
+                          void speakWithGeminiOrBrowser({ text: item.text, lang });
+                        }}
+                        aria-label={t.speakAloudBtn}
+                        className="w-7 h-7 rounded-full bg-[var(--cream)] text-[var(--muted)] flex items-center justify-center shrink-0 mt-0.5 hover:bg-[var(--pink-soft)] hover:text-[var(--pink)] transition-colors"
+                      >
+                        <Volume2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
-          ))
+            ))}
+
+            {/* Live Streaming User Voice Bubble */}
+            {inputTranscript.trim() && (
+              <div className="flex items-end gap-2 justify-end">
+                <div className="max-w-[84%] rounded-[18px] rounded-br-[6px] px-3.5 py-2.5 text-[13px] leading-relaxed bg-[var(--navy)] text-[var(--white)] font-semibold flex items-start gap-2">
+                  <span className="w-2 h-2 rounded-full bg-[var(--green-halo)] animate-pulse shrink-0 mt-1.5" />
+                  <span className="break-words">{inputTranscript.trim()}</span>
+                </div>
+              </div>
+            )}
+
+            {/* Live Streaming Metro AI Speech Bubble (updates continuously while speaking) */}
+            {assistantReply.trim() && (
+              <div className="flex items-end gap-2 justify-start">
+                <div className="max-w-[84%] rounded-[18px] rounded-bl-[6px] px-3.5 py-2.5 text-[13px] leading-relaxed bg-[var(--white)] text-[var(--ink)] border border-[var(--pink)]/35 font-medium flex items-start gap-2">
+                  <span className="w-2 h-2 rounded-full bg-[var(--pink)] animate-pulse shrink-0 mt-1.5" />
+                  <span className="break-words">{assistantReply.trim()}</span>
+                </div>
+              </div>
+            )}
+          </>
         )}
 
         {/* Live In-Progress Bubble */}

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { calculatePmpmlStageFare } from './pmpmlLive';
+import { findAlias } from './geo';
 import {
   buildDistrictCourtInterchangeGuide,
   getStationArchitecture,
@@ -130,6 +131,7 @@ export interface PmpmlBusMatch {
 
 export interface DoorToDoorInput {
   destinationQuery: string;
+  destinationCoords?: LatLng | null;
   originText?: string;
   userCoords?: LatLng | null;
   luggageCount?: number;
@@ -147,7 +149,7 @@ export interface TravelModeRecommendation {
 }
 
 export interface DoorToDoorPlan {
-  status: 'ok' | 'needs_origin' | 'destination_not_found';
+  status: 'ok' | 'needs_origin' | 'destination_not_found' | 'needs_clarification';
   errorMessage?: string;
   origin: {
     label: string;
@@ -257,10 +259,45 @@ const PUNE_LANDMARK_CACHE: Record<string, { name: string; lat: number; lng: numb
     lat: 18.6004,
     lng: 73.7587,
   },
+  'phoenix mall of millennium': {
+    name: 'Phoenix Mall of the Millennium, Wakad',
+    lat: 18.6004,
+    lng: 73.7587,
+  },
   'phoenix mall of the millennium': {
     name: 'Phoenix Mall of the Millennium, Wakad',
     lat: 18.6004,
     lng: 73.7587,
+  },
+  'millennium mall': {
+    name: 'Phoenix Mall of the Millennium, Wakad',
+    lat: 18.6004,
+    lng: 73.7587,
+  },
+  'phoenix mall wakad': {
+    name: 'Phoenix Mall of the Millennium, Wakad',
+    lat: 18.6004,
+    lng: 73.7587,
+  },
+  'karve nagar': {
+    name: 'Karve Nagar, Pune',
+    lat: 18.4904,
+    lng: 73.8168,
+  },
+  'hingne khurd': {
+    name: 'Hingne Khurd, Pune',
+    lat: 18.4818,
+    lng: 73.8245,
+  },
+  'paud phata': {
+    name: 'Paud Phata, Kothrud',
+    lat: 18.5086,
+    lng: 73.8241,
+  },
+  'sndt college': {
+    name: 'SNDT College, Karve Road',
+    lat: 18.5079,
+    lng: 73.8264,
   },
   'phoenix marketcity': {
     name: 'Phoenix Marketcity, Viman Nagar',
@@ -527,6 +564,7 @@ interface RawLineObject {
   id: MetroLineId;
   firstTrain?: string;
   lastTrain?: string;
+  corridorPath?: Array<[number, number]>;
   membership: RawLineMembership[];
 }
 
@@ -559,6 +597,7 @@ interface RawPmpmlRoutesFile {
 // ============================================================================
 
 let cachedStations: MetroStation[] | null = null;
+let cachedCorridorPaths: Partial<Record<MetroLineId, [number, number][]>> = {};
 let cachedPmpmlIndex: PmpmlGtfsIndex | null = null;
 let cachedBundledFeeders: BundledFeederRecord[] | null = null;
 
@@ -663,6 +702,9 @@ export function loadMetroStations(): MetroStation[] {
     const flattened: MetroStation[] = [];
 
     for (const lineObj of raw.lines) {
+      if (Array.isArray(lineObj.corridorPath) && lineObj.corridorPath.length >= 2) {
+        cachedCorridorPaths[lineObj.id] = lineObj.corridorPath;
+      }
       for (const member of lineObj.membership) {
         const rec = stationMap[member.stationId];
         if (!rec) continue;
@@ -867,9 +909,76 @@ export async function geocodePunePlace(
     return { ...cachedHit, source: 'local_cache' };
   }
 
-  // 3. Tier 1: Google Geocoding API if configured
+  // 2b. Verified Pune landmarks & aliases (ensures voice commands match typed search accuracy)
+  const sortedLandmarkKeys = Object.keys(PUNE_LANDMARK_CACHE).sort((a, b) => b.length - a.length);
+  for (const key of sortedLandmarkKeys) {
+    if (clean === key || clean.includes(key)) {
+      return { ...PUNE_LANDMARK_CACHE[key], source: 'local_cache' };
+    }
+  }
+  const aliasHit = findAlias(query);
+  if (aliasHit && isWithinPuneBounds({ lat: aliasHit.lat, lng: aliasHit.lng })) {
+    return {
+      name: aliasHit.label,
+      lat: aliasHit.lat,
+      lng: aliasHit.lng,
+      source: 'local_cache',
+    };
+  }
+
+  // 3. Tier 1: Google Places (New) Text Search + Geocoding API if configured
   const googleKey = process.env.GOOGLE_MAPS_API_KEY || process.env.VITE_GOOGLE_MAPS_API_KEY;
   if (googleKey) {
+    try {
+      const placesRes = await fetch('https://places.googleapis.com/v1/places:searchText', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Goog-Api-Key': googleKey,
+          'X-Goog-FieldMask': 'places.displayName,places.formattedAddress,places.location',
+        },
+        body: JSON.stringify({
+          textQuery: /\bpune\b/i.test(query) ? query : `${query}, Pune, Maharashtra`,
+          languageCode: 'en',
+          regionCode: 'IN',
+          maxResultCount: 3,
+          locationBias: {
+            circle: {
+              center: { latitude: 18.528, longitude: 73.856 },
+              radius: 45000,
+            },
+          },
+        }),
+        signal: AbortSignal.timeout(3200),
+      });
+      if (placesRes.ok) {
+        const pData = (await placesRes.json()) as {
+          places?: Array<{
+            displayName?: { text?: string };
+            formattedAddress?: string;
+            location?: { latitude?: number; longitude?: number };
+          }>;
+        };
+        const topPlace = pData.places?.[0];
+        const plat = Number(topPlace?.location?.latitude);
+        const plng = Number(topPlace?.location?.longitude);
+        if (isWithinPuneBounds({ lat: plat, lng: plng })) {
+          const hit = {
+            name:
+              topPlace?.displayName?.text ||
+              topPlace?.formattedAddress?.split(',').slice(0, 2).join(', ') ||
+              query,
+            lat: plat,
+            lng: plng,
+          };
+          dynamicGeocodeCache.set(clean, hit);
+          return { ...hit, source: 'google_geocode' };
+        }
+      }
+    } catch {
+      // Fall through to Google Geocoding API
+    }
+
     try {
       const url = new URL('https://maps.googleapis.com/maps/api/geocode/json');
       url.searchParams.set('address', `${query}, Pune, Maharashtra, India`);
@@ -1250,6 +1359,39 @@ function estimateMetroLeg(
     const maxSeq = Math.max(seqA, seqB);
     const slice = lineStations.filter((s) => s.sequence >= minSeq && s.sequence <= maxSeq);
     if (seqA > seqB) slice.reverse();
+    if (slice.length < 2) return slice.map((s) => [s.lat, s.lng] as [number, number]);
+
+    const corridor = cachedCorridorPaths[lineId];
+    if (corridor && corridor.length >= 2) {
+      const findNearestIdx = (pt: LatLng) => {
+        let bestIdx = 0;
+        let bestDist = Number.POSITIVE_INFINITY;
+        for (let i = 0; i < corridor.length; i += 1) {
+          const d = (corridor[i][0] - pt.lat) ** 2 + (corridor[i][1] - pt.lng) ** 2;
+          if (d < bestDist) {
+            bestDist = d;
+            bestIdx = i;
+          }
+        }
+        return bestIdx;
+      };
+      const firstSt = slice[0];
+      const lastSt = slice[slice.length - 1];
+      const idxA = findNearestIdx(firstSt);
+      const idxB = findNearestIdx(lastSt);
+      const curved: [number, number][] = [];
+      if (idxA <= idxB) {
+        for (let i = idxA; i <= idxB; i += 1) curved.push(corridor[i]);
+      } else {
+        for (let i = idxA; i >= idxB; i -= 1) curved.push(corridor[i]);
+      }
+      if (curved.length >= 2) {
+        curved[0] = [firstSt.lat, firstSt.lng];
+        curved[curved.length - 1] = [lastSt.lat, lastSt.lng];
+        return curved;
+      }
+    }
+
     return slice.map((s) => [s.lat, s.lng] as [number, number]);
   };
 
@@ -1833,8 +1975,37 @@ export async function planDoorToDoorTrip(
     originSource = 'live_gps';
   }
 
-  // 2. Geocode ANY Pune Destination
-  const destGeo = await geocodePunePlace(input.destinationQuery);
+  // 2. Geocode ANY Pune Destination (prefer exact coordinates passed from typed autocomplete selection)
+  const cleanDestQuery = input.destinationQuery?.trim() ?? '';
+  if (!isWithinPuneBounds(input.destinationCoords) && cleanDestQuery.length < 3) {
+    return {
+      status: 'needs_clarification',
+      errorMessage: 'Please say or type the Pune area, mall, college, or landmark you want to reach.',
+      origin: {
+        label: originLabel,
+        coords: originCoords ?? { lat: 18.5204, lng: 73.8567 },
+        source: originSource,
+      },
+      destination: {
+        name: cleanDestQuery || 'Unclear destination',
+        coords: { lat: 18.5204, lng: 73.8567 },
+        source: 'local_cache',
+      },
+      skipMetro: true,
+      pmpmlOption: { available: false, matches: [], note: '' },
+      autoOption: calculatePuneAutoFare(1.5, { currentTimeIST: nowIST }),
+    };
+  }
+
+  const destGeo = isWithinPuneBounds(input.destinationCoords)
+    ? {
+        name: cleanDestQuery || 'Selected Pune Destination',
+        lat: input.destinationCoords.lat,
+        lng: input.destinationCoords.lng,
+        source: 'local_cache' as const,
+      }
+    : await geocodePunePlace(cleanDestQuery);
+
   if (!destGeo) {
     return {
       status: 'destination_not_found',

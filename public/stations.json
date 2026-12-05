@@ -1,5 +1,5 @@
 {
-  "network": "Pune Metro Rail",
+  "network": "Pune Metro Rail (Blue, Purple & Pink Lines)",
   "primaryLine": "Pune Metro (Blue, Purple & Pink Lines)",
   "lastUpdated": "2026-12-02",
   "rtaAutoFare": {
@@ -18,7 +18,7 @@
     {
       "id": "maan",
       "code": "PMR-01",
-      "lineId": "pink",
+      "lineId": "line-3-pink",
       "name": {
         "en": "Maan",
         "mr": "माण",
@@ -61,15 +61,12 @@
           "lastBus": "22:30"
         }
       ],
-      "seniorNote": "Western terminal near Maan Depot. Ask guard near concourse lift at Gate A if boarding help is needed.",
-      "lines": [
-        "pink"
-      ]
+      "seniorNote": "Western terminal near Maan Depot. Ask guard near concourse lift at Gate A if boarding help is needed."
     },
     {
       "id": "maan-midc-circle",
       "code": "PMR-02",
-      "lineId": "pink",
+      "lineId": "line-3-pink",
       "name": {
         "en": "Maan - MIDC Circle, Phase II",
         "mr": "माण - एमआयडीसी सर्कल, फेज-II",
@@ -104,15 +101,12 @@
           "lastBus": "22:45"
         }
       ],
-      "seniorNote": "Serves Hinjawadi Phase II IT corridor; feeder buses and autos at street level.",
-      "lines": [
-        "pink"
-      ]
+      "seniorNote": "Serves Hinjawadi Phase II IT corridor; feeder buses and autos at street level."
     },
     {
       "id": "maan-bus-depot",
       "code": "PMR-03",
-      "lineId": "pink",
+      "lineId": "line-3-pink",
       "name": {
         "en": "Maan Bus Depot",
         "mr": "माण बस डेपो",
@@ -147,15 +141,12 @@
           "lastBus": "22:50"
         }
       ],
-      "seniorNote": "Direct lift connection to PMPML bus depot.",
-      "lines": [
-        "pink"
-      ]
+      "seniorNote": "Direct lift connection to PMPML bus depot."
     },
     {
       "id": "hinjawadi-ph2-circle2",
       "code": "PMR-04",
-      "lineId": "pink",
+      "lineId": "line-3-pink",
       "name": {
         "en": "Hinjawadi Phase II - Circle II",
         "mr": "हिंजवडी फेज-II - सर्कल-II",
@@ -201,15 +192,12 @@
           "lastBus": "22:30"
         }
       ],
-      "seniorNote": "Busy office peak 8:30–10:30 AM. Wait near the marked priority lift at Exit 1.",
-      "lines": [
-        "pink"
-      ]
+      "seniorNote": "Busy office peak 8:30–10:30 AM. Wait near the marked priority lift at Exit 1."
     },
     {
       "id": "hinjawadi-ph2",
       "code": "PMR-05",
-      "lineId": "pink",
+      "lineId": "line-3-pink",
       "name": {
         "en": "Hinjawadi Phase II - Circle I",
         "mr": "हिंजवडी फेज-II - सर्कल-I",
@@ -247,15 +235,12 @@
           "lastBus": "22:45"
         }
       ],
-      "seniorNote": "Office shuttles and PMPML feeders available outside Exit 1.",
-      "lines": [
-        "pink"
-      ]
+      "seniorNote": "Office shuttles and PMPML feeders available outside Exit 1."
     },
     {
       "id": "padmabhushan-chowk",
       "code": "PMR-06",
-      "lineId": "pink",
+      "lineId": "line-3-pink",
       "name": {
         "en": "Padmabhushan Chowk",
         "mr": "पद्मभूषण चौक",
@@ -290,15 +275,12 @@
           "lastBus": "22:40"
         }
       ],
-      "seniorNote": "Step-free lift access to street level at Exit 1.",
-      "lines": [
-        "pink"
-      ]
+      "seniorNote": "Step-free lift access to street level at Exit 1."
     },
     {
       "id": "shivaji-chowk-hinjawadi",
       "code": "PMR-07",
-      "lineId": "pink",
+      "lineId": "line-3-pink",
       "name": {
         "en": "Shivaji Chowk, Hinjawadi",
         "mr": "श्री शिवछत्रपती शिवाजी महाराज चौक, हिंजवडी",
@@ -335,15 +317,12 @@
           "lastBus": "22:45"
         }
       ],
-      "seniorNote": "Major Hinjawadi junction. Cross the road via the metro concourse rather than street level.",
-      "lines": [
-        "pink"
-      ]
+      "seniorNote": "Major Hinjawadi junction. Cross the road via the metro concourse rather than street level."
     },
     {
       "id": "hinjawadi-ph1",
       "code": "PMR-08",
-      "lineId": "pink",
+      "lineId": "line-3-pink",
       "name": {
         "en": "Hinjawadi Phase I",
         "mr": "हिंजवडी फेज-I",
@@ -389,15 +368,12 @@
           "lastBus": "22:40"
         }
       ],
-      "seniorNote": "High commuter volume; Exit 1 has priority lift directly to the feeder bus bay.",
-      "lines": [
-        "pink"
-      ]
+      "seniorNote": "High commuter volume; Exit 1 has priority lift directly to the feeder bus bay."
     },
     {
       "id": "wakad-chowk",
       "code": "PMR-09",
-      "lineId": "pink",
+      "lineId": "line-3-pink",
       "name": {
         "en": "Wakad Chowk",
         "mr": "वाकड चौक",
@@ -447,15 +423,12 @@
           "lastBus": "22:30"
         }
       ],
-      "seniorNote": "Major PMPML feeder hub (including 5 new PCMC feeder routes) serving Wakad societies.",
-      "lines": [
-        "pink"
-      ]
+      "seniorNote": "Major PMPML feeder hub (including 5 new PCMC feeder routes) serving Wakad societies."
     },
     {
       "id": "balewadi-stadium",
       "code": "PMR-10",
-      "lineId": "pink",
+      "lineId": "line-3-pink",
       "name": {
         "en": "Sports Complex, Mahalunge",
         "mr": "श्री शिवछत्रपती क्रीडा संकुल, महाळुंगे",
@@ -491,15 +464,12 @@
           "lastBus": "22:40"
         }
       ],
-      "seniorNote": "Near Balewadi Stadium. Single staircase on Exit 2 side—use Exit 1 lift.",
-      "lines": [
-        "pink"
-      ]
+      "seniorNote": "Near Balewadi Stadium. Single staircase on Exit 2 side—use Exit 1 lift."
     },
     {
       "id": "mitcon-balewadi",
       "code": "PMR-11",
-      "lineId": "pink",
+      "lineId": "line-3-pink",
       "name": {
         "en": "Mitcon Balewadi",
         "mr": "मिटकॉन बालेवाडी",
@@ -534,15 +504,12 @@
           "lastBus": "22:40"
         }
       ],
-      "seniorNote": "Elevated station along the Balewadi-Baner stretch.",
-      "lines": [
-        "pink"
-      ]
+      "seniorNote": "Elevated station along the Balewadi-Baner stretch."
     },
     {
       "id": "rk-laxman-museum",
       "code": "PMR-12",
-      "lineId": "pink",
+      "lineId": "line-3-pink",
       "name": {
         "en": "R K Laxman Museum",
         "mr": "आर. के. लक्ष्मण संग्रहालय",
@@ -578,15 +545,12 @@
           "lastBus": "22:45"
         }
       ],
-      "seniorNote": "Balewadi / Baner access point with lifts and auto stand.",
-      "lines": [
-        "pink"
-      ]
+      "seniorNote": "Balewadi / Baner access point with lifts and auto stand."
     },
     {
       "id": "balewadi-high-street",
       "code": "PMR-13",
-      "lineId": "pink",
+      "lineId": "line-3-pink",
       "name": {
         "en": "Balewadi High Street",
         "mr": "बालेवाडी हाय स्ट्रीट",
@@ -622,15 +586,12 @@
           "lastBus": "22:45"
         }
       ],
-      "seniorNote": "Verify active exit gate on arrival; single staircase on Exit 2 side—use Exit 1 lift.",
-      "lines": [
-        "pink"
-      ]
+      "seniorNote": "Verify active exit gate on arrival; single staircase on Exit 2 side—use Exit 1 lift."
     },
     {
       "id": "balewadi-phata",
       "code": "PMR-14",
-      "lineId": "pink",
+      "lineId": "line-3-pink",
       "name": {
         "en": "Balewadi Phata",
         "mr": "बालेवाडी फाटा",
@@ -673,15 +634,12 @@
           "lastBus": "22:30"
         }
       ],
-      "seniorNote": "Nearest open station for Baner Gaon riders. Single-staircase warning on Gate B—always use Gate A lift.",
-      "lines": [
-        "pink"
-      ]
+      "seniorNote": "Nearest open station for Baner Gaon riders. Single-staircase warning on Gate B—always use Gate A lift."
     },
     {
       "id": "baner-gaon",
       "code": "PMR-15",
-      "lineId": "pink",
+      "lineId": "line-3-pink",
       "name": {
         "en": "Baner Gaon",
         "mr": "बाणेर गाव",
@@ -707,15 +665,12 @@
       "feederBuses": [],
       "seniorNote": "Station not yet open (scheduled by Jan 2027). Alight at Balewadi Phata or Aundh instead.",
       "redirectStationId": "aundh",
-      "note": "Closed until ~Jan 2027. Alight at Balewadi Phata (1.4 km away) and take PMPML 113-F or meter auto.",
-      "lines": [
-        "pink"
-      ]
+      "note": "Closed until ~Jan 2027. Alight at Balewadi Phata (1.4 km away) and take PMPML 113-F or meter auto."
     },
     {
       "id": "baner-pashan-link-road",
       "code": "PMR-16",
-      "lineId": "pink",
+      "lineId": "line-3-pink",
       "name": {
         "en": "Baner Pashan Link Road",
         "mr": "बाणेर पाषाण लिंक रोड",
@@ -742,15 +697,12 @@
       "feederBuses": [],
       "seniorNote": "Station not yet open (scheduled by Jan 2027). Use Balewadi Phata or Aundh station.",
       "redirectStationId": "aundh",
-      "note": "Closed until ~Jan 2027. Use Balewadi Phata or Aundh station as nearest open stop.",
-      "lines": [
-        "pink"
-      ]
+      "note": "Closed until ~Jan 2027. Use Balewadi Phata or Aundh station as nearest open stop."
     },
     {
       "id": "aundh",
       "code": "PMR-17",
-      "lineId": "pink",
+      "lineId": "line-3-pink",
       "name": {
         "en": "Aundh",
         "mr": "औंध",
@@ -795,15 +747,12 @@
           "lastBus": "22:30"
         }
       ],
-      "seniorNote": "Major residential hub for seniors; use concourse lift at Exit 1 for step-free access to University Road.",
-      "lines": [
-        "pink"
-      ]
+      "seniorNote": "Major residential hub for seniors; use concourse lift at Exit 1 for step-free access to University Road."
     },
     {
       "id": "sakal-nagar",
       "code": "PMR-18",
-      "lineId": "pink",
+      "lineId": "line-3-pink",
       "name": {
         "en": "Sakal Nagar",
         "mr": "सकाळ नगर",
@@ -838,15 +787,12 @@
           "lastBus": "22:40"
         }
       ],
-      "seniorNote": "Calm residential stop on Baner / Aundh corridor.",
-      "lines": [
-        "pink"
-      ]
+      "seniorNote": "Calm residential stop on Baner / Aundh corridor."
     },
     {
       "id": "pune-university",
       "code": "PMR-19",
-      "lineId": "pink",
+      "lineId": "line-3-pink",
       "name": {
         "en": "Savitribai Phule Pune University",
         "mr": "सावित्रीबाई फुले पुणे विद्यापीठ",
@@ -885,15 +831,12 @@
           "lastBus": "22:45"
         }
       ],
-      "seniorNote": "Heavy traffic at University Circle; stay on pedestrian footpath and use metro skywalk.",
-      "lines": [
-        "pink"
-      ]
+      "seniorNote": "Heavy traffic at University Circle; stay on pedestrian footpath and use metro skywalk."
     },
     {
       "id": "bhosalenagar-rbi",
       "code": "PMR-20",
-      "lineId": "pink",
+      "lineId": "line-3-pink",
       "name": {
         "en": "Bhosalenagar - RBI",
         "mr": "भोसलेनगर - आरबीआय",
@@ -919,15 +862,12 @@
       "feederBuses": [],
       "seniorNote": "Station not yet open (scheduled by Jan 2027). Use Pune University or Agriculture College.",
       "redirectStationId": "pune-university",
-      "note": "Closed until ~Jan 2027. Use Pune University or Agriculture College station.",
-      "lines": [
-        "pink"
-      ]
+      "note": "Closed until ~Jan 2027. Use Pune University or Agriculture College station."
     },
     {
       "id": "agriculture-college",
       "code": "PMR-21",
-      "lineId": "pink",
+      "lineId": "line-3-pink",
       "name": {
         "en": "Agriculture College",
         "mr": "कृषी महाविद्यालय",
@@ -963,15 +903,12 @@
           "lastBus": "22:45"
         }
       ],
-      "seniorNote": "Near Ganeshkhind Road and Shivajinagar approach.",
-      "lines": [
-        "pink"
-      ]
+      "seniorNote": "Near Ganeshkhind Road and Shivajinagar approach."
     },
     {
       "id": "shivajinagar",
       "code": "PMR-22",
-      "lineId": "purple",
+      "lineId": "line-3-pink",
       "name": {
         "en": "Shivajinagar (Line 3 / Line 1)",
         "mr": "शिवाजीनगर",
@@ -985,9 +922,9 @@
         "jm road"
       ],
       "type": "elevated",
-      "status": "OPEN",
-      "lat": 18.5314,
-      "lng": 73.8476,
+      "status": "CLOSED",
+      "lat": 18.5327,
+      "lng": 73.8496,
       "frequencyEstimate": "About every 5–8 min",
       "lastTrainTowardsDistrictCourt": "23:02",
       "lastTrainTowardsMaan": "22:12",
@@ -1020,16 +957,12 @@
       ],
       "seniorNote": "Connected to Shivajinagar Railway Station and PMPML bus hub. Follow yellow lift signs.",
       "redirectStationId": "district-court",
-      "note": "Purple Line (Line 1) platform is OPEN. Pink Line (Line 3) stop is not yet open for passengers; use District Court for Line 3.",
-      "lines": [
-        "pink",
-        "purple"
-      ]
+      "note": "Purple Line (Line 1) platform is OPEN. Pink Line (Line 3) stop is not yet open for passengers; use District Court for Line 3."
     },
     {
       "id": "district-court",
       "code": "PMR-23",
-      "lineId": "pink",
+      "lineId": "line-3-pink",
       "name": {
         "en": "District Court",
         "mr": "जिल्हा न्यायालय",
@@ -1042,8 +975,8 @@
       ],
       "type": "elevated",
       "status": "OPEN",
-      "lat": 18.5268,
-      "lng": 73.8548,
+      "lat": 18.5269,
+      "lng": 73.858,
       "frequencyEstimate": "About every 5–8 min",
       "lastTrainTowardsDistrictCourt": "23:05",
       "lastTrainTowardsMaan": "22:30",
@@ -1077,957 +1010,7 @@
         }
       ],
       "seniorNote": "Eastern terminal & 3-line interchange hub. Separate ticket required for Line 1/2 across the ~150m footbridge—use the Interchange Lift Tower.",
-      "interchangeNote": "Separate ticket required between Line 3 (Pink Line) and Maha Metro Line 1 (Purple) / Line 2 (Aqua) via ~150m footbridge.",
-      "lines": [
-        "pink",
-        "purple",
-        "aqua"
-      ]
-    },
-    {
-      "id": "pcmc",
-      "code": "PUR-01",
-      "lineId": "purple",
-      "lines": [
-        "purple"
-      ],
-      "name": {
-        "en": "PCMC",
-        "mr": "पीसीएमसी",
-        "hi": "पीसीएमसी"
-      },
-      "aliases": [
-        "Purple Line"
-      ],
-      "type": "elevated",
-      "status": "OPEN",
-      "lat": 18.6298,
-      "lng": 73.7997,
-      "frequencyEstimate": "About every 7–10 min",
-      "lastTrainTowardsDistrictCourt": "23:00",
-      "lastTrainTowardsMaan": "23:00",
-      "feederBusLastTime": "22:45",
-      "exits": [
-        "Exit 1",
-        "Exit 2"
-      ],
-      "lifts": [
-        "Main Concourse Lift"
-      ],
-      "singleStaircaseWarning": false,
-      "interchange": [],
-      "feederBuses": [],
-      "seniorNote": "Lift and escalator availability at this station is not verified in the bundled dataset. Ask station staff for step-free access."
-    },
-    {
-      "id": "sant-tukaram-nagar",
-      "code": "PUR-02",
-      "lineId": "purple",
-      "lines": [
-        "purple"
-      ],
-      "name": {
-        "en": "Sant Tukaram Nagar",
-        "mr": "संत तुकाराम नगर",
-        "hi": "संत तुकाराम नगर"
-      },
-      "aliases": [
-        "Purple Line"
-      ],
-      "type": "elevated",
-      "status": "OPEN",
-      "lat": 18.6258,
-      "lng": 73.8062,
-      "frequencyEstimate": "About every 7–10 min",
-      "lastTrainTowardsDistrictCourt": "23:00",
-      "lastTrainTowardsMaan": "23:00",
-      "feederBusLastTime": "22:45",
-      "exits": [
-        "Exit 1",
-        "Exit 2"
-      ],
-      "lifts": [
-        "Main Concourse Lift"
-      ],
-      "singleStaircaseWarning": false,
-      "interchange": [],
-      "feederBuses": [],
-      "seniorNote": "Lift and escalator availability at this station is not verified in the bundled dataset. Ask station staff for step-free access."
-    },
-    {
-      "id": "bhosari-nashik-phata",
-      "code": "PUR-03",
-      "lineId": "purple",
-      "lines": [
-        "purple"
-      ],
-      "name": {
-        "en": "Bhosari (Nashik Phata)",
-        "mr": "भोसरी (नाशिक फाटा)",
-        "hi": "भोसरी (नासिक फाटा)"
-      },
-      "aliases": [
-        "Purple Line"
-      ],
-      "type": "elevated",
-      "status": "OPEN",
-      "lat": 18.622,
-      "lng": 73.8155,
-      "frequencyEstimate": "About every 7–10 min",
-      "lastTrainTowardsDistrictCourt": "23:00",
-      "lastTrainTowardsMaan": "23:00",
-      "feederBusLastTime": "22:45",
-      "exits": [
-        "Exit 1",
-        "Exit 2"
-      ],
-      "lifts": [
-        "Main Concourse Lift"
-      ],
-      "singleStaircaseWarning": false,
-      "interchange": [],
-      "feederBuses": [],
-      "seniorNote": "Lift and escalator availability at this station is not verified in the bundled dataset. Ask station staff for step-free access."
-    },
-    {
-      "id": "kasarwadi",
-      "code": "PUR-04",
-      "lineId": "purple",
-      "lines": [
-        "purple"
-      ],
-      "name": {
-        "en": "Kasarwadi",
-        "mr": "कासारवाडी",
-        "hi": "कासारवाडी"
-      },
-      "aliases": [
-        "Purple Line"
-      ],
-      "type": "elevated",
-      "status": "OPEN",
-      "lat": 18.615,
-      "lng": 73.821,
-      "frequencyEstimate": "About every 7–10 min",
-      "lastTrainTowardsDistrictCourt": "23:00",
-      "lastTrainTowardsMaan": "23:00",
-      "feederBusLastTime": "22:45",
-      "exits": [
-        "Exit 1",
-        "Exit 2"
-      ],
-      "lifts": [
-        "Main Concourse Lift"
-      ],
-      "singleStaircaseWarning": false,
-      "interchange": [],
-      "feederBuses": [],
-      "seniorNote": "Lift and escalator availability at this station is not verified in the bundled dataset. Ask station staff for step-free access."
-    },
-    {
-      "id": "phugewadi",
-      "code": "PUR-05",
-      "lineId": "purple",
-      "lines": [
-        "purple"
-      ],
-      "name": {
-        "en": "Phugewadi",
-        "mr": "फुगेवाडी",
-        "hi": "फुगेवाडी"
-      },
-      "aliases": [
-        "Purple Line"
-      ],
-      "type": "elevated",
-      "status": "OPEN",
-      "lat": 18.605,
-      "lng": 73.828,
-      "frequencyEstimate": "About every 7–10 min",
-      "lastTrainTowardsDistrictCourt": "23:00",
-      "lastTrainTowardsMaan": "23:00",
-      "feederBusLastTime": "22:45",
-      "exits": [
-        "Exit 1",
-        "Exit 2"
-      ],
-      "lifts": [
-        "Main Concourse Lift"
-      ],
-      "singleStaircaseWarning": false,
-      "interchange": [],
-      "feederBuses": [],
-      "seniorNote": "Lift and escalator availability at this station is not verified in the bundled dataset. Ask station staff for step-free access."
-    },
-    {
-      "id": "dapodi",
-      "code": "PUR-06",
-      "lineId": "purple",
-      "lines": [
-        "purple"
-      ],
-      "name": {
-        "en": "Dapodi",
-        "mr": "दापोडी",
-        "hi": "दापोडी"
-      },
-      "aliases": [
-        "Purple Line"
-      ],
-      "type": "elevated",
-      "status": "OPEN",
-      "lat": 18.593,
-      "lng": 73.833,
-      "frequencyEstimate": "About every 7–10 min",
-      "lastTrainTowardsDistrictCourt": "23:00",
-      "lastTrainTowardsMaan": "23:00",
-      "feederBusLastTime": "22:45",
-      "exits": [
-        "Exit 1",
-        "Exit 2"
-      ],
-      "lifts": [
-        "Main Concourse Lift"
-      ],
-      "singleStaircaseWarning": false,
-      "interchange": [],
-      "feederBuses": [],
-      "seniorNote": "Lift and escalator availability at this station is not verified in the bundled dataset. Ask station staff for step-free access."
-    },
-    {
-      "id": "bopodi",
-      "code": "PUR-07",
-      "lineId": "purple",
-      "lines": [
-        "purple"
-      ],
-      "name": {
-        "en": "Bopodi",
-        "mr": "बोपोडी",
-        "hi": "बोपोडी"
-      },
-      "aliases": [
-        "Purple Line"
-      ],
-      "type": "elevated",
-      "status": "OPEN",
-      "lat": 18.581,
-      "lng": 73.839,
-      "frequencyEstimate": "About every 7–10 min",
-      "lastTrainTowardsDistrictCourt": "23:00",
-      "lastTrainTowardsMaan": "23:00",
-      "feederBusLastTime": "22:45",
-      "exits": [
-        "Exit 1",
-        "Exit 2"
-      ],
-      "lifts": [
-        "Main Concourse Lift"
-      ],
-      "singleStaircaseWarning": false,
-      "interchange": [],
-      "feederBuses": [],
-      "seniorNote": "Lift and escalator availability at this station is not verified in the bundled dataset. Ask station staff for step-free access."
-    },
-    {
-      "id": "khadki",
-      "code": "PUR-08",
-      "lineId": "purple",
-      "lines": [
-        "purple"
-      ],
-      "name": {
-        "en": "Khadki",
-        "mr": "खडकी",
-        "hi": "खडकी"
-      },
-      "aliases": [
-        "Purple Line"
-      ],
-      "type": "elevated",
-      "status": "OPEN",
-      "lat": 18.568,
-      "lng": 73.844,
-      "frequencyEstimate": "About every 7–10 min",
-      "lastTrainTowardsDistrictCourt": "23:00",
-      "lastTrainTowardsMaan": "23:00",
-      "feederBusLastTime": "22:45",
-      "exits": [
-        "Exit 1",
-        "Exit 2"
-      ],
-      "lifts": [
-        "Main Concourse Lift"
-      ],
-      "singleStaircaseWarning": false,
-      "interchange": [],
-      "feederBuses": [],
-      "seniorNote": "Lift and escalator availability at this station is not verified in the bundled dataset. Ask station staff for step-free access."
-    },
-    {
-      "id": "range-hill",
-      "code": "PUR-09",
-      "lineId": "purple",
-      "lines": [
-        "purple"
-      ],
-      "name": {
-        "en": "Range Hill",
-        "mr": "रेंज हिल्स",
-        "hi": "रेंज हिल्स"
-      },
-      "aliases": [
-        "Purple Line"
-      ],
-      "type": "elevated",
-      "status": "OPEN",
-      "lat": 18.556,
-      "lng": 73.848,
-      "frequencyEstimate": "About every 7–10 min",
-      "lastTrainTowardsDistrictCourt": "23:00",
-      "lastTrainTowardsMaan": "23:00",
-      "feederBusLastTime": "22:45",
-      "exits": [
-        "Exit 1",
-        "Exit 2"
-      ],
-      "lifts": [
-        "Main Concourse Lift"
-      ],
-      "singleStaircaseWarning": false,
-      "interchange": [],
-      "feederBuses": [],
-      "seniorNote": "Lift and escalator availability at this station is not verified in the bundled dataset. Ask station staff for step-free access."
-    },
-    {
-      "id": "kasba-peth",
-      "code": "PUR-12",
-      "lineId": "purple",
-      "lines": [
-        "purple"
-      ],
-      "name": {
-        "en": "Kasba Peth",
-        "mr": "कसबा पेठ",
-        "hi": "कसबा पेठ"
-      },
-      "aliases": [
-        "Purple Line"
-      ],
-      "type": "underground",
-      "status": "OPEN",
-      "lat": 18.5195,
-      "lng": 73.8585,
-      "frequencyEstimate": "About every 7–10 min",
-      "lastTrainTowardsDistrictCourt": "23:00",
-      "lastTrainTowardsMaan": "23:00",
-      "feederBusLastTime": "22:45",
-      "exits": [
-        "Exit 1",
-        "Exit 2"
-      ],
-      "lifts": [
-        "Main Concourse Lift"
-      ],
-      "singleStaircaseWarning": false,
-      "interchange": [],
-      "feederBuses": [],
-      "seniorNote": "Lift and escalator availability at this station is not verified in the bundled dataset. Ask station staff for step-free access."
-    },
-    {
-      "id": "mahatma-phule-mandai",
-      "code": "PUR-13",
-      "lineId": "purple",
-      "lines": [
-        "purple"
-      ],
-      "name": {
-        "en": "Mahatma Phule Mandai",
-        "mr": "महात्मा फुले मंडई",
-        "hi": "महात्मा फुले मंडई"
-      },
-      "aliases": [
-        "Purple Line"
-      ],
-      "type": "underground",
-      "status": "OPEN",
-      "lat": 18.5135,
-      "lng": 73.857,
-      "frequencyEstimate": "About every 7–10 min",
-      "lastTrainTowardsDistrictCourt": "23:00",
-      "lastTrainTowardsMaan": "23:00",
-      "feederBusLastTime": "22:45",
-      "exits": [
-        "Exit 1",
-        "Exit 2"
-      ],
-      "lifts": [
-        "Main Concourse Lift"
-      ],
-      "singleStaircaseWarning": false,
-      "interchange": [],
-      "feederBuses": [],
-      "seniorNote": "Lift and escalator availability at this station is not verified in the bundled dataset. Ask station staff for step-free access."
-    },
-    {
-      "id": "swargate",
-      "code": "PUR-14",
-      "lineId": "purple",
-      "lines": [
-        "purple"
-      ],
-      "name": {
-        "en": "Swargate",
-        "mr": "स्वारगेट",
-        "hi": "स्वारगेट"
-      },
-      "aliases": [
-        "Purple Line"
-      ],
-      "type": "underground",
-      "status": "OPEN",
-      "lat": 18.5015,
-      "lng": 73.8605,
-      "frequencyEstimate": "About every 7–10 min",
-      "lastTrainTowardsDistrictCourt": "23:00",
-      "lastTrainTowardsMaan": "23:00",
-      "feederBusLastTime": "22:45",
-      "exits": [
-        "Exit 1",
-        "Exit 2"
-      ],
-      "lifts": [
-        "Main Concourse Lift"
-      ],
-      "singleStaircaseWarning": false,
-      "interchange": [],
-      "feederBuses": [],
-      "seniorNote": "Lift and escalator availability at this station is not verified in the bundled dataset. Ask station staff for step-free access."
-    },
-    {
-      "id": "vanaz",
-      "code": "AQA-01",
-      "lineId": "aqua",
-      "lines": [
-        "aqua"
-      ],
-      "name": {
-        "en": "Vanaz",
-        "mr": "वनाझ",
-        "hi": "वनाज़"
-      },
-      "aliases": [
-        "Blue Line (Aqua)"
-      ],
-      "type": "elevated",
-      "status": "OPEN",
-      "lat": 18.5079,
-      "lng": 73.8079,
-      "frequencyEstimate": "About every 7–10 min",
-      "lastTrainTowardsDistrictCourt": "23:00",
-      "lastTrainTowardsMaan": "23:00",
-      "feederBusLastTime": "22:45",
-      "exits": [
-        "Exit 1",
-        "Exit 2"
-      ],
-      "lifts": [
-        "Main Concourse Lift"
-      ],
-      "singleStaircaseWarning": false,
-      "interchange": [],
-      "feederBuses": [],
-      "seniorNote": "Lift and escalator availability at this station is not verified in the bundled dataset. Ask station staff for step-free access."
-    },
-    {
-      "id": "anand-nagar",
-      "code": "AQA-02",
-      "lineId": "aqua",
-      "lines": [
-        "aqua"
-      ],
-      "name": {
-        "en": "Anand Nagar",
-        "mr": "आनंद नगर",
-        "hi": "आनंद नगर"
-      },
-      "aliases": [
-        "Blue Line (Aqua)"
-      ],
-      "type": "elevated",
-      "status": "OPEN",
-      "lat": 18.5092,
-      "lng": 73.8153,
-      "frequencyEstimate": "About every 7–10 min",
-      "lastTrainTowardsDistrictCourt": "23:00",
-      "lastTrainTowardsMaan": "23:00",
-      "feederBusLastTime": "22:45",
-      "exits": [
-        "Exit 1",
-        "Exit 2"
-      ],
-      "lifts": [
-        "Main Concourse Lift"
-      ],
-      "singleStaircaseWarning": false,
-      "interchange": [],
-      "feederBuses": [],
-      "seniorNote": "Lift and escalator availability at this station is not verified in the bundled dataset. Ask station staff for step-free access."
-    },
-    {
-      "id": "ideal-colony",
-      "code": "AQA-03",
-      "lineId": "aqua",
-      "lines": [
-        "aqua"
-      ],
-      "name": {
-        "en": "Ideal Colony",
-        "mr": "आयडियल कॉलनी",
-        "hi": "आइडियल कॉलोनी"
-      },
-      "aliases": [
-        "Blue Line (Aqua)"
-      ],
-      "type": "elevated",
-      "status": "OPEN",
-      "lat": 18.5102,
-      "lng": 73.8224,
-      "frequencyEstimate": "About every 7–10 min",
-      "lastTrainTowardsDistrictCourt": "23:00",
-      "lastTrainTowardsMaan": "23:00",
-      "feederBusLastTime": "22:45",
-      "exits": [
-        "Exit 1",
-        "Exit 2"
-      ],
-      "lifts": [
-        "Main Concourse Lift"
-      ],
-      "singleStaircaseWarning": false,
-      "interchange": [],
-      "feederBuses": [],
-      "seniorNote": "Lift and escalator availability at this station is not verified in the bundled dataset. Ask station staff for step-free access."
-    },
-    {
-      "id": "nal-stop",
-      "code": "AQA-04",
-      "lineId": "aqua",
-      "lines": [
-        "aqua"
-      ],
-      "name": {
-        "en": "Nal Stop",
-        "mr": "नळ स्टॉप",
-        "hi": "नल स्टॉप"
-      },
-      "aliases": [
-        "Blue Line (Aqua)"
-      ],
-      "type": "elevated",
-      "status": "OPEN",
-      "lat": 18.5113,
-      "lng": 73.8292,
-      "frequencyEstimate": "About every 7–10 min",
-      "lastTrainTowardsDistrictCourt": "23:00",
-      "lastTrainTowardsMaan": "23:00",
-      "feederBusLastTime": "22:45",
-      "exits": [
-        "Exit 1",
-        "Exit 2"
-      ],
-      "lifts": [
-        "Main Concourse Lift"
-      ],
-      "singleStaircaseWarning": false,
-      "interchange": [],
-      "feederBuses": [],
-      "seniorNote": "Lift and escalator availability at this station is not verified in the bundled dataset. Ask station staff for step-free access."
-    },
-    {
-      "id": "garware-college",
-      "code": "AQA-05",
-      "lineId": "aqua",
-      "lines": [
-        "aqua"
-      ],
-      "name": {
-        "en": "Garware College",
-        "mr": "गरवारे कॉलेज",
-        "hi": "गरवारे कॉलेज"
-      },
-      "aliases": [
-        "Blue Line (Aqua)"
-      ],
-      "type": "elevated",
-      "status": "OPEN",
-      "lat": 18.5122,
-      "lng": 73.8362,
-      "frequencyEstimate": "About every 7–10 min",
-      "lastTrainTowardsDistrictCourt": "23:00",
-      "lastTrainTowardsMaan": "23:00",
-      "feederBusLastTime": "22:45",
-      "exits": [
-        "Exit 1",
-        "Exit 2"
-      ],
-      "lifts": [
-        "Main Concourse Lift"
-      ],
-      "singleStaircaseWarning": false,
-      "interchange": [],
-      "feederBuses": [],
-      "seniorNote": "Lift and escalator availability at this station is not verified in the bundled dataset. Ask station staff for step-free access."
-    },
-    {
-      "id": "deccan-gymkhana",
-      "code": "AQA-06",
-      "lineId": "aqua",
-      "lines": [
-        "aqua"
-      ],
-      "name": {
-        "en": "Deccan Gymkhana",
-        "mr": "डेक्कन जिमखाना",
-        "hi": "डेक्कन जिमखाना"
-      },
-      "aliases": [
-        "Blue Line (Aqua)"
-      ],
-      "type": "elevated",
-      "status": "OPEN",
-      "lat": 18.5145,
-      "lng": 73.8418,
-      "frequencyEstimate": "About every 7–10 min",
-      "lastTrainTowardsDistrictCourt": "23:00",
-      "lastTrainTowardsMaan": "23:00",
-      "feederBusLastTime": "22:45",
-      "exits": [
-        "Exit 1",
-        "Exit 2"
-      ],
-      "lifts": [
-        "Main Concourse Lift"
-      ],
-      "singleStaircaseWarning": false,
-      "interchange": [],
-      "feederBuses": [],
-      "seniorNote": "Lift and escalator availability at this station is not verified in the bundled dataset. Ask station staff for step-free access."
-    },
-    {
-      "id": "chhatrapati-sambhaji-udyan",
-      "code": "AQA-07",
-      "lineId": "aqua",
-      "lines": [
-        "aqua"
-      ],
-      "name": {
-        "en": "Chhatrapati Sambhaji Udyan",
-        "mr": "छत्रपती संभाजी उद्यान",
-        "hi": "छत्रपती संभाजी उद्यान"
-      },
-      "aliases": [
-        "Blue Line (Aqua)"
-      ],
-      "type": "elevated",
-      "status": "OPEN",
-      "lat": 18.5162,
-      "lng": 73.847,
-      "frequencyEstimate": "About every 7–10 min",
-      "lastTrainTowardsDistrictCourt": "23:00",
-      "lastTrainTowardsMaan": "23:00",
-      "feederBusLastTime": "22:45",
-      "exits": [
-        "Exit 1",
-        "Exit 2"
-      ],
-      "lifts": [
-        "Main Concourse Lift"
-      ],
-      "singleStaircaseWarning": false,
-      "interchange": [],
-      "feederBuses": [],
-      "seniorNote": "Lift and escalator availability at this station is not verified in the bundled dataset. Ask station staff for step-free access."
-    },
-    {
-      "id": "pmc",
-      "code": "AQA-08",
-      "lineId": "aqua",
-      "lines": [
-        "aqua"
-      ],
-      "name": {
-        "en": "PMC",
-        "mr": "पीएमसी",
-        "hi": "पीएमसी"
-      },
-      "aliases": [
-        "Blue Line (Aqua)"
-      ],
-      "type": "elevated",
-      "status": "OPEN",
-      "lat": 18.5185,
-      "lng": 73.852,
-      "frequencyEstimate": "About every 7–10 min",
-      "lastTrainTowardsDistrictCourt": "23:00",
-      "lastTrainTowardsMaan": "23:00",
-      "feederBusLastTime": "22:45",
-      "exits": [
-        "Exit 1",
-        "Exit 2"
-      ],
-      "lifts": [
-        "Main Concourse Lift"
-      ],
-      "singleStaircaseWarning": false,
-      "interchange": [],
-      "feederBuses": [],
-      "seniorNote": "Lift and escalator availability at this station is not verified in the bundled dataset. Ask station staff for step-free access."
-    },
-    {
-      "id": "mangalwar-peth-rto",
-      "code": "AQA-10",
-      "lineId": "aqua",
-      "lines": [
-        "aqua"
-      ],
-      "name": {
-        "en": "Mangalwar Peth (RTO)",
-        "mr": "मंगळवार पेठ (आरटीओ)",
-        "hi": "मंगलवार पेठ (आरटीओ)"
-      },
-      "aliases": [
-        "Blue Line (Aqua)"
-      ],
-      "type": "underground",
-      "status": "OPEN",
-      "lat": 18.5262,
-      "lng": 73.862,
-      "frequencyEstimate": "About every 7–10 min",
-      "lastTrainTowardsDistrictCourt": "23:00",
-      "lastTrainTowardsMaan": "23:00",
-      "feederBusLastTime": "22:45",
-      "exits": [
-        "Exit 1",
-        "Exit 2"
-      ],
-      "lifts": [
-        "Main Concourse Lift"
-      ],
-      "singleStaircaseWarning": false,
-      "interchange": [],
-      "feederBuses": [],
-      "seniorNote": "Lift and escalator availability at this station is not verified in the bundled dataset. Ask station staff for step-free access."
-    },
-    {
-      "id": "pune-railway-station",
-      "code": "AQA-11",
-      "lineId": "aqua",
-      "lines": [
-        "aqua"
-      ],
-      "name": {
-        "en": "Pune Railway Station",
-        "mr": "पुणे रेल्वे स्टेशन",
-        "hi": "पुणे रेल्वे स्टेशन"
-      },
-      "aliases": [
-        "Blue Line (Aqua)"
-      ],
-      "type": "underground",
-      "status": "OPEN",
-      "lat": 18.5286,
-      "lng": 73.8738,
-      "frequencyEstimate": "About every 7–10 min",
-      "lastTrainTowardsDistrictCourt": "23:00",
-      "lastTrainTowardsMaan": "23:00",
-      "feederBusLastTime": "22:45",
-      "exits": [
-        "Exit 1",
-        "Exit 2"
-      ],
-      "lifts": [
-        "Main Concourse Lift"
-      ],
-      "singleStaircaseWarning": false,
-      "interchange": [],
-      "feederBuses": [],
-      "seniorNote": "Lift and escalator availability at this station is not verified in the bundled dataset. Ask station staff for step-free access."
-    },
-    {
-      "id": "ruby-hall-clinic",
-      "code": "AQA-12",
-      "lineId": "aqua",
-      "lines": [
-        "aqua"
-      ],
-      "name": {
-        "en": "Ruby Hall Clinic",
-        "mr": "रुबी हॉल क्लिनिक",
-        "hi": "रूबी हॉल क्लिनिक"
-      },
-      "aliases": [
-        "Blue Line (Aqua)"
-      ],
-      "type": "underground",
-      "status": "OPEN",
-      "lat": 18.5324,
-      "lng": 73.8785,
-      "frequencyEstimate": "About every 7–10 min",
-      "lastTrainTowardsDistrictCourt": "23:00",
-      "lastTrainTowardsMaan": "23:00",
-      "feederBusLastTime": "22:45",
-      "exits": [
-        "Exit 1",
-        "Exit 2"
-      ],
-      "lifts": [
-        "Main Concourse Lift"
-      ],
-      "singleStaircaseWarning": false,
-      "interchange": [],
-      "feederBuses": [],
-      "seniorNote": "Lift and escalator availability at this station is not verified in the bundled dataset. Ask station staff for step-free access."
-    },
-    {
-      "id": "bund-garden",
-      "code": "AQA-13",
-      "lineId": "aqua",
-      "lines": [
-        "aqua"
-      ],
-      "name": {
-        "en": "Bund Garden",
-        "mr": "बंड गार्डन",
-        "hi": "बंड गार्डन"
-      },
-      "aliases": [
-        "Blue Line (Aqua)"
-      ],
-      "type": "underground",
-      "status": "OPEN",
-      "lat": 18.5355,
-      "lng": 73.885,
-      "frequencyEstimate": "About every 7–10 min",
-      "lastTrainTowardsDistrictCourt": "23:00",
-      "lastTrainTowardsMaan": "23:00",
-      "feederBusLastTime": "22:45",
-      "exits": [
-        "Exit 1",
-        "Exit 2"
-      ],
-      "lifts": [
-        "Main Concourse Lift"
-      ],
-      "singleStaircaseWarning": false,
-      "interchange": [],
-      "feederBuses": [],
-      "seniorNote": "Lift and escalator availability at this station is not verified in the bundled dataset. Ask station staff for step-free access."
-    },
-    {
-      "id": "yerawada",
-      "code": "AQA-14",
-      "lineId": "aqua",
-      "lines": [
-        "aqua"
-      ],
-      "name": {
-        "en": "Yerawada",
-        "mr": "येरवडा",
-        "hi": "येरवडा"
-      },
-      "aliases": [
-        "Blue Line (Aqua)"
-      ],
-      "type": "underground",
-      "status": "OPEN",
-      "lat": 18.5482,
-      "lng": 73.8885,
-      "frequencyEstimate": "About every 7–10 min",
-      "lastTrainTowardsDistrictCourt": "23:00",
-      "lastTrainTowardsMaan": "23:00",
-      "feederBusLastTime": "22:45",
-      "exits": [
-        "Exit 1",
-        "Exit 2"
-      ],
-      "lifts": [
-        "Main Concourse Lift"
-      ],
-      "singleStaircaseWarning": false,
-      "interchange": [],
-      "feederBuses": [],
-      "seniorNote": "Lift and escalator availability at this station is not verified in the bundled dataset. Ask station staff for step-free access."
-    },
-    {
-      "id": "kalyani-nagar",
-      "code": "AQA-15",
-      "lineId": "aqua",
-      "lines": [
-        "aqua"
-      ],
-      "name": {
-        "en": "Kalyani Nagar",
-        "mr": "कल्याणी नगर",
-        "hi": "कल्याणी नगर"
-      },
-      "aliases": [
-        "Blue Line (Aqua)"
-      ],
-      "type": "underground",
-      "status": "OPEN",
-      "lat": 18.5486,
-      "lng": 73.9005,
-      "frequencyEstimate": "About every 7–10 min",
-      "lastTrainTowardsDistrictCourt": "23:00",
-      "lastTrainTowardsMaan": "23:00",
-      "feederBusLastTime": "22:45",
-      "exits": [
-        "Exit 1",
-        "Exit 2"
-      ],
-      "lifts": [
-        "Main Concourse Lift"
-      ],
-      "singleStaircaseWarning": false,
-      "interchange": [],
-      "feederBuses": [],
-      "seniorNote": "Lift and escalator availability at this station is not verified in the bundled dataset. Ask station staff for step-free access."
-    },
-    {
-      "id": "ramwadi",
-      "code": "AQA-16",
-      "lineId": "aqua",
-      "lines": [
-        "aqua"
-      ],
-      "name": {
-        "en": "Ramwadi",
-        "mr": "रामवाडी",
-        "hi": "रामवाडी"
-      },
-      "aliases": [
-        "Blue Line (Aqua)"
-      ],
-      "type": "elevated",
-      "status": "OPEN",
-      "lat": 18.5505,
-      "lng": 73.9108,
-      "frequencyEstimate": "About every 7–10 min",
-      "lastTrainTowardsDistrictCourt": "23:00",
-      "lastTrainTowardsMaan": "23:00",
-      "feederBusLastTime": "22:45",
-      "exits": [
-        "Exit 1",
-        "Exit 2"
-      ],
-      "lifts": [
-        "Main Concourse Lift"
-      ],
-      "singleStaircaseWarning": false,
-      "interchange": [],
-      "feederBuses": [],
-      "seniorNote": "Lift and escalator availability at this station is not verified in the bundled dataset. Ask station staff for step-free access."
+      "interchangeNote": "Separate ticket required between Line 3 (Pink Line) and Maha Metro Line 1 (Purple) / Line 2 (Aqua) via ~150m footbridge."
     }
   ],
   "otherLinesSummary": {
