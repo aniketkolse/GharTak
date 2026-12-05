@@ -58,6 +58,7 @@ import {
   getMetroSchedule,
   type Lang as TransitLang,
 } from './server/services/transitEngine';
+import { buildCameraArchitecturePromptContext } from './server/data/stationArchitecture';
 import { isNightWindowIST } from './server/services/ist';
 import { answerTransitQuery } from './server/services/transitAgent';
 import { loadMetroStations, loadPmpmlIndex } from './server/services/doorToDoorEngine';
@@ -656,7 +657,8 @@ async function startServer() {
     const rawLine = typeof req.query.line === 'string' ? req.query.line.toLowerCase() : null;
     const lineId = rawLine === 'pink' || rawLine === 'purple' || rawLine === 'aqua' ? rawLine : null;
     const timeIST = typeof req.query.timeIST === 'string' ? req.query.timeIST : null;
-    const feed = await getLiveMetroTrains({ lineId, timeIST });
+    const preview = req.query.preview === '1' || req.query.preview === 'true';
+    const feed = await getLiveMetroTrains({ lineId, timeIST, preview });
     return res.json(feed);
   });
 
@@ -1147,11 +1149,17 @@ async function startServer() {
         Date.now()
       );
 
+      const activeTripSummary =
+        typeof req.body?.activeTripSummary === 'string'
+          ? req.body.activeTripSummary.trim().slice(0, 420)
+          : undefined;
+
       const result = await analyzeSign({
         imageBase64,
         mimeType,
         signTextFallback,
         stationId,
+        activeTripSummary,
         mode,
         lang,
         extraHelp,
@@ -1805,18 +1813,33 @@ async function startServer() {
           ? `Rider selected area: ${currentStreet ? `${currentStreet}, ` : ''}near ${resolvedStation.name.en} (${lineDisplay}).`
           : 'Rider GPS not yet locked — serve complete Pune across Blue Line (Aqua), Purple Line, Pink Line, and all PMPML routes.';
 
+      const resolvedLineId =
+        resolvedStation?.lineId === 'pink' ||
+        resolvedStation?.lineId === 'purple' ||
+        resolvedStation?.lineId === 'aqua'
+          ? resolvedStation.lineId
+          : null;
+      const archContext = buildCameraArchitecturePromptContext({
+        nearestStationId: resolvedStation?.id ?? null,
+        nearestStationName: resolvedStation?.name.en ?? null,
+        nearestLineId: resolvedLineId,
+        activeTripSummary: currentActiveTrip || null,
+      });
+
       const guideBehavior =
         mode === 'guide'
-          ? `YOU ARE IN BACKGROUND HANDS-FREE CAMERA GUIDE MODE:
+          ? `YOU ARE IN SPATIAL STATION INTERIOR & CAMERA GUIDE MODE:
 - You continuously see rear camera video frames alongside live voice audio.
-- Read signs, stairs, escalators, lifts, AFC gates, ticket counters, platforms, bus bays, and auto stands immediately.
-- Guide warmly in 1–2 crisp sentences.`
+- Identify WHICH STATION FLOOR the rider is currently on (L0 Street, L+1 Middle Concourse, L+2 Elevated Platform, L-1 Underground Mezzanine, L-2 Deep Underground Purple Platform -33m).
+- Tell the rider immediately whether to go UP, go DOWN, or cross the ~150m Mid-Level Pink Line Skywalk, and which exact Platform (Platform 1 or Platform 2) and side to head to.
+- Guide warmly in 1–2 crisp sentences.
+${archContext}`
           : `YOU ARE METRO AI — SITE-WIDE VOICE CO-PILOT FOR ALL OF PUNE:
 - Always introduce yourself as "Metro AI" (NEVER say Taku or Taco AI).
 - You control GharTak via tool calls (navigate_screen, get_my_location_and_pmpml, lookup_pmpml_bus, plan_door_to_door_trip, get_live_trains_and_alerts, focus_map_or_street, prefill_or_submit_report, toggle_rider_mode).
-- Give full step-by-step multi-line guidance across Blue Line (Aqua), Purple Line, and Pink Line, including exact station switching at Civil Court (District Court) or Shivajinagar when crossing lines.
+- Give full step-by-step multi-line guidance across Blue Line (Aqua), Purple Line, and Pink Line, including exact floor-to-floor switching at District Court (Top Floor +2 Elevated Blue Line, Middle Floor +1 Concourse & ~150m Pink Skywalk with separate ticket, Deep Underground -33m Purple Line) and exact Platform 1 vs Platform 2 direction.
 - Always state distances under 1 km in meters (e.g. "450 meters") and distances >= 1 km in kilometers (e.g. "2.4 km").
-- Continue seamlessly from the ongoing session chat history and active trip plan below. If the rider says "I reached X station, what next?", tell them the exact next train/platform/interchange/exit/bus step without restarting.`;
+- Continue seamlessly from the ongoing session chat history and active trip plan below. If the rider says "I reached X station, what next?", tell them the exact next train/platform/floor/interchange/exit/bus step without restarting.`;
 
       return `You are Metro AI, GharTak's official Pune Metro & PMPML transit assistant for ALL of Pune.
 Speak concisely, clearly, and warmly in ${lang === 'mr' ? 'Marathi' : lang === 'hi' ? 'Hindi' : 'English'}.
@@ -1824,10 +1847,10 @@ ${locationContext}
 ${guideBehavior}
 
 Complete Pune Metro Network (all 3 lines):
-- Blue Line (Aqua): Vanaz ↔ Anand Nagar ↔ Ideal Colony ↔ Nal Stop ↔ Garware College ↔ Deccan Gymkhana ↔ Chhatrapati Sambhaji Udyan ↔ PMC ↔ Civil Court (District Court) ↔ Mangalwar Peth ↔ Pune Railway Station ↔ Ruby Hall Clinic ↔ Bund Garden ↔ Yerawada ↔ Kalyani Nagar ↔ Ramwadi.
-- Purple Line: PCMC ↔ Sant Tukaram Nagar ↔ Bhosari (Nashik Phata) ↔ Kasarwadi ↔ Phugewadi ↔ Dapodi ↔ Bopodi ↔ Khadki ↔ Range Hill ↔ Shivajinagar ↔ Civil Court (District Court) ↔ Kasba Peth ↔ Mandai ↔ Swargate.
-- Pink Line: Megapolis Circle ↔ Quadron ↔ Infosys Ph2 ↔ Dohler ↔ Wipro ↔ Pall India ↔ Shivaji Chowk ↔ Hinjawadi Ph1 ↔ Wakad Chowk ↔ Balewadi Stadium ↔ NICMAR ↔ Ram Nagar ↔ Laxmi Nagar ↔ Balewadi Phata ↔ Baner Gaon (Closed) ↔ Baner ↔ Krushi Anusandhan ↔ Sakal Nagar ↔ Pune University ↔ RBI (Closed) ↔ Agriculture College ↔ Shivajinagar ↔ Civil Court (District Court).
-- Interchanges: Civil Court (District Court) links all 3 lines (Purple ↔ Blue Aqua underground same ticket; Pink Line elevated via ~150 m footbridge, separate ticket required).
+- Blue Line (Aqua): Vanaz ↔ Anand Nagar ↔ Ideal Colony ↔ Nal Stop ↔ Garware College ↔ Deccan Gymkhana ↔ Chhatrapati Sambhaji Udyan ↔ PMC ↔ District Court (Civil Court) ↔ Mangalwar Peth ↔ Pune Railway Station ↔ Ruby Hall Clinic ↔ Bund Garden ↔ Yerawada ↔ Kalyani Nagar ↔ Ramwadi. (Platform 1 = Ramwadi, Platform 2 = Vanaz).
+- Purple Line: PCMC ↔ Sant Tukaram Nagar ↔ Bhosari (Nashik Phata) ↔ Kasarwadi ↔ Phugewadi ↔ Dapodi ↔ Bopodi ↔ Khadki ↔ Range Hill ↔ Shivajinagar ↔ District Court (Civil Court) ↔ Kasba Peth ↔ Mandai ↔ Swargate. (Platform 1 = Swargate, Platform 2 = PCMC).
+- Pink Line: Megapolis Circle (Maan) ↔ Quadron ↔ Infosys Ph2 ↔ Dohler ↔ Wipro ↔ Pall India ↔ Shivaji Chowk ↔ Hinjawadi Ph1 ↔ Wakad Chowk ↔ Balewadi Stadium ↔ NICMAR ↔ Ram Nagar ↔ Laxmi Nagar ↔ Balewadi Phata ↔ Baner Gaon (Closed) ↔ Baner ↔ Krushi Anusandhan ↔ Sakal Nagar ↔ Pune University ↔ RBI (Closed) ↔ Agriculture College ↔ Shivajinagar ↔ District Court (Civil Court). (Platform 1 = District Court, Platform 2 = Hinjawadi Maan).
+- District Court (Civil Court) 3-Level Hub: Top Floor (+2) = Elevated Blue Line (Aqua); Middle Floor (0/+1) = Concourse, Exits & ~150m Pink Line Skywalk (separate ticket for Pink Line); Underground Floor (-2, -33m sunlit skylight atrium) = Deep Purple Line (same Maha Metro ticket between Blue & Purple).
 - Nearby PMPML routes at ${resolvedStation?.name.en ?? 'nearest hub'}: ${pmpmlText}
 - Live Metro snapshot: ${trainsText}
 - Pune RTA auto fare: ₹30 first 1.5 km, ₹20/km after, +25% night surcharge ONLY 12:00 AM–5:00 AM.

@@ -1,5 +1,5 @@
 import React from 'react';
-import { House, Map as MapIcon, Route, Trophy } from 'lucide-react';
+import { House, Map as MapIcon, Route, Heart } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { TakuMascot } from './TakuMascot';
 
@@ -42,7 +42,7 @@ export const BottomNav: React.FC = () => {
 
   const rightTabs = [
     { id: 'trips', path: '/trips', label: t.navMyTrips, icon: Route },
-    { id: 'helpers', path: '/helpers', label: t.navHelpers, icon: Trophy },
+    { id: 'helpers', path: '/helpers', label: t.navHelpers, icon: Heart },
   ];
 
   const renderTab = (tab: {

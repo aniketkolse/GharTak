@@ -166,8 +166,11 @@ export interface SavedDailyTrip {
   query: string;
   originStationId: string;
   originName: string;
+  originCoords?: { lat: number; lng: number };
+  useLiveGpsOrigin?: boolean;
   destinationStationId: string;
   destinationName: string;
+  destinationCoords?: { lat: number; lng: number };
   recommendedExit: string;
   busHint?: string;
   autoFareInr?: number;
@@ -542,6 +545,8 @@ interface AppContextValue {
   liveTrains: LiveTrainVehicleItem[];
   liveTrainsSource: 'gtfs-rt' | 'timetable-projected';
   liveTrainsServiceActive: boolean;
+  previewTrainsMode: boolean;
+  setPreviewTrainsMode: (val: boolean) => void;
   livePmpmlBuses: LivePmpmlBus[];
   livePmpmlSource: 'reclaim_live' | 'gtfs_schedule_realtime';
   livePmpmlLoading: boolean;
@@ -711,6 +716,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     'timetable-projected'
   );
   const [liveTrainsServiceActive, setLiveTrainsServiceActive] = useState<boolean>(true);
+  const [previewTrainsMode, setPreviewTrainsMode] = useState<boolean>(false);
+  const previewTrainsRef = useRef<boolean>(false);
+  previewTrainsRef.current = previewTrainsMode;
   const [livePmpmlBuses, setLivePmpmlBuses] = useState<LivePmpmlBus[]>([]);
   const [livePmpmlSource, setLivePmpmlSource] = useState<'reclaim_live' | 'gtfs_schedule_realtime'>(
     'gtfs_schedule_realtime'
@@ -1291,7 +1299,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (document.visibilityState === 'visible') {
         void refreshLiveBuses();
       }
-    }, 4_500);
+    }, 3_400);
     return () => window.clearInterval(id);
   }, [routePath, refreshLiveBuses]);
 
@@ -1401,12 +1409,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           trains?: LiveTrainVehicleItem[];
           source?: 'gtfs-rt' | 'timetable-projected';
           serviceActive?: boolean;
+          realServiceActive?: boolean;
         }>('/api/metro/live-trains');
         if (active && res.ok && Array.isArray(res.data.trains)) {
-          setLiveTrains(res.data.trains);
+          if (!previewTrainsRef.current) {
+            setLiveTrains(res.data.trains);
+          }
           if (res.data.source) setLiveTrainsSource(res.data.source);
-          if (typeof res.data.serviceActive === 'boolean') {
-            setLiveTrainsServiceActive(res.data.serviceActive);
+          const realActive =
+            typeof res.data.realServiceActive === 'boolean'
+              ? res.data.realServiceActive
+              : res.data.serviceActive;
+          if (typeof realActive === 'boolean') {
+            setLiveTrainsServiceActive(realActive);
           }
         }
       } catch {
@@ -1433,11 +1448,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               trains?: LiveTrainVehicleItem[];
               source?: 'gtfs-rt' | 'timetable-projected';
               serviceActive?: boolean;
+              realServiceActive?: boolean;
             };
             data?: {
               trains?: LiveTrainVehicleItem[];
               source?: 'gtfs-rt' | 'timetable-projected';
               serviceActive?: boolean;
+              realServiceActive?: boolean;
             };
             reports?: LiveReport[];
             replies?: OfficialReplyItem[];
@@ -1446,19 +1463,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
           if (msg.type === 'sync:init') {
             if (Array.isArray(msg.trains?.trains)) {
-              setLiveTrains(msg.trains.trains);
+              if (!previewTrainsRef.current) setLiveTrains(msg.trains.trains);
               if (msg.trains.source) setLiveTrainsSource(msg.trains.source);
-              if (typeof msg.trains.serviceActive === 'boolean') {
-                setLiveTrainsServiceActive(msg.trains.serviceActive);
+              const realActive =
+                typeof msg.trains.realServiceActive === 'boolean'
+                  ? msg.trains.realServiceActive
+                  : msg.trains.serviceActive;
+              if (typeof realActive === 'boolean') {
+                setLiveTrainsServiceActive(realActive);
               }
             }
             if (Array.isArray(msg.reports)) setSessionReports(msg.reports);
             if (Array.isArray(msg.replies)) setServerReplies(msg.replies);
           } else if (msg.type === 'trains:update' && msg.data) {
-            if (Array.isArray(msg.data.trains)) setLiveTrains(msg.data.trains);
+            if (Array.isArray(msg.data.trains) && !previewTrainsRef.current) {
+              setLiveTrains(msg.data.trains);
+            }
             if (msg.data.source) setLiveTrainsSource(msg.data.source);
-            if (typeof msg.data.serviceActive === 'boolean') {
-              setLiveTrainsServiceActive(msg.data.serviceActive);
+            const realActive =
+              typeof msg.data.realServiceActive === 'boolean'
+                ? msg.data.realServiceActive
+                : msg.data.serviceActive;
+            if (typeof realActive === 'boolean') {
+              setLiveTrainsServiceActive(realActive);
             }
           } else if (msg.type === 'alerts:update' && Array.isArray(msg.reports)) {
             setSessionReports(msg.reports);
@@ -1499,6 +1526,49 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (ws) ws.close();
     };
   }, [triggerReplyAlert, showToast]);
+
+  // Smooth off-hours Preview Trains polling when enabled by the user
+  useEffect(() => {
+    let active = true;
+    let pollTimer: number | null = null;
+
+    const fetchTrains = async (preview: boolean) => {
+      try {
+        const res = await safeFetchJson<{
+          trains?: LiveTrainVehicleItem[];
+          source?: 'gtfs-rt' | 'timetable-projected';
+          serviceActive?: boolean;
+          realServiceActive?: boolean;
+        }>(preview ? '/api/metro/live-trains?preview=1' : '/api/metro/live-trains');
+        if (!active || !res.ok) return;
+        if (Array.isArray(res.data.trains)) setLiveTrains(res.data.trains);
+        if (res.data.source) setLiveTrainsSource(res.data.source);
+        const realActive =
+          typeof res.data.realServiceActive === 'boolean'
+            ? res.data.realServiceActive
+            : res.data.serviceActive;
+        if (typeof realActive === 'boolean') {
+          setLiveTrainsServiceActive(realActive);
+        }
+      } catch {
+        // Ignore transient network drops
+      }
+    };
+
+    if (previewTrainsMode) {
+      void fetchTrains(true);
+      pollTimer = window.setInterval(() => {
+        void fetchTrains(true);
+      }, 2500);
+    } else {
+      void fetchTrains(false);
+    }
+
+    return () => {
+      active = false;
+      if (pollTimer) window.clearInterval(pollTimer);
+    };
+  }, [previewTrainsMode]);
 
   const enablePushNotifications = useCallback(async () => {
     try {
@@ -1870,6 +1940,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     liveTrains,
     liveTrainsSource,
     liveTrainsServiceActive,
+    previewTrainsMode,
+    setPreviewTrainsMode,
     livePmpmlBuses,
     livePmpmlSource,
     livePmpmlLoading,

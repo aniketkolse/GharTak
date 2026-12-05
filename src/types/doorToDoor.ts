@@ -65,6 +65,38 @@ export interface DoorToDoorPmpmlMatch {
   frequencyText: string;
 }
 
+export interface PlatformDirectionSpec {
+  platformNumber: 1 | 2;
+  lineId: MetroLineId;
+  towards: string;
+  directionCompass: string;
+  sideHint: string;
+  floorCode: string;
+  floorLabel: string;
+}
+
+export interface InterchangeTransferGuide {
+  hubStationId: string;
+  hubStationName: string;
+  fromLine: MetroLineId;
+  toLine: MetroLineId;
+  fromFloorCode: string;
+  fromFloorLabel: string;
+  toFloorCode: string;
+  toFloorLabel: string;
+  verticalDirection: 'UP' | 'DOWN' | 'SKYWALK_UP' | 'SKYWALK_DOWN' | 'SAME_LEVEL';
+  headline: string;
+  stepByStep: string[];
+  escalatorLiftNote: string;
+  separateTicketRequired: boolean;
+  nextPlatform: PlatformDirectionSpec;
+}
+
+export interface MetroTrackSegment {
+  lineId: MetroLineId;
+  points: [number, number][];
+}
+
 export interface DoorToDoorPlan {
   status: 'ok' | 'needs_origin' | 'destination_not_found';
   errorMessage?: string;
@@ -85,6 +117,7 @@ export interface DoorToDoorPlan {
     walkMin: number;
     estimatedAutoInr: number;
     buses: DoorToDoorPmpmlMatch[];
+    routeGeometry?: [number, number][];
   };
   metroLeg?: {
     boardingStation: DoorToDoorMetroStation;
@@ -93,6 +126,11 @@ export interface DoorToDoorPlan {
     linesUsed: MetroLineId[];
     requiresInterchange: boolean;
     interchangeNote?: string;
+    interchangeTransfer?: InterchangeTransferGuide;
+    boardingPlatform?: PlatformDirectionSpec;
+    boardingFloorLabel?: string;
+    alightingFloorLabel?: string;
+    trackSegments?: MetroTrackSegment[];
     stopsCount: number;
     estimatedRideMin: number;
     estimatedMetroFareInr: number;

@@ -41,6 +41,8 @@ export interface LiveTrainsFeedResponse {
   source: LiveTrainSource;
   feedConfigured: boolean;
   serviceActive: boolean;
+  realServiceActive?: boolean;
+  previewMode?: boolean;
   note: string;
   updatedAtIso: string;
 }
@@ -70,16 +72,25 @@ export function computeTimetableProjectedTrains(params?: {
   nowMs?: number;
   timeIST?: string | null;
   lineId?: TransitLineId | null;
+  preview?: boolean;
 }): LiveTrainsFeedResponse {
   const nowMs = params?.nowMs ?? Date.now();
   const istOverrideMin = minutesOfHhMm(params?.timeIST ?? null);
   const ist = nowISTParts(new Date(nowMs));
-  const nowMinutesFloat =
+  const subMinuteSec = (nowMs % 60_000) / 1000;
+  const realMinutesFloat =
     istOverrideMin !== null
       ? istOverrideMin
-      : ist.minutesOfDay + (new Date(nowMs).getUTCSeconds() || 0) / 60;
+      : ist.minutesOfDay + subMinuteSec / 60;
 
   const mapPayload = getMapPayload();
+  const realServiceActive = realMinutesFloat >= 6 * 60 && realMinutesFloat <= 22 * 60 + 30;
+  const previewActive = Boolean(params?.preview && !realServiceActive);
+  // Smoothly advancing peak-hour virtual clock (09:15 -> 10:00 IST) when previewing after hours
+  const nowMinutesFloat = previewActive
+    ? 9 * 60 + 15 + ((nowMs / 60_000) % 45)
+    : realMinutesFloat;
+
   const trains: LiveTrainVehicle[] = [];
   let anyServiceActive = false;
 
@@ -199,9 +210,13 @@ export function computeTimetableProjectedTrains(params?: {
     source: 'timetable-projected',
     feedConfigured: Boolean(process.env.GTFS_RT_FEED_URL?.trim()),
     serviceActive: anyServiceActive,
-    note: anyServiceActive
-      ? 'Timetable-projected live tracker along Pune Metro corridors (plug GTFS_RT_FEED_URL for live GPS telemetry).'
-      : 'Metro service is closed for the night; first train resumes at 06:00 IST.',
+    realServiceActive,
+    previewMode: previewActive,
+    note: previewActive
+      ? 'Preview Mode: Pune Metro real service is closed (10:30 PM – 6:00 AM IST). Showing peak-hour preview trains.'
+      : anyServiceActive
+        ? 'Timetable-projected live tracker along Pune Metro corridors (plug GTFS_RT_FEED_URL for live GPS telemetry).'
+        : 'Metro service is closed for the night (10:30 PM – 6:00 AM IST); first train resumes at 06:00 AM.',
     updatedAtIso: new Date(nowMs).toISOString(),
   };
 }
@@ -218,9 +233,10 @@ function mapRouteToLineId(routeRaw: string): TransitLineId {
 export async function getLiveMetroTrains(params?: {
   lineId?: TransitLineId | null;
   timeIST?: string | null;
+  preview?: boolean;
 }): Promise<LiveTrainsFeedResponse> {
   const feedUrl = process.env.GTFS_RT_FEED_URL?.trim();
-  if (feedUrl && !params?.timeIST) {
+  if (feedUrl && !params?.timeIST && !params?.preview) {
     if (cachedGtfsFeed && cachedGtfsFeed.expiresAtMs > Date.now()) {
       return params?.lineId
         ? {
@@ -323,5 +339,6 @@ export async function getLiveMetroTrains(params?: {
   return computeTimetableProjectedTrains({
     timeIST: params?.timeIST ?? null,
     lineId: params?.lineId ?? null,
+    preview: Boolean(params?.preview),
   });
 }

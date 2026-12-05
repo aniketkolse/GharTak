@@ -1,6 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { calculatePmpmlStageFare } from './pmpmlLive';
+import {
+  buildDistrictCourtInterchangeGuide,
+  getStationArchitecture,
+  resolvePlatformForLeg,
+  type InterchangeTransferGuide,
+  type PlatformDirectionSpec,
+} from '../data/stationArchitecture';
 
 // ============================================================================
 // TYPES & CONTRACTS (STRICT TYPESCRIPT — ZERO `any`)
@@ -159,6 +166,7 @@ export interface DoorToDoorPlan {
     walkMin: number;
     estimatedAutoInr: number;
     buses: PmpmlBusMatch[];
+    routeGeometry?: [number, number][];
   };
   metroLeg?: {
     boardingStation: MetroStation;
@@ -167,6 +175,11 @@ export interface DoorToDoorPlan {
     linesUsed: MetroLineId[];
     requiresInterchange: boolean;
     interchangeNote?: string;
+    interchangeTransfer?: InterchangeTransferGuide;
+    boardingPlatform?: PlatformDirectionSpec;
+    boardingFloorLabel?: string;
+    alightingFloorLabel?: string;
+    trackSegments?: Array<{ lineId: MetroLineId; points: [number, number][] }>;
     stopsCount: number;
     estimatedRideMin: number;
     estimatedMetroFareInr: number;
@@ -1227,21 +1240,83 @@ function estimateMetroLeg(
 
   let stopsCount = 0;
   let fareInr = 0;
+  const trackSegments: Array<{ lineId: MetroLineId; points: [number, number][] }> = [];
+
+  const sliceLinePoints = (lineId: MetroLineId, seqA: number, seqB: number): [number, number][] => {
+    const lineStations = stations
+      .filter((s) => s.line === lineId)
+      .sort((a, b) => a.sequence - b.sequence);
+    const minSeq = Math.min(seqA, seqB);
+    const maxSeq = Math.max(seqA, seqB);
+    const slice = lineStations.filter((s) => s.sequence >= minSeq && s.sequence <= maxSeq);
+    if (seqA > seqB) slice.reverse();
+    return slice.map((s) => [s.lat, s.lng] as [number, number]);
+  };
+
+  let boardingPlatform: PlatformDirectionSpec;
+  let interchangeTransfer: InterchangeTransferGuide | undefined;
 
   if (!requiresInterchange) {
     stopsCount = Math.abs(alighting.sequence - boarding.sequence);
     const estKm = haversineKm(boarding, alighting) * 1.15;
     fareInr = estimateSingleLineFare(boarding.line, estKm);
+    const pts = sliceLinePoints(boarding.line, boarding.sequence, alighting.sequence);
+    if (pts.length >= 2) {
+      trackSegments.push({ lineId: boarding.line, points: pts });
+    }
+    boardingPlatform = resolvePlatformForLeg({
+      stationId: boarding.id,
+      lineId: boarding.line,
+      boardingSeq: boarding.sequence,
+      alightingSeq: alighting.sequence,
+    });
   } else {
     const dcStart = stations.find((s) => s.line === boarding.line && s.isInterchange);
     const dcEnd = stations.find((s) => s.line === alighting.line && s.isInterchange);
+    const leg1TargetSeq = dcStart?.sequence ?? (boarding.line === 'pink' ? 23 : 9);
+    const leg2StartSeq = dcEnd?.sequence ?? (alighting.line === 'pink' ? 23 : 9);
     const leg1Stops = dcStart ? Math.abs(dcStart.sequence - boarding.sequence) : 6;
     const leg2Stops = dcEnd ? Math.abs(alighting.sequence - dcEnd.sequence) : 4;
     stopsCount = leg1Stops + leg2Stops;
     fareInr =
       estimateSingleLineFare(boarding.line, leg1Stops * 1.05) +
       estimateSingleLineFare(alighting.line, leg2Stops * 1.05);
+
+    const pts1 = sliceLinePoints(boarding.line, boarding.sequence, leg1TargetSeq);
+    if (pts1.length >= 2) trackSegments.push({ lineId: boarding.line, points: pts1 });
+    const pts2 = sliceLinePoints(alighting.line, leg2StartSeq, alighting.sequence);
+    if (pts2.length >= 2) trackSegments.push({ lineId: alighting.line, points: pts2 });
+
+    boardingPlatform = resolvePlatformForLeg({
+      stationId: boarding.id,
+      lineId: boarding.line,
+      boardingSeq: boarding.sequence,
+      alightingSeq: leg1TargetSeq,
+    });
+    interchangeTransfer = buildDistrictCourtInterchangeGuide({
+      fromLine: boarding.line,
+      toLine: alighting.line,
+      toLineHubSeq: leg2StartSeq,
+      alightingSeq: alighting.sequence,
+    });
   }
+
+  const boardingArch = getStationArchitecture(boarding.id, boarding.name, boarding.line);
+  const alightingArch = getStationArchitecture(alighting.id, alighting.name, alighting.line);
+  const boardingFloorLabel =
+    boardingPlatform.floorLabel ||
+    boardingArch.floors[boardingArch.floors.length - 1]?.label ||
+    'Elevated Platform (L+2)';
+  const alightingFloorLabel =
+    alightingArch.structureType === 'underground'
+      ? 'Underground Platform (L-2) · Take escalator/lift UP to Street (L0)'
+      : alightingArch.structureType === 'multi-level-interchange'
+        ? alighting.line === 'aqua'
+          ? 'Top Floor Elevated (+2) · Go DOWN to Middle Concourse (L+1/L0) to exit'
+          : alighting.line === 'purple'
+            ? 'Underground Floor (-33m) · Go UP to Middle Concourse (L+1/L0) to exit'
+            : 'Middle Floor Pink Terminal (+1) · Follow exit signs to Street (L0)'
+        : 'Elevated Platform (L+2) · Take escalator/lift DOWN to Street (L0)';
 
   const { hour, minute } = getISTParts(nowIST);
   const totalMins = hour * 60 + minute;
@@ -1269,15 +1344,22 @@ function estimateMetroLeg(
 
   const involvesPink = linesUsed.includes('pink');
   const interchangeNote = requiresInterchange
-    ? involvesPink
-      ? 'Change at District Court (Civil Court) via the ~150m footbridge. Separate tickets are required between Pink Line (Line 3) and Purple/Aqua Lines.'
-      : 'Interchange at District Court (Civil Court) between Purple and Aqua Lines on a single Maha Metro ticket.'
+    ? interchangeTransfer
+      ? `${interchangeTransfer.headline}. ${interchangeTransfer.escalatorLiftNote}`
+      : involvesPink
+        ? 'Change at District Court (Civil Court) via the ~150m footbridge. Separate tickets are required between Pink Line (Line 3) and Purple/Aqua Lines.'
+        : 'Interchange at District Court (Civil Court) between Purple and Aqua Lines on a single Maha Metro ticket.'
     : undefined;
 
   return {
     linesUsed,
     requiresInterchange,
     interchangeNote,
+    interchangeTransfer,
+    boardingPlatform,
+    boardingFloorLabel,
+    alightingFloorLabel,
+    trackSegments,
     stopsCount,
     estimatedRideMin: Math.max(3, Math.round(stopsCount * 1.9) + (requiresInterchange ? 7 : 0)),
     estimatedMetroFareInr: fareInr,
@@ -1961,6 +2043,7 @@ export async function planDoorToDoorTrip(
       walkMin: Math.max(2, Math.round((firstMileDrive.distanceKm / 4.8) * 60)),
       estimatedAutoInr: firstMileAuto.finalFareInr,
       buses: firstMileBuses,
+      routeGeometry: firstMileDrive.geometry,
     },
     metroLeg: {
       boardingStation: originMetro.openStation,

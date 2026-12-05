@@ -17,7 +17,7 @@ import {
   type AssistantAction,
   type TripPlanResponsePayload,
 } from '../context/AppContext';
-import { TakuMascot, MiniMetroTrainSvg } from './TakuMascot';
+import { TakuMascot } from './TakuMascot';
 import { safeFetchJson } from '../lib/api';
 import {
   createSafeAudioContext,
@@ -714,8 +714,6 @@ export const MetroAiOverlay: React.FC = () => {
       ? 'listening'
       : 'white';
 
-  const hasConversation = metroAiHistory.length > 0;
-
   // 1) SLIM TOP BAR / CAPSULE MODE — Live Map (/map) or docked after making a trip plan
   if (isCapsuleMode) {
     const topOffsetClass =
@@ -977,7 +975,7 @@ export const MetroAiOverlay: React.FC = () => {
     );
   }
 
-  // 2) FULL PLAYFUL METRO AI CHATBOT SCREEN — Home / Plan / Trips / Helpers / Report
+  // 2) CLEAN MINIMAL LIGHT METRO AI CHAT ROOM — Home / Plan / Trips / Support / Report
   return (
     <div
       role="dialog"
@@ -987,122 +985,9 @@ export const MetroAiOverlay: React.FC = () => {
       onKeyDown={touchActivity}
       className="absolute inset-0 z-50 flex flex-col bg-[var(--cream)] gt-sheet-rise overflow-hidden"
     >
-      {/* Tri-Line Branded Header */}
-      <header className="shrink-0 relative bg-[var(--navy)] text-[var(--white)] px-4 pt-3.5 pb-3.5 flex items-center justify-between gap-2 overflow-hidden">
-        <div
-          aria-hidden="true"
-          className="absolute -right-6 -top-8 w-24 h-24 rounded-full bg-[var(--violet)] opacity-20 pointer-events-none"
-        />
-        <div
-          aria-hidden="true"
-          className="absolute right-8 -bottom-8 w-20 h-20 rounded-full bg-[var(--pink)] opacity-18 pointer-events-none"
-        />
-
-        <div className="relative z-10 flex items-center gap-2.5 min-w-0">
-          <div className="w-10 h-10 rounded-full bg-[var(--pink)] border-2 border-[var(--white)]/25 flex items-center justify-center shrink-0 shadow-[var(--shadow-hard-small)]">
-            <TakuMascot variant={takuVariant} size="xs" className="w-7 h-7" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <h2 className="text-[15px] font-extrabold text-[var(--white)] leading-none m-0 truncate">
-                {t.metroAiBtn}
-              </h2>
-              <span
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider ${
-                  liveConnected
-                    ? 'bg-[var(--pink)] text-[var(--white)]'
-                    : liveConnecting
-                      ? 'bg-[var(--yellow)] text-[var(--ink)]'
-                      : 'bg-[var(--navy-surface)] text-[var(--navy-muted)]'
-                }`}
-              >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ${
-                    liveConnected ? 'bg-[var(--green-halo)] animate-pulse' : 'bg-current'
-                  }`}
-                />
-                {statusBadgeText}
-              </span>
-            </div>
-            <p className="text-[11px] font-semibold text-[var(--navy-muted)] truncate m-0 mt-1">
-              Pune Metro · Blue, Purple &amp; Pink + PMPML
-            </p>
-          </div>
-        </div>
-
-        <div className="relative z-10 flex items-center gap-1.5 shrink-0">
-          {metroAiHistory.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                touchActivity();
-                clearMetroAiHistory();
-                setInputTranscript('');
-                setAssistantReply('');
-              }}
-              aria-label="Clear session chat"
-              className="w-9 h-9 rounded-full bg-[var(--navy-surface)] text-[var(--navy-muted)] hover:text-[var(--white)] hover:bg-[var(--red)] flex items-center justify-center transition-colors"
-            >
-              <Trash2 className="w-4 h-4" />
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              touchActivity();
-              setMetroAiMinimized(true);
-            }}
-            aria-label="Minimize Metro AI to top capsule"
-            className="w-9 h-9 rounded-full bg-[var(--navy-surface)] text-[var(--white)] hover:bg-[var(--white)]/20 flex items-center justify-center transition-colors"
-          >
-            <Minimize2 className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={handleCloseOverlay}
-            aria-label="Close Metro AI"
-            className="w-9 h-9 rounded-full bg-[var(--white)]/12 text-[var(--white)] hover:bg-[var(--red)] flex items-center justify-center transition-colors"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Tri-Line Accent Bar */}
-        <div
-          aria-hidden="true"
-          className="absolute bottom-0 inset-x-0 h-[3px] grid grid-cols-3 pointer-events-none"
-        >
-          <span className="bg-[var(--violet)]" />
-          <span className="bg-[var(--pink)]" />
-          <span className="bg-[var(--aqua-line)]" />
-        </div>
-      </header>
-
-      {/* Playful Animated Metro Hero Stage */}
-      <section
-        aria-label="Metro AI Live Animation"
-        className={`shrink-0 mx-3.5 mt-3 rounded-[22px] gt-navy-header border border-[var(--navy-line)] shadow-[var(--shadow-hard)] relative overflow-hidden transition-all ${
-          hasConversation ? 'px-4 py-3' : 'px-5 py-6'
-        }`}
-      >
-        {/* Soft Orbiting Tri-Line Ambient Halos */}
-        <div
-          aria-hidden="true"
-          className="absolute -left-6 -top-8 w-28 h-28 rounded-full bg-[var(--violet)] opacity-20 gt-orbit-drift pointer-events-none"
-        />
-        <div
-          aria-hidden="true"
-          className="absolute -right-6 -bottom-8 w-32 h-32 rounded-full bg-[var(--aqua-line)] opacity-20 gt-orbit-drift pointer-events-none"
-        />
-
-        <div
-          className={`relative z-10 flex ${
-            hasConversation
-              ? 'flex-row items-center gap-3.5'
-              : 'flex-col items-center text-center gap-3'
-          }`}
-        >
-          {/* Interactive Animated Taku Metro Mascot */}
+      {/* Minimal Light Header with Small Softly Floating Bot */}
+      <header className="shrink-0 bg-[var(--white)] border-b border-[var(--line)] px-4 py-3 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
             onClick={() => {
@@ -1114,133 +999,140 @@ export const MetroAiOverlay: React.FC = () => {
               }
             }}
             aria-label={liveConnected ? t.liveVoiceStop : t.liveVoiceStart}
-            className={`relative flex items-center justify-center shrink-0 focus-visible:outline-none ${
-              hasConversation ? 'w-[72px] h-[72px]' : 'w-[136px] h-[136px]'
-            }`}
+            className="gt-float-slow w-10 h-10 rounded-full bg-[var(--cream)] border border-[var(--line)] flex items-center justify-center shrink-0 focus-visible:outline-none hover:border-[var(--pink)]/50 transition-colors"
           >
-            {/* Outer Pulse Halo */}
-            <span
-              aria-hidden="true"
-              className={`absolute inset-0 rounded-full ${
-                liveConnected || metroAiSpeaking
-                  ? 'bg-[var(--pink)]/25 gt-pulse-ring'
-                  : 'bg-[var(--white)]/10'
-              }`}
-            />
-            <span
-              aria-hidden="true"
-              className={`absolute ${hasConversation ? 'inset-1.5' : 'inset-3'} rounded-full border-2 ${
-                metroAiSpeaking
-                  ? 'border-[var(--yellow)]/80 gt-pulse-ring'
-                  : liveConnected
-                    ? 'border-[var(--pink-cheek)]/70'
-                    : 'border-[var(--navy-line)]'
-              }`}
-            />
-
-            {/* Floating Playful Taku Robot */}
-            <div className={liveConnected || metroAiSpeaking ? 'gt-float-slow' : ''}>
-              <TakuMascot
-                variant={takuVariant}
-                size={hasConversation ? 'sm' : 'lg'}
-                className="drop-shadow-md"
-              />
-            </div>
-
-            {liveConnecting && (
-              <span
-                aria-hidden="true"
-                className="absolute bottom-0 right-0 w-5 h-5 rounded-full bg-[var(--yellow)] border-2 border-[var(--navy)] flex items-center justify-center"
-              >
-                <span className="w-2.5 h-2.5 rounded-full border-2 border-[var(--ink)] border-t-transparent animate-spin" />
-              </span>
-            )}
+            <TakuMascot variant={takuVariant} size="xs" className="w-7 h-7" />
           </button>
 
-          {/* Animated Live Equalizer + Gliding Metro Track + Speech Caption */}
-          <div className={`min-w-0 flex-1 flex flex-col ${hasConversation ? 'items-start text-left gap-1.5' : 'items-center text-center gap-2'}`}>
-            {/* Live Audio Equalizer Bars */}
-            <div className="flex items-center gap-1.5 h-5" aria-hidden="true">
-              {[0, 1, 2, 3, 4, 5, 6].map((i) => (
-                <span
-                  key={i}
-                  className={`w-[3.5px] rounded-full transition-all ${
-                    metroAiSpeaking
-                      ? 'bg-[var(--yellow)] gt-eq-bar h-5'
-                      : liveConnected
-                        ? 'bg-[var(--pink-cheek)] gt-eq-bar h-4'
-                        : 'bg-[var(--navy-muted)]/40 h-1.5'
-                  }`}
-                  style={{ animationDelay: `${i * 75}ms` }}
-                />
-              ))}
-            </div>
-
-            <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[var(--white)]">
-              <Sparkles className="w-3.5 h-3.5 text-[var(--yellow)] shrink-0" />
-              <span>
-                {liveConnecting
-                  ? 'Connecting Metro AI…'
-                  : metroAiSpeaking
-                    ? 'Metro AI is speaking…'
-                    : liveConnected
-                      ? t.listeningLive
-                      : t.tapMicToSpeak}
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h2 className="text-[15px] font-extrabold text-[var(--ink)] leading-none m-0 truncate">
+                {t.metroAiBtn}
+              </h2>
+              <span
+                className={`text-[11px] font-bold ${
+                  liveConnected || metroAiSpeaking
+                    ? 'text-[var(--pink)]'
+                    : liveConnecting
+                      ? 'text-[var(--orange-ink)]'
+                      : 'text-[var(--muted)]'
+                }`}
+              >
+                · {statusBadgeText}
               </span>
             </div>
-
-            <p
-              className={`text-xs font-semibold text-[var(--navy-muted)] m-0 leading-snug ${
-                hasConversation ? 'line-clamp-2' : 'max-w-[280px]'
-              }`}
-            >
-              {inputTranscript
-                ? `"${inputTranscript}"`
-                : assistantReply || t.metroAiSubtitle}
+            <p className="text-[11px] font-medium text-[var(--muted)] truncate m-0 mt-0.5">
+              {liveConnecting
+                ? 'Connecting voice…'
+                : metroAiSpeaking
+                  ? 'Speaking…'
+                  : liveConnected
+                    ? t.listeningLive
+                    : 'Pune Metro & PMPML'}
             </p>
-
-            {/* Playful Gliding Metro Rail Track Strip */}
-            {!hasConversation && (
-              <div className="w-full max-w-[230px] mt-1 flex flex-col items-center gap-1">
-                <div className="w-full flex items-center justify-center gt-train-glide">
-                  <MiniMetroTrainSvg className="w-6 h-6" />
-                </div>
-                <div className="w-full h-[3px] rounded-full overflow-hidden grid grid-cols-3 opacity-85">
-                  <span className="bg-[var(--violet)]" />
-                  <span className="bg-[var(--pink)]" />
-                  <span className="bg-[var(--aqua-line)]" />
-                </div>
-              </div>
-            )}
           </div>
         </div>
-      </section>
 
-      {/* Scrollable Chatbox Conversation */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {metroAiHistory.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                touchActivity();
+                clearMetroAiHistory();
+                setInputTranscript('');
+                setAssistantReply('');
+              }}
+              aria-label="Clear session chat"
+              className="w-9 h-9 rounded-full bg-[var(--cream)] text-[var(--muted)] hover:text-[var(--red)] hover:bg-[var(--red-soft)] flex items-center justify-center transition-colors"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              touchActivity();
+              setMetroAiMinimized(true);
+            }}
+            aria-label="Minimize Metro AI to top capsule"
+            className="w-9 h-9 rounded-full bg-[var(--cream)] text-[var(--ink)] hover:bg-[var(--track)] flex items-center justify-center transition-colors"
+          >
+            <Minimize2 className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={handleCloseOverlay}
+            aria-label="Close Metro AI"
+            className="w-9 h-9 rounded-full bg-[var(--cream)] text-[var(--ink)] hover:bg-[var(--red-soft)] hover:text-[var(--red)] flex items-center justify-center transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* Scrollable Minimal Chat Room */}
       <div
         ref={fullChatScrollRef}
-        className="flex-1 min-h-0 overflow-y-auto gt-no-scrollbar px-4 py-3.5 flex flex-col gap-3"
+        className="flex-1 min-h-0 overflow-y-auto gt-no-scrollbar px-4 py-4 flex flex-col gap-3"
       >
         {activeTripSummary && (
-          <div className="rounded-[14px] bg-[var(--blue-soft)]/70 border border-[var(--blue)]/25 px-3 py-2 text-[11px] font-bold text-[var(--ink)] flex items-center gap-2">
-            <Sparkles className="w-3.5 h-3.5 text-[var(--blue)] shrink-0" />
+          <div className="rounded-[14px] bg-[var(--white)] border border-[var(--line)] px-3 py-2 text-[11px] font-semibold text-[var(--ink)] flex items-center gap-2">
+            <Sparkles className="w-3.5 h-3.5 text-[var(--pink)] shrink-0" />
             <span className="truncate">{activeTripSummary}</span>
           </div>
         )}
 
-        {metroAiHistory.length === 0 ? (
-          <div className="my-auto flex flex-col items-center text-center gap-3 py-2">
-            <p className="text-xs font-bold text-[var(--muted)] m-0 max-w-[280px]">
-              Speak naturally or tap a Pune destination below — Metro AI will plan your route and keep a top capsule ready.
+        {/* Live Voice Caption Pill when speaking or listening */}
+        {(inputTranscript || (liveConnected && assistantReply)) && (
+          <div className="rounded-[14px] bg-[var(--white)] border border-[var(--pink)]/25 px-3.5 py-2.5 flex items-center gap-2.5">
+            <div className="flex items-center gap-[2.5px] h-4 shrink-0" aria-hidden="true">
+              {[0, 1, 2, 3].map((i) => (
+                <span
+                  key={i}
+                  className={`w-[2.5px] rounded-full bg-[var(--pink)] ${
+                    liveConnected || metroAiSpeaking ? 'gt-eq-bar h-3.5' : 'h-1.5 opacity-40'
+                  }`}
+                  style={{ animationDelay: `${i * 80}ms` }}
+                />
+              ))}
+            </div>
+            <p className="text-xs font-semibold text-[var(--ink)] m-0 leading-snug line-clamp-2">
+              {inputTranscript ? `"${inputTranscript}"` : assistantReply}
             </p>
-            <div className="flex flex-wrap items-center justify-center gap-2">
+          </div>
+        )}
+
+        {metroAiHistory.length === 0 ? (
+          <div className="my-auto flex flex-col items-center text-center gap-4 py-6">
+            <div className="gt-float-slow">
+              <TakuMascot variant={takuVariant} size="sm" />
+            </div>
+            <div className="space-y-1 max-w-[270px]">
+              <h3 className="text-base font-extrabold text-[var(--ink)] m-0">
+                {lang === 'mr'
+                  ? 'तुम्हाला कुठे जायचे आहे?'
+                  : lang === 'hi'
+                    ? 'आपको कहाँ जाना है?'
+                    : 'Where would you like to go?'}
+              </h3>
+              <p className="text-xs font-medium text-[var(--muted)] m-0 leading-relaxed">
+                {lang === 'mr'
+                  ? 'बोलून किंवा टाइप करून पुणे मेट्रो, PMPML बस आणि रिक्षाचा संपूर्ण मार्ग मिळवा.'
+                  : lang === 'hi'
+                    ? 'बोलकर या लिखकर पुणे मेट्रो, PMPML बस और ऑटो का पूरा रास्ता पाएं।'
+                    : 'Speak or type any Pune landmark for a complete Metro, PMPML bus & auto plan.'}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-2 max-w-[340px]">
               {quickPrompts.map((chip) => (
                 <button
                   key={chip}
                   type="button"
                   onClick={() => void runTextCommand(chip)}
                   disabled={busy}
-                  className="min-h-[38px] px-3.5 py-1.5 rounded-full bg-[var(--white)] border border-[var(--line)] text-xs font-bold text-[var(--ink)] shadow-[var(--shadow-hard-small)] hover:border-[var(--pink)] hover:bg-[var(--pink-soft)]/60 active:scale-95 transition-all"
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-full bg-[var(--white)] border border-[var(--line)] text-xs font-semibold text-[var(--ink)] hover:border-[var(--pink)] hover:bg-[var(--pink-soft)]/50 active:scale-95 transition-all"
                 >
                   {chip}
                 </button>
@@ -1253,16 +1145,11 @@ export const MetroAiOverlay: React.FC = () => {
               key={item.id}
               className={`flex items-end gap-2 ${item.role === 'user' ? 'justify-end' : 'justify-start'}`}
             >
-              {item.role === 'assistant' && (
-                <div className="w-7 h-7 rounded-full bg-[var(--pink-soft)] border border-[var(--pink)]/30 flex items-center justify-center shrink-0 mb-0.5">
-                  <TakuMascot variant="pink-happy" size="xs" className="w-5 h-5" />
-                </div>
-              )}
               <div
-                className={`max-w-[82%] rounded-[18px] px-3.5 py-2.5 text-[13px] leading-relaxed shadow-[var(--shadow-hard-small)] ${
+                className={`max-w-[84%] rounded-[18px] px-3.5 py-2.5 text-[13px] leading-relaxed ${
                   item.role === 'user'
-                    ? 'bg-[var(--pink)] text-[var(--white)] font-bold rounded-br-[6px]'
-                    : 'bg-[var(--white)] text-[var(--ink)] border border-[var(--line)] font-semibold rounded-bl-[6px]'
+                    ? 'bg-[var(--navy)] text-[var(--white)] font-semibold rounded-br-[6px]'
+                    : 'bg-[var(--white)] text-[var(--ink)] border border-[var(--line)] font-medium rounded-bl-[6px]'
                 }`}
               >
                 <div className="flex items-start gap-2">
@@ -1275,7 +1162,7 @@ export const MetroAiOverlay: React.FC = () => {
                         void speakWithGeminiOrBrowser({ text: item.text, lang });
                       }}
                       aria-label={t.speakAloudBtn}
-                      className="w-7 h-7 rounded-full bg-[var(--pink-soft)] text-[var(--pink)] flex items-center justify-center shrink-0 mt-0.5 hover:bg-[var(--pink)] hover:text-[var(--white)] transition-colors"
+                      className="w-7 h-7 rounded-full bg-[var(--cream)] text-[var(--muted)] flex items-center justify-center shrink-0 mt-0.5 hover:bg-[var(--pink-soft)] hover:text-[var(--pink)] transition-colors"
                     >
                       <Volume2 className="w-3.5 h-3.5" />
                     </button>
@@ -1286,21 +1173,24 @@ export const MetroAiOverlay: React.FC = () => {
           ))
         )}
 
-        {/* Live In-Progress Streaming Bubble */}
+        {/* Live In-Progress Bubble */}
         {busy && (
           <div className="flex items-center gap-2 justify-start">
-            <div className="w-7 h-7 rounded-full bg-[var(--pink-soft)] border border-[var(--pink)]/30 flex items-center justify-center shrink-0">
-              <TakuMascot variant="listening" size="xs" className="w-5 h-5" />
-            </div>
-            <div className="rounded-[18px] rounded-bl-[6px] bg-[var(--white)] border border-[var(--line)] px-3.5 py-2.5 inline-flex items-center gap-2 text-xs font-bold text-[var(--muted)]">
+            <div className="rounded-[18px] rounded-bl-[6px] bg-[var(--white)] border border-[var(--line)] px-3.5 py-2.5 inline-flex items-center gap-2 text-xs font-semibold text-[var(--muted)]">
               <span className="w-3.5 h-3.5 rounded-full border-2 border-[var(--pink)] border-t-transparent animate-spin" />
-              <span>Planning your Pune route…</span>
+              <span>
+                {lang === 'mr'
+                  ? 'मार्ग तयार करत आहे…'
+                  : lang === 'hi'
+                    ? 'रूट तैयार हो रहा है…'
+                    : 'Planning your route…'}
+              </span>
             </div>
           </div>
         )}
       </div>
 
-      {/* Bottom Live Mic + Text Input Bar */}
+      {/* Clean Minimal Bottom Composer with Live Mic + Input */}
       <footer className="shrink-0 bg-[var(--white)] border-t border-[var(--line)] px-3.5 py-3 flex items-center gap-2">
         <button
           type="button"
@@ -1313,20 +1203,20 @@ export const MetroAiOverlay: React.FC = () => {
             }
           }}
           aria-label={liveConnected ? t.liveVoiceStop : t.liveVoiceStart}
-          className={`relative w-12 h-12 rounded-full flex items-center justify-center shrink-0 shadow-[var(--shadow-hard-small)] active:scale-95 transition-all ${
+          className={`relative w-11 h-11 rounded-full flex items-center justify-center shrink-0 active:scale-95 transition-all ${
             liveConnected
               ? 'bg-[var(--pink)] text-[var(--white)] ring-4 ring-[var(--pink-soft)]'
               : liveConnecting
                 ? 'bg-[var(--yellow)] text-[var(--ink)]'
-                : 'bg-[var(--pink-soft)] text-[var(--pink)] border border-[var(--pink)]/30'
+                : 'bg-[var(--cream)] text-[var(--ink)] border border-[var(--line)] hover:border-[var(--pink)]'
           }`}
         >
           {liveConnected ? (
-            <Mic className="w-5 h-5" />
+            <Mic className="w-4.5 h-4.5" />
           ) : liveConnecting ? (
             <span className="w-4 h-4 rounded-full border-2 border-[var(--ink)] border-t-transparent animate-spin" />
           ) : (
-            <MicOff className="w-5 h-5" />
+            <MicOff className="w-4.5 h-4.5" />
           )}
         </button>
 
@@ -1346,13 +1236,13 @@ export const MetroAiOverlay: React.FC = () => {
             }}
             placeholder={t.takuOrbPlaceholder}
             aria-label={t.takuOrbLabel}
-            className="gt-input flex-1 !min-h-[46px] text-sm bg-[var(--cream)]"
+            className="gt-input flex-1 !min-h-[44px] text-sm bg-[var(--cream)]"
           />
           <button
             type="submit"
             disabled={busy || promptText.trim().length < 2}
             aria-label="Send to Metro AI"
-            className="min-h-[46px] px-4 rounded-[14px] bg-[var(--pink)] text-[var(--white)] shadow-[var(--shadow-hard-pink)] inline-flex items-center justify-center disabled:opacity-45 active:scale-95 transition-all shrink-0"
+            className="min-h-[44px] px-3.5 rounded-[14px] bg-[var(--navy)] text-[var(--white)] inline-flex items-center justify-center disabled:opacity-40 active:scale-95 transition-all shrink-0"
           >
             {busy ? (
               <span className="w-4 h-4 rounded-full border-2 border-[var(--white)] border-t-transparent animate-spin" />

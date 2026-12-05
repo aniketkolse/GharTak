@@ -12,6 +12,8 @@ import {
   Megaphone,
   Layers,
   MapPin,
+  Moon,
+  Play,
 } from 'lucide-react';
 import { useApp, type LiveTrainVehicleItem } from '../context/AppContext';
 import { TransitMap, type MapAlertPin } from '../features/map/TransitMap';
@@ -42,6 +44,9 @@ export const LiveMap: React.FC = () => {
     setActiveDoorToDoorPlan,
     setPrefillPlanQuery,
     liveTrains,
+    liveTrainsServiceActive,
+    previewTrainsMode,
+    setPreviewTrainsMode,
     livePmpmlBuses,
     livePmpmlSource,
     selectedLiveBus,
@@ -409,6 +414,65 @@ export const LiveMap: React.FC = () => {
             </div>
           </div>
         ) : null}
+
+        {!liveTrainsServiceActive && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="rounded-[12px] bg-[var(--ink)] text-[var(--white)] border border-[var(--line)] px-3 py-2 flex items-center justify-between gap-2 shadow-[var(--shadow-sm)]"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Moon className="w-4 h-4 text-[var(--yellow)] shrink-0" aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="text-[11px] font-extrabold leading-tight truncate">
+                  {lang === 'mr'
+                    ? previewTrainsMode
+                      ? 'मेट्रो प्रिव्ह्यू सुरू (पीक-अवर डेमो)'
+                      : 'पुणे मेट्रो सेवा बंद (रात्री १०:३० – सकाळी ६:००)'
+                    : lang === 'hi'
+                      ? previewTrainsMode
+                        ? 'मेट्रो प्रीव्यू चालू (पीक-आवर डेमो)'
+                        : 'पुणे मेट्रो सेवा बंद (रात 10:30 – सुबह 6:00)'
+                      : previewTrainsMode
+                        ? 'Previewing peak-hour Pune Metro trains'
+                        : 'Metro service closed (10:30 PM – 6:00 AM IST)'}
+                </p>
+                <p className="text-[10px] text-[var(--white)]/75 truncate">
+                  {lang === 'mr'
+                    ? 'लाइव्ह ट्रेन पाहण्यासाठी प्रिव्ह्यू सुरू करा'
+                    : lang === 'hi'
+                      ? 'चलती ट्रेन देखने के लिए प्रीव्यू चालू करें'
+                      : 'Real trains resume at 6:00 AM · Toggle demo preview'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPreviewTrainsMode(!previewTrainsMode)}
+              aria-pressed={previewTrainsMode}
+              className={`min-h-[32px] px-3 rounded-full text-[11px] font-extrabold inline-flex items-center gap-1.5 shrink-0 transition-all ${
+                previewTrainsMode
+                  ? 'bg-[var(--yellow)] text-[var(--ink)]'
+                  : 'bg-[var(--pink)] text-[var(--white)]'
+              }`}
+            >
+              <Play className="w-3 h-3" aria-hidden="true" />
+              <span>
+                {lang === 'mr'
+                  ? previewTrainsMode
+                    ? 'प्रिव्ह्यू बंद'
+                    : 'ट्रेन प्रिव्ह्यू'
+                  : lang === 'hi'
+                    ? previewTrainsMode
+                      ? 'प्रीव्यू बंद'
+                      : 'ट्रेन प्रीव्यू'
+                    : previewTrainsMode
+                      ? 'Stop Preview'
+                      : 'Preview Trains'}
+              </span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Maximized Full-Bleed Google Maps Canvas */}

@@ -358,7 +358,8 @@ function synthesizeGtfsRealtimeBuses(now = new Date()): LivePmpmlBus[] {
   if (!gtfs) return [];
 
   const { hour, minute } = getISTParts(now);
-  const secOfDay = (hour * 60 + minute) * 60 + now.getSeconds();
+  const subSec = now.getSeconds() + now.getMilliseconds() / 1000;
+  const secOfDay = (hour * 60 + minute) * 60 + subSec;
   const minOfDay = secOfDay / 60;
   const updatedAtIso = now.toISOString();
 
@@ -533,12 +534,15 @@ export async function getLivePmpmlBuses(options: {
   buses: LivePmpmlBus[];
 }> {
   const nowMs = options.nowMs ?? Date.now();
-  if (
-    options.nowMs !== undefined ||
-    !cachedLiveFetch ||
-    nowMs - cachedLiveFetch.fetchedAtMs > 8_000
-  ) {
-    const live = options.nowMs === undefined ? await fetchReclaimLiveBuses() : null;
+  const shouldAttemptReclaim =
+    options.nowMs === undefined &&
+    (!cachedLiveFetch ||
+      (cachedLiveFetch.source === 'reclaim_live'
+        ? nowMs - cachedLiveFetch.fetchedAtMs > 5_000
+        : nowMs - cachedLiveFetch.fetchedAtMs > 30_000));
+
+  if (shouldAttemptReclaim) {
+    const live = await fetchReclaimLiveBuses();
     if (live && live.length > 0) {
       cachedLiveFetch = {
         fetchedAtMs: nowMs,
@@ -552,6 +556,17 @@ export async function getLivePmpmlBuses(options: {
         source: 'gtfs_schedule_realtime',
       };
     }
+  } else if (
+    options.nowMs !== undefined ||
+    !cachedLiveFetch ||
+    cachedLiveFetch.source === 'gtfs_schedule_realtime'
+  ) {
+    // Recompute exact sub-second GTFS positions on every poll so buses glide smoothly without 8s stalls
+    cachedLiveFetch = {
+      fetchedAtMs: cachedLiveFetch?.fetchedAtMs ?? nowMs,
+      buses: synthesizeGtfsRealtimeBuses(new Date(nowMs)),
+      source: 'gtfs_schedule_realtime',
+    };
   }
 
   let pool = cachedLiveFetch.buses;

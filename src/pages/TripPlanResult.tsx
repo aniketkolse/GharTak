@@ -14,6 +14,10 @@ import {
   X,
   DoorOpen,
   ArrowLeftRight,
+  ArrowUp,
+  ArrowDown,
+  Layers,
+  Flag,
   Sparkles,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -360,7 +364,7 @@ export const TripPlanResult: React.FC = () => {
           </div>
 
           <div className="relative pl-6 ml-3 border-l-2 border-[var(--line)] flex flex-col gap-4">
-            {/* STEP 1 — WALK / FIRST MILE */}
+            {/* STEP 1 — START / FIRST MILE (Walk · PMPML · Auto) */}
             <div className="relative">
               <span className="absolute -left-[37px] top-0 w-7 h-7 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] border-2 border-[var(--white)] shadow-sm flex items-center justify-center">
                 <Footprints className="w-3.5 h-3.5" />
@@ -368,31 +372,60 @@ export const TripPlanResult: React.FC = () => {
               <div className="rounded-[14px] bg-[var(--cream)] border border-[var(--line)] px-3 py-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--blue)]">
-                    Walk · First Mile
+                    Start · Reach Station
                   </span>
                   {firstMile && (
                     <span className="text-[11px] font-extrabold text-[var(--ink)] gt-num">
-                      {formatDistance(firstMile.distanceKm, { lang })} · {firstMile.walkMin} min
+                      {formatDistance(firstMile.distanceKm, { lang })}
                     </span>
                   )}
                 </div>
                 <div className="text-xs font-extrabold text-[var(--ink)] mt-0.5">
                   {structuredPlan?.skipMetro
                     ? `Start from ${structuredPlan.origin.label}`
-                    : `Walk to ${metro?.boardingStation?.name || plan.origin_station.name}`}
+                    : `${structuredPlan?.origin?.label || 'Your location'} → ${metro?.boardingStation?.name || plan.origin_station.name}`}
                 </div>
-                <div className="text-[11px] font-semibold text-[var(--muted)] gt-num mt-0.5">
-                  {firstMile
-                    ? `Optional feeder auto ~₹${firstMile.estimatedAutoInr}`
-                    : 'Walk or short auto to station entrance'}
-                  {firstMileBuses.length > 0
-                    ? ` · PMPML ${firstMileBuses.map((b) => b.routeNumber).join(', ')}`
-                    : ''}
-                </div>
+
+                {/* Clear Walk / PMPML / Auto First-Mile Breakdown */}
+                {!structuredPlan?.skipMetro && (
+                  <div className="mt-2 grid grid-cols-3 gap-1.5 text-[10.5px]">
+                    <div className="rounded-[10px] bg-[var(--white)] border border-[var(--line)] px-2 py-1.5">
+                      <div className="font-extrabold text-[var(--blue)] inline-flex items-center gap-1">
+                        <Footprints className="w-3 h-3" />
+                        <span>Walk</span>
+                      </div>
+                      <div className="font-bold text-[var(--ink)] gt-num mt-0.5">
+                        {firstMile ? `${firstMile.walkMin} min` : '5–8 min'}
+                      </div>
+                    </div>
+
+                    <div className="rounded-[10px] bg-[var(--white)] border border-[var(--line)] px-2 py-1.5">
+                      <div className="font-extrabold text-[var(--green)] inline-flex items-center gap-1">
+                        <BusFront className="w-3 h-3" />
+                        <span>PMPML</span>
+                      </div>
+                      <div className="font-bold text-[var(--ink)] truncate mt-0.5">
+                        {firstMileBuses.length > 0
+                          ? firstMileBuses.slice(0, 2).map((b) => b.routeNumber).join(', ')
+                          : 'Feeder / Local'}
+                      </div>
+                    </div>
+
+                    <div className="rounded-[10px] bg-[var(--white)] border border-[var(--line)] px-2 py-1.5">
+                      <div className="font-extrabold text-[var(--orange-ink)] inline-flex items-center gap-1">
+                        <CarFront className="w-3 h-3" />
+                        <span>Auto</span>
+                      </div>
+                      <div className="font-bold text-[var(--ink)] gt-num mt-0.5">
+                        {firstMile ? `~₹${firstMile.estimatedAutoInr}` : '~₹30'}
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 
-            {/* STEP 2 — METRO RIDE (Color-Coded to Blue Aqua / Purple / Pink) */}
+            {/* STEP 2 — BOARD METRO (Floor Level + Platform 1/2 + Side) */}
             {!structuredPlan?.skipMetro && (
               <div className="relative">
                 <span
@@ -416,7 +449,26 @@ export const TripPlanResult: React.FC = () => {
                       ? `${metro.boardingStation.name} → ${metro.alightingStation.name}`
                       : `${plan.origin_station.name} → ${plan.destination_station.name}`}
                   </div>
-                  <div className="text-[11px] font-semibold text-[var(--muted)] mt-0.5">
+
+                  {/* Platform 1/2 + Floor Level Details */}
+                  {metro?.boardingPlatform && (
+                    <div className="mt-2 rounded-[10px] bg-[var(--white)]/90 border border-[var(--line)] px-2.5 py-2 space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="font-extrabold text-[var(--ink)] inline-flex items-center gap-1">
+                          <Layers className="w-3.5 h-3.5 text-[var(--pink)] shrink-0" />
+                          <span>{metro.boardingPlatform.floorLabel}</span>
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold text-[var(--white)] ${primaryAccent.solid} shrink-0`}>
+                          Platform {metro.boardingPlatform.platformNumber}
+                        </span>
+                      </div>
+                      <div className="text-[11px] font-semibold text-[var(--muted)] leading-snug">
+                        Towards <strong className="text-[var(--ink)]">{metro.boardingPlatform.towards}</strong> ({metro.boardingPlatform.directionCompass}) · {metro.boardingPlatform.sideHint}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="text-[11px] font-semibold text-[var(--muted)] mt-1.5">
                     {plan.destination_station.lift_available ? 'Lift & escalator available' : 'Check station lift at gate'}
                     {metro?.headwayNote ? ` · ${metro.headwayNote}` : ''}
                   </div>
@@ -424,156 +476,220 @@ export const TripPlanResult: React.FC = () => {
               </div>
             )}
 
-            {/* STEP 2B — DEDICATED LINE SWITCH / INTERCHANGE STEP (Shown when switching corridors) */}
+            {/* STEP 2B — DISTRICT COURT VERTICAL FLOOR-TO-FLOOR INTERCHANGE */}
             {!structuredPlan?.skipMetro && hasLineSwitch && (
               <div className="relative">
                 <span className="absolute -left-[37px] top-0 w-7 h-7 rounded-full bg-[var(--orange)] text-[var(--white)] border-2 border-[var(--white)] shadow-sm flex items-center justify-center">
-                  <ArrowLeftRight className="w-3.5 h-3.5" />
+                  {metro?.interchangeTransfer?.verticalDirection === 'UP' ||
+                  metro?.interchangeTransfer?.verticalDirection === 'SKYWALK_UP' ? (
+                    <ArrowUp className="w-3.5 h-3.5" />
+                  ) : metro?.interchangeTransfer?.verticalDirection === 'DOWN' ||
+                    metro?.interchangeTransfer?.verticalDirection === 'SKYWALK_DOWN' ? (
+                    <ArrowDown className="w-3.5 h-3.5" />
+                  ) : (
+                    <ArrowLeftRight className="w-3.5 h-3.5" />
+                  )}
                 </span>
-                <div className="rounded-[14px] bg-[var(--orange-soft)] border border-[var(--orange)]/35 px-3 py-2.5">
+                <div className="rounded-[14px] bg-[var(--orange-soft)] border border-[var(--orange)]/35 px-3 py-2.5 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--orange-ink)]">
-                      Switch Line · Interchange
+                      District Court · Floor Change
                     </span>
                     <span className="text-[11px] font-extrabold text-[var(--orange-ink)] gt-num">
                       {corridorLabels.join(' → ')}
                     </span>
                   </div>
-                  <div className="text-xs font-extrabold text-[var(--ink)] mt-0.5 leading-snug">
-                    {metro?.interchangeNote ||
-                      plan.interchange_note ||
-                      'Transfer at Civil Court / District Court Interchange (~150 m walk; follow platform signs).'}
-                  </div>
+
+                  {metro?.interchangeTransfer ? (
+                    <>
+                      <div className="text-xs font-extrabold text-[var(--ink)] leading-snug">
+                        {metro.interchangeTransfer.headline}
+                      </div>
+
+                      {/* Floor-to-Floor Pill */}
+                      <div className="flex items-center gap-1.5 text-[10.5px] font-bold text-[var(--ink)] bg-[var(--white)]/85 border border-[var(--orange)]/25 rounded-[10px] px-2.5 py-1.5 flex-wrap">
+                        <span className="px-1.5 py-0.5 rounded bg-[var(--navy)] text-[var(--white)] text-[10px] font-extrabold">
+                          {metro.interchangeTransfer.fromFloorCode}
+                        </span>
+                        <span className="truncate">{metro.interchangeTransfer.fromFloorLabel}</span>
+                        <ArrowRight className="w-3 h-3 text-[var(--orange-ink)] shrink-0" />
+                        <span className="px-1.5 py-0.5 rounded bg-[var(--orange)] text-[var(--white)] text-[10px] font-extrabold">
+                          {metro.interchangeTransfer.toFloorCode}
+                        </span>
+                        <span className="truncate">{metro.interchangeTransfer.toFloorLabel}</span>
+                      </div>
+
+                      <ol className="m-0 pl-4 space-y-1 text-[11px] font-semibold text-[var(--ink)] leading-snug">
+                        {metro.interchangeTransfer.stepByStep.map((stepText, idx) => (
+                          <li key={idx}>{stepText}</li>
+                        ))}
+                      </ol>
+
+                      <div className="rounded-[10px] bg-[var(--white)] border border-[var(--line)] px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]">
+                        <span className="font-bold text-[var(--ink)] truncate">
+                          Next: <strong>Platform {metro.interchangeTransfer.nextPlatform.platformNumber}</strong> · Towards {metro.interchangeTransfer.nextPlatform.towards}
+                        </span>
+                        {metro.interchangeTransfer.separateTicketRequired && (
+                          <span className="px-2 py-0.5 rounded-full bg-[var(--yellow)] text-[var(--ink)] text-[10px] font-extrabold shrink-0">
+                            Separate Ticket
+                          </span>
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="text-xs font-extrabold text-[var(--ink)] mt-0.5 leading-snug">
+                      {metro?.interchangeNote ||
+                        plan.interchange_note ||
+                        'Transfer at District Court Interchange (~150 m skywalk; follow floor & platform signs).'}
+                    </div>
+                  )}
                 </div>
               </div>
             )}
 
-            {/* STEP 3 — EXACT STATION EXIT */}
-            <div className="relative">
-              <span className="absolute -left-[37px] top-0 w-7 h-7 rounded-full bg-[var(--green-soft)] text-[var(--green)] border-2 border-[var(--white)] shadow-sm flex items-center justify-center">
-                <DoorOpen className="w-3.5 h-3.5" />
-              </span>
-              <div className="rounded-[14px] bg-[var(--cream)] border border-[var(--line)] px-3 py-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--green)]">
-                    Station Exit
-                  </span>
-                  <span className="text-[11px] font-bold text-[var(--muted)]">
-                    {metro?.recommendedExit?.side || 'Nearest road side'}
-                  </span>
-                </div>
-                <div className="text-xs font-extrabold text-[var(--ink)] mt-0.5">
-                  {metro?.alightingStation?.name || plan.destination_station.name} ·{' '}
-                  {metro?.recommendedExit?.label || plan.destination_station.recommended_exit}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* STEP 4 — SYMMETRIC LAST-MILE COMPARISON (Walk | PMPML Bus | Fair Auto) */}
-          <div className="pt-3 border-t border-[var(--line)]">
-            <div className="flex items-center justify-between mb-2.5">
-              <span className="text-xs font-extrabold uppercase tracking-wider text-[var(--muted)]">
-                Final Stretch · Choose Mode
-              </span>
-              <span className="text-[11px] font-bold text-[var(--ink)] gt-num">
-                {formatDistance(roadKm, { lang })}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => setSelectedChoice('walk')}
-                className={`min-h-[74px] rounded-[14px] border px-2 py-2 flex flex-col items-center justify-center gap-0.5 text-center transition-all ${
-                  selectedChoice === 'walk'
-                    ? 'bg-[var(--blue-soft)] border-[var(--blue)] ring-1 ring-[var(--blue)]'
-                    : 'bg-[var(--cream)] border-[var(--line)]'
-                }`}
-              >
-                <Footprints className="w-4 h-4 text-[var(--blue)]" />
-                <span className="text-xs font-extrabold text-[var(--ink)]">Walk</span>
-                <span className="text-[11px] font-bold text-[var(--muted)] gt-num">
-                  {formatDistance(roadKm, { lang, compact: true })}
+            {/* STEP 3 — ALIGHT & EXIT STATION */}
+            {!structuredPlan?.skipMetro && (
+              <div className="relative">
+                <span className="absolute -left-[37px] top-0 w-7 h-7 rounded-full bg-[var(--green-soft)] text-[var(--green)] border-2 border-[var(--white)] shadow-sm flex items-center justify-center">
+                  <DoorOpen className="w-3.5 h-3.5" />
                 </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setSelectedChoice('bus')}
-                className={`min-h-[74px] rounded-[14px] border px-2 py-2 flex flex-col items-center justify-center gap-0.5 text-center transition-all ${
-                  selectedChoice === 'bus'
-                    ? 'bg-[var(--green-soft)] border-[var(--green)] ring-1 ring-[var(--green)]'
-                    : 'bg-[var(--cream)] border-[var(--line)]'
-                }`}
-              >
-                <BusFront className="w-4 h-4 text-[var(--green)]" />
-                <span className="text-xs font-extrabold text-[var(--ink)] truncate max-w-full">
-                  {allPmpmlBusNumbers.length > 1
-                    ? `${allPmpmlBusNumbers.length} Buses`
-                    : topBus
-                      ? `Bus ${topBus.routeNumber}`
-                      : 'PMPML Bus'}
-                </span>
-                <span className="text-[11px] font-bold text-[var(--green)] gt-num">
-                  {topBus
-                    ? `${formatDistance(topBus.busDistanceKm, { lang, compact: true })} · ₹${topBus.estimatedFareInr}`
-                    : 'Check bay'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setSelectedChoice('auto')}
-                className={`min-h-[74px] rounded-[14px] border px-2 py-2 flex flex-col items-center justify-center gap-0.5 text-center transition-all ${
-                  selectedChoice === 'auto'
-                    ? 'bg-[var(--yellow-soft)] border-[var(--orange)] ring-1 ring-[var(--orange)]'
-                    : 'bg-[var(--cream)] border-[var(--line)]'
-                }`}
-              >
-                <CarFront className="w-4 h-4 text-[var(--orange-ink)]" />
-                <span className="text-xs font-extrabold text-[var(--ink)]">Fair Auto</span>
-                <span className="text-[11px] font-extrabold text-[var(--orange-ink)] gt-num">
-                  ~₹{fareInr} meter
-                </span>
-              </button>
-            </div>
-
-            <div className="mt-2.5 rounded-[14px] bg-[var(--cream)] border border-[var(--line)] px-3.5 py-2.5 text-xs font-semibold text-[var(--ink)] leading-snug gt-num space-y-1.5">
-              {selectedChoice === 'bus' && topBus ? (
-                <>
-                  <div>
-                    PMPML <strong>{topBus.routeNumber}</strong>: {topBus.boardingStopName} →{' '}
-                    <strong>{topBus.dropStopName}</strong> (~₹{topBus.estimatedFareInr} ·{' '}
-                    {formatDistance(topBus.walkToDestinationKm, { lang })} walk).
+                <div className="rounded-[14px] bg-[var(--cream)] border border-[var(--line)] px-3 py-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--green)]">
+                      Alight &amp; Exit
+                    </span>
+                    <span className="text-[11px] font-bold text-[var(--muted)] truncate">
+                      {metro?.recommendedExit?.side || 'Nearest road side'}
+                    </span>
                   </div>
-                  {allPmpmlBusNumbers.length > 1 && (
-                    <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-[var(--line)]">
-                      <span className="text-[11px] font-bold text-[var(--muted)]">
-                        Direct routes:
-                      </span>
-                      {allPmpmlBusNumbers.map((num) => (
-                        <span
-                          key={num}
-                          className="px-2 py-0.5 rounded-md bg-[var(--navy)] text-[var(--white)] text-[10px] font-extrabold"
-                        >
-                          {num}
-                        </span>
-                      ))}
+                  <div className="text-xs font-extrabold text-[var(--ink)] mt-0.5">
+                    {metro?.alightingStation?.name || plan.destination_station.name} ·{' '}
+                    {metro?.recommendedExit?.label || plan.destination_station.recommended_exit}
+                  </div>
+                  {metro?.alightingFloorLabel && (
+                    <div className="text-[11px] font-semibold text-[var(--muted)] mt-0.5">
+                      {metro.alightingFloorLabel}
                     </div>
                   )}
-                </>
-              ) : selectedChoice === 'auto' ? (
-                <div>
-                  Fair RTA meter: <strong>₹{fareInr}</strong> ({formatDistance(roadKm, { lang })} road · ₹30 first 1.5 km + ₹20/km).
                 </div>
-              ) : (
-                <div>
-                  Walk <strong>{formatDistance(roadKm, { lang })}</strong> from{' '}
-                  {metro?.recommendedExit?.label || plan.destination_station.recommended_exit} to{' '}
-                  {structuredPlan?.destination?.name || plan.destination_station.name}.
+              </div>
+            )}
+
+            {/* FINAL STEP — REACH DESTINATION (Merged Directly into Timeline Flow) */}
+            <div className="relative">
+              <span className="absolute -left-[37px] top-0 w-7 h-7 rounded-full bg-[var(--navy)] text-[var(--yellow)] border-2 border-[var(--white)] shadow-sm flex items-center justify-center">
+                <Flag className="w-3.5 h-3.5" />
+              </span>
+              <div className="rounded-[14px] bg-[var(--cream)] border border-[var(--line)] px-3 py-2.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--ink)]">
+                    Reach Destination · Choose Final Mode
+                  </span>
+                  <span className="text-[11px] font-extrabold text-[var(--ink)] gt-num">
+                    {formatDistance(roadKm, { lang })}
+                  </span>
                 </div>
-              )}
+
+                <div className="text-xs font-extrabold text-[var(--ink)] -mt-1">
+                  {structuredPlan?.destination?.name || plan.destination_station.name}
+                </div>
+
+                {/* Inline Walk | PMPML Bus | Fair Auto Selector */}
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedChoice('walk')}
+                    className={`min-h-[68px] rounded-[12px] border px-2 py-1.5 flex flex-col items-center justify-center gap-0.5 text-center transition-all ${
+                      selectedChoice === 'walk'
+                        ? 'bg-[var(--blue-soft)] border-[var(--blue)] ring-1 ring-[var(--blue)]'
+                        : 'bg-[var(--white)] border-[var(--line)]'
+                    }`}
+                  >
+                    <Footprints className="w-4 h-4 text-[var(--blue)]" />
+                    <span className="text-[11.5px] font-extrabold text-[var(--ink)]">Walk</span>
+                    <span className="text-[10.5px] font-bold text-[var(--muted)] gt-num">
+                      {formatDistance(roadKm, { lang, compact: true })}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setSelectedChoice('bus')}
+                    className={`min-h-[68px] rounded-[12px] border px-2 py-1.5 flex flex-col items-center justify-center gap-0.5 text-center transition-all ${
+                      selectedChoice === 'bus'
+                        ? 'bg-[var(--green-soft)] border-[var(--green)] ring-1 ring-[var(--green)]'
+                        : 'bg-[var(--white)] border-[var(--line)]'
+                    }`}
+                  >
+                    <BusFront className="w-4 h-4 text-[var(--green)]" />
+                    <span className="text-[11.5px] font-extrabold text-[var(--ink)] truncate max-w-full">
+                      {allPmpmlBusNumbers.length > 1
+                        ? `${allPmpmlBusNumbers.length} Buses`
+                        : topBus
+                          ? `Bus ${topBus.routeNumber}`
+                          : 'PMPML Bus'}
+                    </span>
+                    <span className="text-[10.5px] font-bold text-[var(--green)] gt-num">
+                      {topBus
+                        ? `${formatDistance(topBus.busDistanceKm, { lang, compact: true })} · ₹${topBus.estimatedFareInr}`
+                        : 'Check bay'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setSelectedChoice('auto')}
+                    className={`min-h-[68px] rounded-[12px] border px-2 py-1.5 flex flex-col items-center justify-center gap-0.5 text-center transition-all ${
+                      selectedChoice === 'auto'
+                        ? 'bg-[var(--yellow-soft)] border-[var(--orange)] ring-1 ring-[var(--orange)]'
+                        : 'bg-[var(--white)] border-[var(--line)]'
+                    }`}
+                  >
+                    <CarFront className="w-4 h-4 text-[var(--orange-ink)]" />
+                    <span className="text-[11.5px] font-extrabold text-[var(--ink)]">Fair Auto</span>
+                    <span className="text-[10.5px] font-extrabold text-[var(--orange-ink)] gt-num">
+                      ~₹{fareInr} meter
+                    </span>
+                  </button>
+                </div>
+
+                <div className="rounded-[12px] bg-[var(--white)] border border-[var(--line)] px-3 py-2 text-xs font-semibold text-[var(--ink)] leading-snug gt-num space-y-1.5">
+                  {selectedChoice === 'bus' && topBus ? (
+                    <>
+                      <div>
+                        PMPML <strong>{topBus.routeNumber}</strong>: {topBus.boardingStopName} →{' '}
+                        <strong>{topBus.dropStopName}</strong> (~₹{topBus.estimatedFareInr} ·{' '}
+                        {formatDistance(topBus.walkToDestinationKm, { lang })} walk).
+                      </div>
+                      {allPmpmlBusNumbers.length > 1 && (
+                        <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-[var(--line)]">
+                          <span className="text-[11px] font-bold text-[var(--muted)]">
+                            Direct routes:
+                          </span>
+                          {allPmpmlBusNumbers.map((num) => (
+                            <span
+                              key={num}
+                              className="px-2 py-0.5 rounded-md bg-[var(--navy)] text-[var(--white)] text-[10px] font-extrabold"
+                            >
+                              {num}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  ) : selectedChoice === 'auto' ? (
+                    <div>
+                      Fair RTA meter: <strong>₹{fareInr}</strong> ({formatDistance(roadKm, { lang })} road · ₹30 first 1.5 km + ₹20/km).
+                    </div>
+                  ) : (
+                    <div>
+                      Walk <strong>{formatDistance(roadKm, { lang })}</strong> from{' '}
+                      {metro?.recommendedExit?.label || plan.destination_station.recommended_exit} to{' '}
+                      {structuredPlan?.destination?.name || plan.destination_station.name}.
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
           </div>
         </section>

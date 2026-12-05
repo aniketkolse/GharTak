@@ -481,20 +481,7 @@ function drawIsometricBus3D(
     );
   }
 
-  // 4. Crisp High-Contrast Black Roof Directional Triangle (exact maps.reclaim.city/pn clarity!)
-  const arrowTip = pt(halfL * 0.84, 0, height + 0.6 * scale);
-  const arrowLeft = pt(halfL * 0.36, -halfW * 0.54, height + 0.6 * scale);
-  const arrowRight = pt(halfL * 0.36, halfW * 0.54, height + 0.6 * scale);
-  ctx.beginPath();
-  ctx.moveTo(arrowTip.x, arrowTip.y);
-  ctx.lineTo(arrowLeft.x, arrowLeft.y);
-  ctx.lineTo(arrowRight.x, arrowRight.y);
-  ctx.closePath();
-  ctx.fillStyle = selected ? p.yellow : 'rgb(14, 18, 28)';
-  ctx.fill();
-  ctx.strokeStyle = selected ? 'rgb(14, 18, 28)' : 'rgba(255, 255, 255, 0.85)';
-  ctx.lineWidth = 0.7;
-  ctx.stroke();
+  // Clean authentic Pune PMPML roof finish (directional arrow & route number sit in the refined side callout)
 }
 
 /**
@@ -883,9 +870,9 @@ const CanvasVehiclesOverlay: React.FC<{
       prev.toLng = bus.lng;
       prev.toBearing = derivedBearing;
       const observedSpeed = (jumpKm / elapsedSec) * 3600;
-      prev.speedKmh = bus.speedKmh > 2 ? bus.speedKmh : Math.min(34, Math.max(12, observedSpeed));
-      // Match full poll cadence so buses glide seamlessly without stopping between ticks
-      prev.blendMs = Math.max(2600, Math.min(5400, elapsedSec * 1000 * 1.05));
+      prev.speedKmh = bus.speedKmh > 2 ? bus.speedKmh : Math.min(34, Math.max(14, observedSpeed));
+      // Match our 3.4s poll cadence cleanly so buses glide continuously with zero stalls
+      prev.blendMs = Math.max(2400, Math.min(4400, elapsedSec * 1000 * 1.02));
       prev.changedAtMs = now;
     }
 
@@ -1054,62 +1041,107 @@ const CanvasVehiclesOverlay: React.FC<{
     };
 
     /**
-     * Draw horizontal, upright, fixed-position Bus Number cleanly beneath each bus
-     * (matching maps.reclaim.city/pn high-contrast outlined typography, zero diagonal tilt!)
+     * Draw a sleek, luxury horizontal side callout box parallel to the right (or left) side of each bus:
+     * [ directional heading arrow ] [ Route Number ] [ AC ] — upright, never diagonal, balanced contrast!
      */
-    const drawHorizontalBusLabel = (
+    const drawBusSideCallout = (
       ctx: CanvasRenderingContext2D,
       routeNum: string,
       cx: number,
-      y: number,
+      cy: number,
+      bearingDeg: number,
+      scale: number,
       selected: boolean,
       isAc: boolean
     ) => {
       ctx.font = selected
-        ? '900 11px "Plus Jakarta Sans", system-ui, sans-serif'
-        : '800 10.5px "Plus Jakarta Sans", system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'top';
+        ? '800 10.5px "Plus Jakarta Sans", system-ui, sans-serif'
+        : '800 10px "Plus Jakarta Sans", system-ui, sans-serif';
+      const numWidth = Math.ceil(ctx.measureText(routeNum).width);
+      const arrowChipW = 14;
+      const acTagW = isAc ? 20 : 0;
+      const gap = 4;
+      const padX = 5;
+      const boxW = padX + arrowChipW + gap + numWidth + (isAc ? gap + acTagW : 0) + padX;
+      const boxH = 18;
 
-      if (selected) {
-        const padX = 6;
-        const w = Math.ceil(ctx.measureText(routeNum).width + padX * 2);
-        const h = 16;
-        ctx.fillStyle = palette.yellow;
-        drawRoundedRectPath(ctx, cx - w / 2, y - 1, w, h, 5);
+      // Place cleanly parallel to the right side of the bus (or left if close to right viewport edge)
+      const sideOffset = Math.round(18 * scale);
+      const bx = Math.round(cx + sideOffset);
+      const by = Math.round(cy - boxH / 2 - 2 * scale);
+
+      // Soft ground shadow
+      ctx.save();
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.16)';
+      drawRoundedRectPath(ctx, bx + 1, by + 2, boxW, boxH, 6);
+      ctx.fill();
+
+      // Callout card background
+      ctx.fillStyle = selected
+        ? palette.yellow
+        : isAc
+          ? 'rgba(255, 255, 255, 0.96)'
+          : 'rgba(255, 255, 255, 0.95)';
+      drawRoundedRectPath(ctx, bx, by, boxW, boxH, 6);
+      ctx.fill();
+
+      // Subtle luxury border tuned per bus type
+      ctx.strokeStyle = selected
+        ? palette.ink
+        : isAc
+          ? 'rgba(29, 99, 216, 0.45)'
+          : 'rgba(21, 128, 61, 0.48)';
+      ctx.lineWidth = selected ? 1.3 : 1;
+      ctx.stroke();
+
+      // Small circular directional arrow chip pointing along bus travel bearing
+      const arrowCx = bx + padX + arrowChipW / 2;
+      const arrowCy = by + boxH / 2;
+      ctx.fillStyle = selected
+        ? palette.ink
+        : isAc
+          ? 'rgb(29, 99, 216)'
+          : 'rgb(21, 128, 61)';
+      ctx.beginPath();
+      ctx.arc(arrowCx, arrowCy, 6, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.translate(arrowCx, arrowCy);
+      ctx.rotate((bearingDeg * Math.PI) / 180);
+      ctx.beginPath();
+      ctx.moveTo(0, -3.4);
+      ctx.lineTo(2.6, 2.4);
+      ctx.lineTo(0, 1.1);
+      ctx.lineTo(-2.6, 2.4);
+      ctx.closePath();
+      ctx.fillStyle = 'rgb(255, 255, 255)';
+      ctx.fill();
+      ctx.restore();
+
+      // Upright crisp bus route number
+      const textX = bx + padX + arrowChipW + gap;
+      ctx.fillStyle = selected ? palette.ink : 'rgb(15, 23, 42)';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(routeNum, textX, by + boxH / 2 + 0.5);
+
+      // Refined inline AC tag for white AC e-buses
+      if (isAc) {
+        const acX = textX + numWidth + gap;
+        const acY = by + 3;
+        const acH = boxH - 6;
+        ctx.fillStyle = selected ? 'rgb(15, 23, 42)' : 'rgba(29, 99, 216, 0.14)';
+        drawRoundedRectPath(ctx, acX, acY, acTagW, acH, 3.5);
         ctx.fill();
-        ctx.strokeStyle = palette.ink;
-        ctx.lineWidth = 1.1;
-        ctx.stroke();
-        ctx.fillStyle = palette.ink;
-        ctx.fillText(routeNum, cx, y + 2);
-        return;
+        ctx.font = '800 8px "Plus Jakarta Sans", system-ui, sans-serif';
+        ctx.fillStyle = selected ? palette.yellow : 'rgb(29, 99, 216)';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('AC', acX + acTagW / 2, acY + acH / 2 + 0.3);
       }
 
-      // Crisp white halo + bold dark crimson/navy upright number right below the bus
-      ctx.lineWidth = 3.2;
-      ctx.lineJoin = 'round';
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
-      ctx.strokeText(routeNum, cx, y);
-      ctx.fillStyle = isAc ? 'rgb(15, 76, 129)' : 'rgb(185, 28, 28)';
-      ctx.fillText(routeNum, cx, y);
-    };
-
-    const drawAcBadgeAbove = (ctx: CanvasRenderingContext2D, cx: number, y: number) => {
-      ctx.font = '800 9px "Plus Jakarta Sans", system-ui, sans-serif';
-      const txt = 'AC';
-      const w = 22;
-      const h = 13;
-      ctx.fillStyle = 'rgb(29, 99, 216)';
-      drawRoundedRectPath(ctx, cx - w / 2, y - h, w, h, 4);
-      ctx.fill();
-      ctx.strokeStyle = 'rgb(255, 255, 255)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-      ctx.fillStyle = 'rgb(255, 255, 255)';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(txt, cx, y - h / 2 + 0.5);
+      ctx.restore();
     };
 
     const drawMetroDistanceBadge = (
@@ -1227,19 +1259,17 @@ const CanvasVehiclesOverlay: React.FC<{
           palette
         );
 
-        // Fixed horizontal upright bus number right beneath the bus (never diagonally rotated)
-        drawHorizontalBusLabel(
+        // Refined horizontal side callout parallel to bus with route number + directional arrow + AC tag
+        drawBusSideCallout(
           ctx,
           item.bus.routeNumber,
           item.x,
-          item.y + Math.round(10 * vehicleScale),
+          item.y,
+          item.bearing,
+          vehicleScale,
           item.selected,
           isAc
         );
-
-        if (isAc && (zoom >= 13 || item.selected)) {
-          drawAcBadgeAbove(ctx, item.x, item.y - Math.round(14 * vehicleScale));
-        }
 
         hits.push({ kind: 'bus', x: item.x, y: item.y, bus: item.bus });
       }
@@ -1614,14 +1644,16 @@ function MapViewportListener({
 function RoutePolylinesLayer({
   lines,
   activeRoute,
-  activeMetroSegment,
+  activeMetroSegments,
+  firstMilePolyline,
   autoPolyline,
   busWalkPolyline,
   selectedBusRoute,
 }: {
   lines: MapLinePayload[];
   activeRoute: DoorToDoorPlan | null;
-  activeMetroSegment: LatLng[] | null;
+  activeMetroSegments: Array<{ lineId: 'pink' | 'purple' | 'aqua'; path: LatLng[] }>;
+  firstMilePolyline: LatLng[] | null;
   autoPolyline: LatLng[] | null;
   busWalkPolyline: LatLng[] | null;
   selectedBusRoute: PmpmlRouteDetail | null;
@@ -1641,9 +1673,15 @@ function RoutePolylinesLayer({
     const created: google.maps.Polyline[] = [];
 
     const pinkColor = readTokenColor('--pink') || readTokenColor('--color-metro-pink');
+    const violetColor = readTokenColor('--violet') || pinkColor;
+    const aquaColor = readTokenColor('--aqua-line') || readTokenColor('--blue');
     const blueColor = readTokenColor('--blue') || readTokenColor('--color-metro-blue');
     const orangeColor = readTokenColor('--orange') || readTokenColor('--color-auto-orange');
     const greenColor = readTokenColor('--green') || readTokenColor('--color-senior-green');
+    const whiteColor = readTokenColor('--white') || 'rgb(255, 255, 255)';
+
+    const lineColorFor = (lineId: 'pink' | 'purple' | 'aqua') =>
+      lineId === 'purple' ? violetColor : lineId === 'aqua' ? aquaColor : pinkColor;
 
     // 1. Base Pune Metro lines (Blue Line (Aqua), Purple Line, Pink Line)
     for (const line of lines) {
@@ -1656,7 +1694,7 @@ function RoutePolylinesLayer({
           path,
           strokeColor,
           strokeWeight: 5,
-          strokeOpacity: hasFocusOverlay ? 0.35 : 0.88,
+          strokeOpacity: hasFocusOverlay ? 0.3 : 0.88,
           zIndex: line.id === 'pink' ? 12 : 10,
         })
       );
@@ -1676,44 +1714,54 @@ function RoutePolylinesLayer({
       );
     }
 
-    // 3. Active door-to-door legs
+    // 3. Active multi-leg door-to-door route (First Mile + Per-Corridor Metro Segments + Last Mile)
     if (activeRoute && !activeRoute.skipMetro && activeRoute.metroLeg) {
-      created.push(
-        new google.maps.Polyline({
-          map,
-          path: [
-            activeRoute.origin.coords,
-            {
-              lat: activeRoute.metroLeg.boardingStation.lat,
-              lng: activeRoute.metroLeg.boardingStation.lng,
-            },
-          ],
-          strokeColor: blueColor,
-          strokeOpacity: 0,
-          strokeWeight: 4,
-          zIndex: 30,
-          icons: [
-            {
-              icon: {
-                path: 'M 0,-1 0,1',
-                strokeOpacity: 0.95,
-                strokeColor: blueColor,
-                scale: 3.2,
-              },
-              offset: '0',
-              repeat: '14px',
-            },
-          ],
-        })
-      );
-
-      if (activeMetroSegment && activeMetroSegment.length >= 2) {
+      // Leg 1: First Mile road/walk path (origin -> boarding station)
+      if (firstMilePolyline && firstMilePolyline.length >= 2) {
         created.push(
           new google.maps.Polyline({
             map,
-            path: activeMetroSegment,
-            strokeColor: pinkColor,
-            strokeWeight: 8,
+            path: firstMilePolyline,
+            strokeColor: blueColor,
+            strokeOpacity: 0,
+            strokeWeight: 4,
+            zIndex: 30,
+            icons: [
+              {
+                icon: {
+                  path: 'M 0,-1 0,1',
+                  strokeOpacity: 0.95,
+                  strokeColor: blueColor,
+                  scale: 3.2,
+                },
+                offset: '0',
+                repeat: '12px',
+              },
+            ],
+          })
+        );
+      }
+
+      // Leg 2: Station-by-station Metro Corridor segments colored accurately per Blue/Purple/Pink line
+      for (const seg of activeMetroSegments) {
+        if (seg.path.length < 2) continue;
+        // Crisp white outer halo so the active metro route stands out clearly
+        created.push(
+          new google.maps.Polyline({
+            map,
+            path: seg.path,
+            strokeColor: whiteColor,
+            strokeWeight: 11,
+            strokeOpacity: 0.92,
+            zIndex: 31,
+          })
+        );
+        created.push(
+          new google.maps.Polyline({
+            map,
+            path: seg.path,
+            strokeColor: lineColorFor(seg.lineId),
+            strokeWeight: 7.5,
             strokeOpacity: 1,
             zIndex: 32,
           })
@@ -1721,6 +1769,7 @@ function RoutePolylinesLayer({
       }
     }
 
+    // Leg 3A: Last Mile road auto route (alighting exit -> destination)
     if (autoPolyline && autoPolyline.length >= 2) {
       created.push(
         new google.maps.Polyline({
@@ -1734,6 +1783,7 @@ function RoutePolylinesLayer({
       );
     }
 
+    // Leg 3B: Last Mile PMPML drop -> destination walk path
     if (busWalkPolyline && busWalkPolyline.length >= 2) {
       created.push(
         new google.maps.Polyline({
@@ -1767,7 +1817,7 @@ function RoutePolylinesLayer({
       }
       polylinesRef.current = [];
     };
-  }, [map, lines, activeRoute, activeMetroSegment, autoPolyline, busWalkPolyline, selectedBusRoute]);
+  }, [map, lines, activeRoute, activeMetroSegments, firstMilePolyline, autoPolyline, busWalkPolyline, selectedBusRoute]);
 
   return null;
 }
@@ -1943,26 +1993,67 @@ export const TransitMap: React.FC<Props> = ({
     [lang, onSelectBus, onSelectTrain, openInfo]
   );
 
-  const activeMetroSegment = useMemo<LatLng[] | null>(() => {
-    if (!activeRoute?.metroLeg) return null;
-    const { boardingStation, alightingStation } = activeRoute.metroLeg;
-    if (boardingStation.line === alightingStation.line) {
-      const lineObj = lines.find((l) => l.id === boardingStation.line);
-      if (lineObj) {
-        const bIdx = lineObj.stations.findIndex((s) => s.id === boardingStation.id);
-        const aIdx = lineObj.stations.findIndex((s) => s.id === alightingStation.id);
-        if (bIdx !== -1 && aIdx !== -1) {
-          const slice =
-            bIdx <= aIdx
-              ? lineObj.stations.slice(bIdx, aIdx + 1)
-              : lineObj.stations.slice(aIdx, bIdx + 1).reverse();
-          return slice.map((s) => ({ lat: s.lat, lng: s.lng }));
-        }
-      }
+  const firstMilePolyline = useMemo<LatLng[] | null>(() => {
+    if (!activeRoute || activeRoute.skipMetro || !activeRoute.metroLeg) return null;
+    if (activeRoute.firstMile?.routeGeometry && activeRoute.firstMile.routeGeometry.length >= 2) {
+      return activeRoute.firstMile.routeGeometry.map(([lat, lng]) => ({ lat, lng }));
     }
     return [
-      { lat: boardingStation.lat, lng: boardingStation.lng },
-      { lat: alightingStation.lat, lng: alightingStation.lng },
+      activeRoute.origin.coords,
+      {
+        lat: activeRoute.metroLeg.boardingStation.lat,
+        lng: activeRoute.metroLeg.boardingStation.lng,
+      },
+    ];
+  }, [activeRoute]);
+
+  const activeMetroSegments = useMemo<Array<{ lineId: 'pink' | 'purple' | 'aqua'; path: LatLng[] }>>(() => {
+    if (!activeRoute?.metroLeg) return [];
+    const { boardingStation, alightingStation, trackSegments } = activeRoute.metroLeg;
+    if (Array.isArray(trackSegments) && trackSegments.length > 0) {
+      return trackSegments
+        .filter((s) => s.points.length >= 2)
+        .map((s) => ({
+          lineId: s.lineId,
+          path: s.points.map(([lat, lng]) => ({ lat, lng })),
+        }));
+    }
+
+    const sliceStations = (lineId: 'pink' | 'purple' | 'aqua', fromId: string, toId: string): LatLng[] | null => {
+      const lineObj = lines.find((l) => l.id === lineId);
+      if (!lineObj) return null;
+      const bIdx = lineObj.stations.findIndex((s) => s.id === fromId);
+      const aIdx = lineObj.stations.findIndex((s) => s.id === toId);
+      if (bIdx === -1 || aIdx === -1) return null;
+      const slice =
+        bIdx <= aIdx
+          ? lineObj.stations.slice(bIdx, aIdx + 1)
+          : lineObj.stations.slice(aIdx, bIdx + 1).reverse();
+      return slice.map((s) => ({ lat: s.lat, lng: s.lng }));
+    };
+
+    if (boardingStation.line === alightingStation.line) {
+      const pts = sliceStations(boardingStation.line, boardingStation.id, alightingStation.id);
+      if (pts && pts.length >= 2) {
+        return [{ lineId: boardingStation.line, path: pts }];
+      }
+    } else {
+      const segs: Array<{ lineId: 'pink' | 'purple' | 'aqua'; path: LatLng[] }> = [];
+      const leg1 = sliceStations(boardingStation.line, boardingStation.id, 'district-court');
+      if (leg1 && leg1.length >= 2) segs.push({ lineId: boardingStation.line, path: leg1 });
+      const leg2 = sliceStations(alightingStation.line, 'district-court', alightingStation.id);
+      if (leg2 && leg2.length >= 2) segs.push({ lineId: alightingStation.line, path: leg2 });
+      if (segs.length > 0) return segs;
+    }
+
+    return [
+      {
+        lineId: boardingStation.line,
+        path: [
+          { lat: boardingStation.lat, lng: boardingStation.lng },
+          { lat: alightingStation.lat, lng: alightingStation.lng },
+        ],
+      },
     ];
   }, [activeRoute, lines]);
 
@@ -2105,7 +2196,8 @@ export const TransitMap: React.FC<Props> = ({
           <RoutePolylinesLayer
             lines={lines}
             activeRoute={activeRoute}
-            activeMetroSegment={activeMetroSegment}
+            activeMetroSegments={activeMetroSegments}
+            firstMilePolyline={firstMilePolyline}
             autoPolyline={autoPolyline}
             busWalkPolyline={busWalkPolyline}
             selectedBusRoute={selectedBusRoute}

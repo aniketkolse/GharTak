@@ -18,6 +18,7 @@ import {
   type LatLng,
   type LiveExitAlert,
 } from './services/doorToDoorEngine';
+import { buildCameraArchitecturePromptContext } from './data/stationArchitecture';
 
 export type SupportedLang = 'en' | 'mr' | 'hi';
 
@@ -68,6 +69,10 @@ export interface SignGuideResult {
   sign_text: string;
   station: string;
   exit: string;
+  detected_floor?: string | null;
+  vertical_action?: 'GO_UP' | 'GO_DOWN' | 'SKYWALK' | 'STAY_LEVEL' | 'UNKNOWN' | null;
+  target_platform?: string | null;
+  platform_side?: string | null;
   active_warning: string | null;
   reroute_advice: string;
   spoken_guidance: string;
@@ -703,6 +708,7 @@ export async function analyzeSign(params: {
   mimeType?: string;
   signTextFallback?: string;
   stationId?: string;
+  activeTripSummary?: string;
   mode?: 'sign' | 'ticket' | 'notice';
   lang: SupportedLang;
   extraHelp: boolean;
@@ -710,8 +716,18 @@ export async function analyzeSign(params: {
   activeAlerts: LiveReportRecord[];
 }): Promise<SignGuideResult> {
   const ai = getGeminiClient();
-  const { imageBase64, mimeType, signTextFallback, stationId, mode = 'sign', lang, extraHelp, nightMode, activeAlerts } =
-    params;
+  const {
+    imageBase64,
+    mimeType,
+    signTextFallback,
+    stationId,
+    activeTripSummary,
+    mode = 'sign',
+    lang,
+    extraHelp,
+    nightMode,
+    activeAlerts,
+  } = params;
 
   const station = stationId ? stationLookup(stationId).station : null;
   const alertsPayload = activeAlerts.slice(0, 10).map((a) => ({
@@ -727,14 +743,27 @@ export async function analyzeSign(params: {
     ? `Selected station context: ${station.name.en} (${station.status}). Exits: ${station.exits.join(', ')}. Lifts: ${station.lifts.join(', ')}. Feeder buses: ${station.feederBuses.map((b) => `${b.route} to ${b.to} (${b.frequency})`).join('; ')}. ${station.interchangeNote ?? ''}`
     : 'Station context: Pune Metro network (Blue Line (Aqua), Purple Line, Pink Line) + PMPML buses.';
 
+  const stationLineId =
+    station?.lineId === 'pink' ||
+    station?.lineId === 'purple' ||
+    station?.lineId === 'aqua'
+      ? station.lineId
+      : null;
+  const archContext = buildCameraArchitecturePromptContext({
+    nearestStationId: station?.id ?? stationId ?? null,
+    nearestStationName: station?.name.en ?? null,
+    nearestLineId: stationLineId,
+    activeTripSummary: activeTripSummary ?? null,
+  });
+
   const modeHint =
     mode === 'ticket'
       ? 'Focus: TICKET MACHINE / FARE CHART / QR GATE — explain exact steps to buy a Blue Line (Aqua), Purple Line, Pink Line, or interchange ticket clearly.'
       : mode === 'notice'
         ? 'Focus: STATION NOTICE / PLATFORM BOARD — summarize closures, lift maintenance, or feeder timing changes accurately.'
-        : 'Focus: FULL SCENE VISION — read EVERYTHING visible (station signs, direction arrows, stairs, escalators, lifts, ticket machines, AFC gates, footbridges, platforms, crowds), not just text signs.';
+        : 'Focus: FULL SPATIAL STATION INTERIOR & SIGN NAVIGATION — inspect the entire environment (ceiling height, viaduct vs deep underground skylight atrium, Platform Screen Doors, AFC gates, stairs, escalators, lifts, stripe colors, platform boards) to tell the rider WHICH FLOOR they are on, whether to go UP/DOWN/SKYWALK, and WHICH PLATFORM (1 or 2) & SIDE to take.';
 
-  const textPrompt = `You are in hands-free GUIDE mode performing Universal Scene & Spatial Context Fusion for a Pune Metro & PMPML rider.
+  const textPrompt = `You are in hands-free SPATIAL GUIDE mode performing Station Interior, Floor Recognition & Context Fusion for a Pune Metro & PMPML rider.
 Respond strictly in ${LANG_NAMES[lang]} (${lang}).
 ${modeHint}
 Extra Help (senior, lift-first, slow simple sentences): ${extraHelp ? 'ON' : 'OFF'}
@@ -742,21 +771,20 @@ Night Mode (after 9 PM safety context): ${nightMode ? 'ON' : 'OFF'}
 
 ${stationContext}
 
-DISTRICT COURT INTERCHANGE LEVEL RULES (CRITICAL):
-- Pink Line (Hinjawadi ↔ District Court) is ELEVATED (tell riders to go UP stairs/escalator/lift across the ~0.15 km footbridge).
-- Purple Line (PCMC ↔ Swargate) & Blue Line (Aqua — Vanaz ↔ Ramwadi) at District Court are UNDERGROUND / LOWER LEVEL (tell riders to go DOWN stairs/escalator/lift).
-- Separate ticket is required when transferring between Pink Line and Purple / Blue Line (Aqua).
+${archContext}
 
 Active 30-minute live commuter reports across Pune Metro right now (JSON):
 ${JSON.stringify(alertsPayload, null, 2)}
 
-${signTextFallback ? `Fallback scene/sign text provided: "${signTextFallback}"` : 'Inspect the attached camera image completely — describe any stairs, escalators, lifts, gates, ticket machines, arrows, or printed signs visible.'}
+${signTextFallback ? `Fallback scene/sign text provided: "${signTextFallback}"` : 'Inspect the attached camera image completely — identify the exact station floor (L0 Ground, L+1 Middle Concourse, L+2 Elevated Platform, L-1 Underground Mezzanine, L-2 Deep Underground Purple Platform), any escalators/lifts/stairs/skywalk, and platform boards.'}
 
-SPATIAL CONTEXT FUSION TASK:
-1. Summarize what is visible ("sign_text" — e.g. staircase down, lift lobby, ticket kiosk, or exact printed sign text), the matched station ("station"), and exit/gate/platform ("exit").
-2. If stairs, escalators, lifts, gates, or District Court interchange signs are visible, tell the rider whether to take them or go UP (Pink Line) or DOWN (Purple / Blue Line (Aqua)).
-3. Cross-check that station and exit against the active 30-minute live reports above. If matched (e.g., NO_AUTOS, LIFT_BROKEN), warn in "active_warning" and redirect in "reroute_advice".
-4. Write "spoken_guidance" as 2 short, warm, natural spoken sentences in ${LANG_NAMES[lang]} guiding the rider immediately based on what is in front of them.
+SPATIAL NAVIGATION TASK:
+1. Identify what is visible ("sign_text"), matched station ("station"), and nearest exit/gate/platform ("exit").
+2. Determine "detected_floor" (e.g., "L+1 · Middle Concourse", "L+2 · Top Floor Blue Line", "L-2 · Deep Underground Purple Line", "L0 · Street Entry").
+3. Determine "vertical_action": one of "GO_UP", "GO_DOWN", "SKYWALK", "STAY_LEVEL", or "UNKNOWN" based on the rider's active trip or visible transfer arrows.
+4. Provide "target_platform" (e.g., "Platform 1 · Towards Ramwadi") and "platform_side" (e.g., "Right side after escalator") when applicable.
+5. Cross-check that station and exit against active 30-minute live reports above. If matched, warn in "active_warning" and redirect in "reroute_advice".
+6. Write "spoken_guidance" as 2 short, warm, clear spoken sentences in ${LANG_NAMES[lang]} telling the rider where they currently are (floor/level) and their exact next physical step.
 Return ONLY JSON matching the schema.`;
 
   const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
@@ -790,6 +818,10 @@ Return ONLY JSON matching the schema.`;
                 sign_text: { type: Type.STRING },
                 station: { type: Type.STRING },
                 exit: { type: Type.STRING },
+                detected_floor: { type: Type.STRING, nullable: true },
+                vertical_action: { type: Type.STRING, nullable: true },
+                target_platform: { type: Type.STRING, nullable: true },
+                platform_side: { type: Type.STRING, nullable: true },
                 active_warning: { type: Type.STRING, nullable: true },
                 reroute_advice: { type: Type.STRING },
                 spoken_guidance: { type: Type.STRING },
@@ -827,6 +859,13 @@ Return ONLY JSON matching the schema.`;
     sign_text: signTextFallback || `${stName} — ${fallbackExit}`,
     station: stName,
     exit: fallbackExit,
+    detected_floor:
+      fallbackStation.id === 'district-court'
+        ? 'L+1 · Middle Concourse & Pink Skywalk'
+        : 'L+1 · First Floor Concourse',
+    vertical_action: 'STAY_LEVEL',
+    target_platform: 'Platform 1 / Platform 2 (follow corridor colour boards)',
+    platform_side: 'Check overhead directional arrow above AFC gates',
     active_warning: matchedAlert
       ? `${matchedAlert.stationName} ${matchedAlert.exit}: ${matchedAlert.summary} (${matchedAlert.confirmations} riders)`
       : null,
