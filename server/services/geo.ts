@@ -38,7 +38,7 @@ export interface RoadRouteResult {
   quotaExceeded?: boolean;
 }
 
-export const PUNE_VIEWBOX = { west: 73.65, north: 18.72, east: 74.05, south: 18.38 };
+export const PUNE_VIEWBOX = { west: 73.55, north: 18.85, east: 74.22, south: 18.28 };
 export const ROAD_FACTOR = 1.35;
 
 export const DESTINATION_ALIASES: Record<string, GeoPoint & { label: string }> = {
@@ -49,6 +49,10 @@ export const DESTINATION_ALIASES: Record<string, GeoPoint & { label: string }> =
   'mall of millennium': { lat: 18.6004, lng: 73.7587, label: 'Phoenix Mall of the Millennium, Wakad' },
   'phoenix mall of the millennium': { lat: 18.6004, lng: 73.7587, label: 'Phoenix Mall of the Millennium, Wakad' },
   'pune mall of millennium': { lat: 18.6004, lng: 73.7587, label: 'Phoenix Mall of the Millennium, Wakad' },
+  'phoenix marketcity': { lat: 18.5621, lng: 73.9167, label: 'Phoenix Marketcity, Viman Nagar' },
+  'amanora mall': { lat: 18.5186, lng: 73.9349, label: 'Amanora Mall, Hadapsar' },
+  'seasons mall': { lat: 18.5197, lng: 73.9317, label: 'Seasons Mall, Magarpatta' },
+  'pavillion mall': { lat: 18.5345, lng: 73.8301, label: 'The Pavillion Mall, SB Road' },
   'blue ridge': { lat: 18.5908, lng: 73.738, label: 'Blue Ridge Township, Hinjawadi' },
   'dange chowk': { lat: 18.6013, lng: 73.755, label: 'Dange Chowk, Thergaon' },
   'balewadi high street': { lat: 18.5698, lng: 73.7842, label: 'Balewadi High Street' },
@@ -68,10 +72,32 @@ export const DESTINATION_ALIASES: Record<string, GeoPoint & { label: string }> =
   akurdi: { lat: 18.648, lng: 73.766, label: 'Akurdi' },
   nigdi: { lat: 18.651, lng: 73.769, label: 'Nigdi' },
   pcmc: { lat: 18.6298, lng: 73.7997, label: 'PCMC Bhavan, Pimpri' },
+  bhosari: { lat: 18.6245, lng: 73.8482, label: 'Bhosari MIDC' },
+  moshi: { lat: 18.6775, lng: 73.8479, label: 'Moshi' },
+  alandi: { lat: 18.6774, lng: 73.8981, label: 'Alandi' },
+  chakan: { lat: 18.7606, lng: 73.8636, label: 'Chakan' },
+  talegaon: { lat: 18.7376, lng: 73.6756, label: 'Talegaon Dabhade' },
+  'dehu road': { lat: 18.6772, lng: 73.7379, label: 'Dehu Road' },
+  wagholi: { lat: 18.5793, lng: 73.9787, label: 'Wagholi' },
+  pirangut: { lat: 18.5091, lng: 73.6815, label: 'Pirangut' },
+  'uruli kanchan': { lat: 18.4932, lng: 74.1328, label: 'Uruli Kanchan' },
+  'loni kalbhor': { lat: 18.4812, lng: 74.0205, label: 'Loni Kalbhor' },
+  saswad: { lat: 18.3472, lng: 74.0315, label: 'Saswad' },
   shivajinagar: { lat: 18.5314, lng: 73.8476, label: 'Shivajinagar' },
+  'fc road': { lat: 18.5226, lng: 73.8412, label: 'Fergusson College Road (FC Road)' },
+  'jm road': { lat: 18.5222, lng: 73.8474, label: 'Jangli Maharaj Road (JM Road)' },
+  'mg road': { lat: 18.5152, lng: 73.8789, label: 'MG Road, Camp' },
+  'koregaon park': { lat: 18.5362, lng: 73.8939, label: 'Koregaon Park' },
+  'kalyani nagar': { lat: 18.5463, lng: 73.9033, label: 'Kalyani Nagar' },
+  yerawada: { lat: 18.5542, lng: 73.8891, label: 'Yerawada' },
+  camp: { lat: 18.5126, lng: 73.8819, label: 'Camp, Pune' },
   'deccan gymkhana': { lat: 18.5145, lng: 73.8418, label: 'Deccan Gymkhana' },
   deccan: { lat: 18.5145, lng: 73.8418, label: 'Deccan Gymkhana' },
   kothrud: { lat: 18.507, lng: 73.807, label: 'Kothrud' },
+  warje: { lat: 18.4852, lng: 73.8021, label: 'Warje Malwadi' },
+  'sinhagad road': { lat: 18.4728, lng: 73.8185, label: 'Sinhagad Road' },
+  kondhwa: { lat: 18.464, lng: 73.892, label: 'Kondhwa' },
+  undri: { lat: 18.454, lng: 73.916, label: 'Undri' },
   hadapsar: { lat: 18.508, lng: 73.926, label: 'Hadapsar' },
   'viman nagar': { lat: 18.567, lng: 73.914, label: 'Viman Nagar' },
   kharadi: { lat: 18.551, lng: 73.941, label: 'Kharadi' },
@@ -82,6 +108,9 @@ export const DESTINATION_ALIASES: Record<string, GeoPoint & { label: string }> =
   vanaz: { lat: 18.5079, lng: 73.8079, label: 'Vanaz' },
   'pune station': { lat: 18.5286, lng: 73.8738, label: 'Pune Railway Station' },
   'pune railway station': { lat: 18.5286, lng: 73.8738, label: 'Pune Railway Station' },
+  'pune airport': { lat: 18.5821, lng: 73.9197, label: 'Pune International Airport, Lohegaon' },
+  lohegaon: { lat: 18.5993, lng: 73.9281, label: 'Lohegaon' },
+  'shaniwar wada': { lat: 18.5195, lng: 73.8553, label: 'Shaniwar Wada' },
 };
 
 function getGoogleMapsKey(): string | undefined {
@@ -140,11 +169,29 @@ export async function placesAutocompletePune(
   const clean = query.trim();
   if (clean.length < 2) return { suggestions: [], quotaExceeded: false };
 
+  const qNorm = normalize(clean);
+  const localMatches: PlaceSuggestionItem[] = [];
+  for (const [key, entry] of Object.entries(DESTINATION_ALIASES)) {
+    if (key.includes(qNorm) || normalize(entry.label).includes(qNorm)) {
+      if (!localMatches.some((m) => m.primaryText.toLowerCase() === entry.label.toLowerCase())) {
+        localMatches.push({
+          placeId: `photon:${entry.lat.toFixed(6)},${entry.lng.toFixed(6)}`,
+          primaryText: entry.label,
+          secondaryText: 'Pune & PMRDA Region',
+          fullText: `${entry.label}, Pune`,
+          lat: entry.lat,
+          lng: entry.lng,
+          source: 'photon',
+        });
+      }
+    }
+  }
+
   let quotaExceeded = false;
   const googleKey = getGoogleMapsKey();
   const center = userCoords && isWithinPune(userCoords.lat, userCoords.lng)
     ? userCoords
-    : { lat: 18.559, lng: 73.789 };
+    : { lat: 18.528, lng: 73.856 };
 
   if (googleKey) {
     try {
@@ -160,7 +207,7 @@ export async function placesAutocompletePune(
           locationBias: {
             circle: {
               center: { latitude: center.lat, longitude: center.lng },
-              radius: 28000,
+              radius: 50000,
             },
           },
         }),
@@ -198,7 +245,13 @@ export async function placesAutocompletePune(
           });
         }
         if (items.length > 0) {
-          return { suggestions: items.slice(0, 6), quotaExceeded };
+          const merged = [...items];
+          for (const loc of localMatches) {
+            if (!merged.some((m) => m.primaryText.toLowerCase().includes(loc.primaryText.toLowerCase().split(',')[0]))) {
+              merged.push(loc);
+            }
+          }
+          return { suggestions: merged.slice(0, 7), quotaExceeded };
         }
       }
     } catch {
@@ -206,13 +259,13 @@ export async function placesAutocompletePune(
     }
   }
 
-  // Fallback: Photon OSM bounded around Pune
+  // Fallback: Photon OSM bounded around complete Pune & PMRDA
   try {
     const url = new URL('https://photon.komoot.io/api/');
     url.searchParams.set('q', /\bpune\b/i.test(clean) ? clean : `${clean}, Pune`);
     url.searchParams.set('lat', String(center.lat));
     url.searchParams.set('lon', String(center.lng));
-    url.searchParams.set('limit', '6');
+    url.searchParams.set('limit', '8');
     const res = await fetch(url, {
       headers: { 'User-Agent': 'GharTak/1.0 (Pune transit assistant)' },
       signal: AbortSignal.timeout(3000),
@@ -221,7 +274,7 @@ export async function placesAutocompletePune(
       const json = (await res.json()) as {
         features?: Array<{
           geometry?: { coordinates?: [number, number] };
-          properties?: { name?: string; street?: string; district?: string; locality?: string; osm_id?: number };
+          properties?: { name?: string; street?: string; district?: string; locality?: string; city?: string; town?: string; village?: string; osm_id?: number };
         }>;
       };
       const items: PlaceSuggestionItem[] = [];
@@ -233,7 +286,7 @@ export async function placesAutocompletePune(
         if (!isWithinPune(lat, lng)) continue;
         const pr = feat.properties ?? {};
         const primary = pr.name || pr.street || clean;
-        const secondary = [pr.locality, pr.district, 'Pune'].filter(Boolean).join(', ');
+        const secondary = [pr.locality, pr.town || pr.village || pr.city, pr.district, 'Pune'].filter(Boolean).join(', ');
         items.push({
           placeId: `photon:${lat.toFixed(6)},${lng.toFixed(6)}`,
           primaryText: primary,
@@ -244,13 +297,19 @@ export async function placesAutocompletePune(
           source: 'photon',
         });
       }
-      return { suggestions: items.slice(0, 6), quotaExceeded };
+      const merged = [...items];
+      for (const loc of localMatches) {
+        if (!merged.some((m) => m.primaryText.toLowerCase() === loc.primaryText.toLowerCase())) {
+          merged.push(loc);
+        }
+      }
+      return { suggestions: merged.slice(0, 7), quotaExceeded };
     }
   } catch {
     // Ignore
   }
 
-  return { suggestions: [], quotaExceeded };
+  return { suggestions: localMatches.slice(0, 7), quotaExceeded };
 }
 
 export async function placeDetailsPune(

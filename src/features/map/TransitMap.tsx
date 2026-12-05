@@ -42,6 +42,8 @@ interface Props {
   liveBuses?: LivePmpmlBus[];
   selectedLiveBus?: LivePmpmlBus | null;
   onSelectBus?: (bus: LivePmpmlBus | null) => void;
+  selectedLiveTrain?: LiveTrainVehicleItem | null;
+  onSelectTrain?: (train: LiveTrainVehicleItem | null) => void;
   selectedBusRoute?: PmpmlRouteDetail | null;
   focusedStreetPoint?: { lat: number; lng: number; label: string } | null;
   mapTypeId?: MapTypeOption;
@@ -62,55 +64,1007 @@ type InfoTarget = {
   position: LatLng;
 };
 
-const PUNE_CENTER: LatLng = { lat: 18.556, lng: 73.82 };
+const PUNE_CENTER: LatLng = { lat: 18.532, lng: 73.848 };
 
 function tokenToCssVar(colorVar: string): string {
   return colorVar.startsWith('--') ? colorVar : `--${colorVar}`;
-}
-
-function trainLineBgClass(lineId: LiveTrainVehicleItem['lineId']): string {
-  if (lineId === 'purple') return 'bg-[var(--violet)]';
-  if (lineId === 'aqua') return 'bg-[var(--aqua-line)]';
-  return 'bg-[var(--pink)]';
-}
-
-function trainLineBorderClass(lineId: LiveTrainVehicleItem['lineId']): string {
-  if (lineId === 'purple') return 'border-[var(--violet)]';
-  if (lineId === 'aqua') return 'border-[var(--aqua-line)]';
-  return 'border-[var(--pink)]';
 }
 
 function shortestBearingDelta(fromDeg: number, toDeg: number): number {
   return ((((toDeg - fromDeg) % 360) + 540) % 360) - 180;
 }
 
-// Shared 60fps requestAnimationFrame ticker for all live Metro & PMPML markers
-type TickerCallback = (nowMs: number) => void;
-const activeTickerCallbacks = new Set<TickerCallback>();
-let sharedRafId: number | null = null;
-
-function runSharedTick(nowMs: number) {
-  if (activeTickerCallbacks.size === 0) {
-    sharedRafId = null;
-    return;
-  }
-  activeTickerCallbacks.forEach((cb) => cb(nowMs));
-  sharedRafId = window.requestAnimationFrame(runSharedTick);
+interface CanvasPalette {
+  green: string;
+  greenHalo: string;
+  navy: string;
+  navyDeep: string;
+  navySurface: string;
+  yellow: string;
+  orange: string;
+  red: string;
+  white: string;
+  ink: string;
+  pink: string;
+  pinkMid: string;
+  violet: string;
+  aqua: string;
+  blue: string;
+  line: string;
+  track: string;
 }
 
-function subscribeVehicleTicker(cb: TickerCallback): () => void {
-  activeTickerCallbacks.add(cb);
-  if (sharedRafId === null && typeof window !== 'undefined') {
-    sharedRafId = window.requestAnimationFrame(runSharedTick);
-  }
-  return () => {
-    activeTickerCallbacks.delete(cb);
-    if (activeTickerCallbacks.size === 0 && sharedRafId !== null) {
-      window.cancelAnimationFrame(sharedRafId);
-      sharedRafId = null;
-    }
+function readCanvasPalette(): CanvasPalette {
+  return {
+    green: readTokenColor('--green') || 'rgb(10, 123, 74)',
+    greenHalo: readTokenColor('--green-halo') || 'rgb(21, 153, 96)',
+    navy: readTokenColor('--navy') || 'rgb(15, 27, 51)',
+    navyDeep: readTokenColor('--navy-deep') || 'rgb(9, 18, 36)',
+    navySurface: readTokenColor('--navy-surface') || 'rgb(24, 40, 72)',
+    yellow: readTokenColor('--yellow') || 'rgb(247, 201, 72)',
+    orange: readTokenColor('--orange') || 'rgb(217, 107, 0)',
+    red: readTokenColor('--red') || 'rgb(217, 45, 32)',
+    white: readTokenColor('--white') || 'rgb(255, 255, 255)',
+    ink: readTokenColor('--ink') || 'rgb(22, 22, 34)',
+    pink: readTokenColor('--pink') || 'rgb(214, 20, 110)',
+    pinkMid: readTokenColor('--pink-mid') || 'rgb(236, 72, 153)',
+    violet: readTokenColor('--violet') || 'rgb(91, 59, 224)',
+    aqua: readTokenColor('--aqua-line') || 'rgb(14, 116, 144)',
+    blue: readTokenColor('--blue') || 'rgb(29, 99, 216)',
+    line: readTokenColor('--line') || 'rgb(230, 224, 229)',
+    track: readTokenColor('--track') || 'rgb(242, 239, 243)',
   };
 }
+
+function drawRoundedRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + w - radius, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+  ctx.lineTo(x + w, y + h - radius);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+  ctx.lineTo(x + radius, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
+  ctx.closePath();
+}
+
+/**
+ * Draw sleek luxury double-chevron directional pointer ahead of vehicle nose (North = 0 deg)
+ */
+function drawDirectionChevron(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  tipY: number,
+  fill: string,
+  outline: string,
+  selected: boolean
+) {
+  // Subtle forward glow halo when moving/selected
+  const glow = ctx.createRadialGradient(cx, tipY + 4, 1, cx, tipY + 4, selected ? 11 : 7.5);
+  glow.addColorStop(0, selected ? 'rgba(247, 201, 72, 0.55)' : 'rgba(255, 255, 255, 0.35)');
+  glow.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(cx, tipY + 4, selected ? 11 : 7.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Leading chevron arrow
+  ctx.beginPath();
+  ctx.moveTo(cx, tipY);
+  ctx.lineTo(cx + 6.2, tipY + 6.2);
+  ctx.lineTo(cx + 3.6, tipY + 7.4);
+  ctx.lineTo(cx, tipY + 3.8);
+  ctx.lineTo(cx - 3.6, tipY + 7.4);
+  ctx.lineTo(cx - 6.2, tipY + 6.2);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.lineWidth = 0.9;
+  ctx.strokeStyle = outline;
+  ctx.stroke();
+
+  // Secondary micro chevron right behind it for playful motion clarity
+  ctx.beginPath();
+  ctx.moveTo(cx, tipY + 5.2);
+  ctx.lineTo(cx + 4.0, tipY + 9.2);
+  ctx.lineTo(cx + 2.2, tipY + 10.0);
+  ctx.lineTo(cx, tipY + 7.6);
+  ctx.lineTo(cx - 2.2, tipY + 10.0);
+  ctx.lineTo(cx - 4.0, tipY + 9.2);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.globalAlpha = 0.78;
+  ctx.fill();
+  ctx.globalAlpha = 1;
+}
+
+/**
+ * Offscreen 2x-DPR Luxury 3D-shaded PMPML Bus Sprite (facing North = 0 deg)
+ * - variant === 'normal': Iconic Bright Green PMPML CNG Bus (Ashok Leyland livery: bright green body,
+ *   dark side windows, thin yellow beltline, black brow & amber LED route strip, white lower bumper trim).
+ * - variant === 'ac': Iconic Pearl-White PMPML Olectra AC e-Bus (sleek pearl white body, curved green
+ *   front smile accent, black panoramic windshield, signature white+green aerodynamic roof AC/battery pod).
+ */
+function buildBusSprite(
+  variant: 'normal' | 'ac',
+  selected: boolean,
+  p: CanvasPalette
+): HTMLCanvasElement {
+  const scale = 2;
+  const w = 44;
+  const h = 62;
+  const c = document.createElement('canvas');
+  c.width = w * scale;
+  c.height = h * scale;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+  ctx.scale(scale, scale);
+
+  const cx = w / 2;
+  const isAc = variant === 'ac';
+
+  // 1. Sleek directional double-chevron ahead of bus nose
+  drawDirectionChevron(
+    ctx,
+    cx,
+    1.5,
+    selected ? p.yellow : isAc ? p.greenHalo : 'rgb(52, 211, 88)',
+    selected ? p.ink : p.navyDeep,
+    selected
+  );
+
+  // 2. Soft elevated 3D ground drop shadow (offset down-right for sculptural depth)
+  ctx.fillStyle = 'rgba(9, 18, 36, 0.30)';
+  drawRoundedRectPath(ctx, 11.5, 16, 23, 41.5, 6);
+  ctx.fill();
+
+  // 3. Wing mirrors protruding cleanly from front A-pillars
+  ctx.fillStyle = p.navyDeep;
+  drawRoundedRectPath(ctx, 7.2, 16.5, 3.2, 4.2, 1.2);
+  ctx.fill();
+  drawRoundedRectPath(ctx, 33.6, 16.5, 3.2, 4.2, 1.2);
+  ctx.fill();
+
+  // 4. Lower 3D chassis skirt / extruded bevel
+  ctx.fillStyle = isAc ? 'rgb(148, 163, 184)' : 'rgb(16, 102, 44)';
+  drawRoundedRectPath(ctx, 10, 14.5, 24, 41.5, 5.5);
+  ctx.fill();
+
+  // 5. Main Coach Body with luxury 3D lighting gradient
+  const bodyGrad = ctx.createLinearGradient(10, 13, 34, 53);
+  if (isAc) {
+    bodyGrad.addColorStop(0, 'rgb(255, 255, 255)');
+    bodyGrad.addColorStop(0.55, 'rgb(245, 248, 252)');
+    bodyGrad.addColorStop(1, 'rgb(218, 226, 236)');
+  } else {
+    // Vibrant PMPML Ashok Leyland CNG leaf green (matching reference photo)
+    bodyGrad.addColorStop(0, 'rgb(98, 212, 58)');
+    bodyGrad.addColorStop(0.48, 'rgb(46, 174, 48)');
+    bodyGrad.addColorStop(1, 'rgb(22, 128, 46)');
+  }
+  ctx.fillStyle = bodyGrad;
+  drawRoundedRectPath(ctx, 10.5, 13, 23, 40.5, 5.2);
+  ctx.fill();
+
+  // Crisp exterior rim (gold when selected, obsidian/white otherwise)
+  ctx.lineWidth = selected ? 2.1 : 1.15;
+  ctx.strokeStyle = selected ? p.yellow : isAc ? p.navy : 'rgb(255, 255, 255)';
+  ctx.stroke();
+
+  // 6. Dark side panoramic window strips along left & right coach flanks
+  ctx.fillStyle = 'rgb(20, 28, 44)';
+  drawRoundedRectPath(ctx, 10.8, 21, 2.3, 28.5, 1);
+  ctx.fill();
+  drawRoundedRectPath(ctx, 30.9, 21, 2.3, 28.5, 1);
+  ctx.fill();
+
+  // Iconic thin yellow PMPML side beltline accent along both flanks
+  ctx.fillStyle = p.yellow;
+  ctx.fillRect(10.6, 22, 0.85, 26.5);
+  ctx.fillRect(32.55, 22, 0.85, 26.5);
+
+  // 7. Glossy Panoramic Front Windshield (top/North face)
+  const glassGrad = ctx.createLinearGradient(12, 14, 32, 22);
+  glassGrad.addColorStop(0, 'rgb(15, 23, 42)');
+  glassGrad.addColorStop(0.5, 'rgb(30, 41, 66)');
+  glassGrad.addColorStop(1, 'rgb(15, 23, 42)');
+  ctx.fillStyle = glassGrad;
+  drawRoundedRectPath(ctx, 12, 14.3, 20, 6.2, 2.4);
+  ctx.fill();
+
+  // Diagonal luxury windshield glass gleam
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
+  ctx.beginPath();
+  ctx.moveTo(14, 15.1);
+  ctx.lineTo(19.5, 15.1);
+  ctx.lineTo(16.8, 19.7);
+  ctx.lineTo(12.8, 19.7);
+  ctx.closePath();
+  ctx.fill();
+
+  // Amber LED destination strip inside top windshield (normal bus) OR curved green Olectra smile (AC e-Bus)
+  if (isAc) {
+    ctx.strokeStyle = 'rgb(34, 197, 94)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(12.8, 14.3);
+    ctx.quadraticCurveTo(cx, 12.6, 31.2, 14.3);
+    ctx.stroke();
+
+    // Signature Green EV numberplate dot at front bumper
+    ctx.fillStyle = 'rgb(22, 163, 74)';
+    drawRoundedRectPath(ctx, cx - 3.2, 12.6, 6.4, 1.8, 0.7);
+    ctx.fill();
+  } else {
+    // Warm amber LED route matrix bar inside windshield
+    ctx.fillStyle = 'rgba(251, 191, 36, 0.92)';
+    drawRoundedRectPath(ctx, cx - 5.5, 15.1, 11, 1.3, 0.5);
+    ctx.fill();
+
+    // Crisp silver-white front bumper stripe (as seen in Ashok Leyland photo)
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+    drawRoundedRectPath(ctx, 13.5, 12.8, 17, 1.2, 0.6);
+    ctx.fill();
+  }
+
+  // 8. Sculpted 3D Roof Deck
+  if (isAc) {
+    // Pearl-white upper roof crown
+    const acRoof = ctx.createLinearGradient(13.5, 22, 30.5, 50);
+    acRoof.addColorStop(0, 'rgb(255, 255, 255)');
+    acRoof.addColorStop(1, 'rgb(232, 238, 246)');
+    ctx.fillStyle = acRoof;
+    drawRoundedRectPath(ctx, 13.5, 22, 17, 29, 3.2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(15, 27, 51, 0.14)';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+
+    // Signature Olectra raised aerodynamic battery/AC cowling pod with GREEN curved side flanks!
+    ctx.fillStyle = 'rgba(15, 27, 51, 0.16)';
+    drawRoundedRectPath(ctx, 15.4, 25.4, 14.2, 16.5, 4);
+    ctx.fill();
+
+    // Green flanks of the Olectra roof cowling (exact match to photo 2)
+    ctx.fillStyle = 'rgb(34, 177, 76)';
+    drawRoundedRectPath(ctx, 14.8, 24.5, 14.4, 16.2, 4);
+    ctx.fill();
+
+    // Pearl-white sculpted dome center of the Olectra roof pod
+    const podGrad = ctx.createLinearGradient(16.5, 25, 27.5, 40);
+    podGrad.addColorStop(0, 'rgb(255, 255, 255)');
+    podGrad.addColorStop(1, 'rgb(226, 232, 240)');
+    ctx.fillStyle = podGrad;
+    drawRoundedRectPath(ctx, 16.8, 25.3, 10.4, 14.6, 3.2);
+    ctx.fill();
+
+    // Sleek rooftop AC condenser grilles
+    ctx.fillStyle = 'rgba(15, 27, 51, 0.28)';
+    drawRoundedRectPath(ctx, 18.6, 29.2, 6.8, 2.2, 0.8);
+    ctx.fill();
+    drawRoundedRectPath(ctx, 18.6, 33.4, 6.8, 2.2, 0.8);
+    ctx.fill();
+
+    // Rear e-Bus vent hatch
+    ctx.fillStyle = 'rgba(34, 177, 76, 0.25)';
+    drawRoundedRectPath(ctx, 16.5, 43.2, 11, 5, 1.8);
+    ctx.fill();
+  } else {
+    // Normal CNG Green Bus beveled roof deck with sunlit highlight
+    const greenRoof = ctx.createLinearGradient(13.5, 22, 30.5, 50);
+    greenRoof.addColorStop(0, 'rgb(122, 224, 78)');
+    greenRoof.addColorStop(0.55, 'rgb(56, 184, 54)');
+    greenRoof.addColorStop(1, 'rgb(32, 142, 48)');
+    ctx.fillStyle = greenRoof;
+    drawRoundedRectPath(ctx, 13.6, 22, 16.8, 28.5, 3);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
+    ctx.lineWidth = 0.85;
+    ctx.stroke();
+
+    // CNG cylinder roof fairings & twin escape hatches
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+    drawRoundedRectPath(ctx, 16, 25, 12, 8.5, 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(15, 27, 51, 0.22)';
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+    drawRoundedRectPath(ctx, 16.5, 37.5, 11, 7.5, 1.8);
+    ctx.fill();
+
+    // Subtle longitudinal roof ribs
+    ctx.fillStyle = 'rgba(15, 27, 51, 0.16)';
+    ctx.fillRect(19, 27.2, 6, 1.3);
+    ctx.fillRect(19, 30.2, 6, 1.3);
+  }
+
+  // 9. Twin warm LED headlights + soft forward beam cones
+  ctx.fillStyle = 'rgba(254, 240, 138, 0.35)';
+  ctx.beginPath();
+  ctx.moveTo(13.8, 13.6);
+  ctx.lineTo(10.8, 7.5);
+  ctx.lineTo(17.0, 7.5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(30.2, 13.6);
+  ctx.lineTo(27.0, 7.5);
+  ctx.lineTo(33.2, 7.5);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = p.yellow;
+  ctx.beginPath();
+  ctx.arc(13.8, 13.8, 1.5, 0, Math.PI * 2);
+  ctx.arc(30.2, 13.8, 1.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Subtle crimson rear brake/tail lights for clear back-to-front orientation
+  ctx.fillStyle = p.red;
+  ctx.fillRect(12.5, 52.3, 3.4, 1.2);
+  ctx.fillRect(28.1, 52.3, 3.4, 1.2);
+
+  return c;
+}
+
+/**
+ * Offscreen 2x-DPR Luxury 3-Car Articulated Pune Metro Trainset Sprite (facing North = 0 deg)
+ * Inspired directly by the attached Pune Metro / Maha Metro train photos:
+ * - Aerodynamic tapered glossy-black wrap-around nose cabs at front & rear
+ * - Pearlescent metallic silver-white sculpted roof with 3D HVAC pods & center pantograph
+ * - Authentic corridor livery flanks + curved cheek accents:
+ *   - Purple Line: Maha Metro vibrant purple + diagonal orange swoosh accent
+ *   - Pink Line: Magenta-pink body flanks + cyan-aqua angled nose cheek accents
+ *   - Blue Line (Aqua): Vibrant cyan-aqua body flanks + deep blue-slate accents
+ * - Illuminated twin LED headlights at leading nose + crimson tail lamps + directional double-chevron
+ */
+function buildTrainSprite(
+  lineId: LiveTrainVehicleItem['lineId'],
+  selected: boolean,
+  p: CanvasPalette
+): HTMLCanvasElement {
+  const scale = 2;
+  const w = 40;
+  const h = 76;
+  const c = document.createElement('canvas');
+  c.width = w * scale;
+  c.height = h * scale;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+  ctx.scale(scale, scale);
+
+  const cx = w / 2;
+  const primaryAccent =
+    lineId === 'purple'
+      ? 'rgb(147, 51, 234)'
+      : lineId === 'aqua'
+        ? 'rgb(6, 182, 212)'
+        : 'rgb(219, 39, 119)';
+  const secondaryTrim =
+    lineId === 'purple'
+      ? p.orange
+      : lineId === 'aqua'
+        ? p.blue
+        : 'rgb(6, 182, 212)';
+
+  // 1. Directional double-chevron pointer ahead of aerodynamic nose
+  drawDirectionChevron(
+    ctx,
+    cx,
+    1.2,
+    selected ? p.yellow : primaryAccent,
+    p.white,
+    selected
+  );
+
+  // 2. Elevated viaduct soft ground shadow
+  ctx.fillStyle = 'rgba(9, 18, 36, 0.34)';
+  drawRoundedRectPath(ctx, 11.8, 15.5, 18.6, 57, 8.5);
+  ctx.fill();
+
+  // 3. Lower dark bogie/skirt extrusion for crisp 3D elevation
+  ctx.fillStyle = p.navyDeep;
+  drawRoundedRectPath(ctx, 10.6, 14, 18.8, 57.5, 8.5);
+  ctx.fill();
+
+  // Helper to render each sleek articulated coach
+  const drawCoach = (y: number, ch: number, roundTop: boolean, roundBottom: boolean) => {
+    const x = 11.2;
+    const cw = 17.6;
+    const rTop = roundTop ? 8 : 2.2;
+    const rBot = roundBottom ? 8 : 2.2;
+
+    ctx.beginPath();
+    ctx.moveTo(x + rTop, y);
+    ctx.lineTo(x + cw - rTop, y);
+    ctx.quadraticCurveTo(x + cw, y, x + cw, y + rTop);
+    ctx.lineTo(x + cw, y + ch - rBot);
+    ctx.quadraticCurveTo(x + cw, y + ch, x + cw - rBot, y + ch);
+    ctx.lineTo(x + rBot, y + ch);
+    ctx.quadraticCurveTo(x, y + ch, x, y + ch - rBot);
+    ctx.lineTo(x, y + rTop);
+    ctx.quadraticCurveTo(x, y, x + rTop, y);
+    ctx.closePath();
+
+    // Vibrant side corridor livery base
+    ctx.fillStyle = primaryAccent;
+    ctx.fill();
+
+    // Pearlescent silver-white metallic sculpted roof crown (center of coach, leaving colorful side flanks visible!)
+    const roofGrad = ctx.createLinearGradient(x + 2.4, y, x + cw - 2.4, y);
+    roofGrad.addColorStop(0, 'rgb(218, 224, 234)');
+    roofGrad.addColorStop(0.38, 'rgb(255, 255, 255)');
+    roofGrad.addColorStop(0.75, 'rgb(238, 242, 248)');
+    roofGrad.addColorStop(1, 'rgb(198, 206, 218)');
+    ctx.fillStyle = roofGrad;
+    drawRoundedRectPath(
+      ctx,
+      x + 2.5,
+      y + (roundTop ? 4.8 : 1.0),
+      cw - 5.0,
+      ch - (roundTop ? 5.8 : 2.0) - (roundBottom ? 4.2 : 0),
+      2.6
+    );
+    ctx.fill();
+
+    // Dark side window slits along flanks
+    ctx.fillStyle = 'rgb(18, 24, 38)';
+    const winStart = y + (roundTop ? 7.5 : 3.2);
+    const winH = Math.max(4, ch - (roundTop ? 10 : 6.4) - (roundBottom ? 4 : 0));
+    ctx.fillRect(x + 0.55, winStart, 1.35, winH);
+    ctx.fillRect(x + cw - 1.9, winStart, 1.35, winH);
+
+    // Secondary livery swoosh/cheek trim (orange for Maha Metro Purple, cyan-aqua for Pink Line!)
+    ctx.fillStyle = secondaryTrim;
+    if (roundTop) {
+      ctx.fillRect(x + 0.7, y + 6.4, 2.0, 3.6);
+      ctx.fillRect(x + cw - 2.7, y + 6.4, 2.0, 3.6);
+    } else if (roundBottom) {
+      ctx.fillRect(x + 0.7, y + ch - 10, 2.0, 3.2);
+      ctx.fillRect(x + cw - 2.7, y + ch - 10, 2.0, 3.2);
+    }
+
+    // Raised 3D rooftop HVAC module
+    ctx.fillStyle = 'rgba(15, 27, 51, 0.16)';
+    drawRoundedRectPath(ctx, cx - 3.4, y + ch / 2 - 2.4, 6.8, 5.4, 1.3);
+    ctx.fill();
+    ctx.fillStyle = 'rgb(248, 250, 252)';
+    drawRoundedRectPath(ctx, cx - 3.6, y + ch / 2 - 2.8, 6.8, 5.2, 1.3);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(15, 27, 51, 0.25)';
+    ctx.lineWidth = 0.6;
+    ctx.stroke();
+  };
+
+  // Coach 1 (Leading Cab), Coach 2 (Center + Pantograph), Coach 3 (Trailing Cab)
+  drawCoach(13.2, 19.6, true, false);
+  drawCoach(34.4, 16.4, false, false);
+  drawCoach(52.4, 17.8, false, true);
+
+  // Articulated ribbed dark gangway bellows between cars
+  ctx.fillStyle = 'rgb(24, 30, 44)';
+  ctx.fillRect(12.6, 32.5, 14.8, 2.2);
+  ctx.fillRect(12.6, 50.5, 14.8, 2.2);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+  ctx.fillRect(13.2, 33.4, 13.6, 0.55);
+  ctx.fillRect(13.2, 51.4, 13.6, 0.55);
+
+  // Sleek metallic pantograph frame on center coach
+  ctx.strokeStyle = 'rgba(30, 41, 59, 0.65)';
+  ctx.lineWidth = 0.9;
+  ctx.beginPath();
+  ctx.moveTo(cx - 3.8, 41.2);
+  ctx.lineTo(cx + 3.8, 41.2);
+  ctx.moveTo(cx - 3.8, 44.0);
+  ctx.lineTo(cx + 3.8, 44.0);
+  ctx.moveTo(cx, 39.8);
+  ctx.lineTo(cx, 45.2);
+  ctx.stroke();
+
+  // Leading glossy-black aerodynamic wrap-around cab glass
+  const noseGrad = ctx.createLinearGradient(13, 14, 27, 21);
+  noseGrad.addColorStop(0, 'rgb(10, 14, 26)');
+  noseGrad.addColorStop(0.55, 'rgb(30, 41, 64)');
+  noseGrad.addColorStop(1, 'rgb(10, 14, 26)');
+  ctx.fillStyle = noseGrad;
+  drawRoundedRectPath(ctx, 13.0, 14.0, 14.0, 6.2, 4.4);
+  ctx.fill();
+
+  // Curved corridor bezel framing leading nose (matching Maha Metro photo!)
+  ctx.strokeStyle = primaryAccent;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(cx, 18.8, 7.2, Math.PI * 1.15, Math.PI * 1.85);
+  ctx.stroke();
+
+  // Windshield gleam on front cab
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.36)';
+  ctx.beginPath();
+  ctx.moveTo(15.2, 15.2);
+  ctx.lineTo(19.6, 15.2);
+  ctx.lineTo(17.5, 19.2);
+  ctx.lineTo(14.5, 19.2);
+  ctx.closePath();
+  ctx.fill();
+
+  // Trailing rear cab glass (darker, smaller)
+  ctx.fillStyle = 'rgb(15, 23, 42)';
+  drawRoundedRectPath(ctx, 13.8, 64.8, 12.4, 4.4, 3.2);
+  ctx.fill();
+
+  // Twin bright warm LED headlights + soft beam cones at leading nose
+  ctx.fillStyle = 'rgba(254, 240, 138, 0.42)';
+  ctx.beginPath();
+  ctx.moveTo(15.4, 13.8);
+  ctx.lineTo(12.4, 7.2);
+  ctx.lineTo(18.4, 7.2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(24.6, 13.8);
+  ctx.lineTo(21.6, 7.2);
+  ctx.lineTo(27.6, 7.2);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = p.yellow;
+  ctx.beginPath();
+  ctx.arc(15.4, 14.2, 1.45, 0, Math.PI * 2);
+  ctx.arc(24.6, 14.2, 1.45, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Subtle crimson rear tail lights at trailing end
+  ctx.fillStyle = p.red;
+  ctx.beginPath();
+  ctx.arc(15.8, 69.2, 1.1, 0, Math.PI * 2);
+  ctx.arc(24.2, 69.2, 1.1, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Selection luxury gold ring around full 3-car trainset
+  if (selected) {
+    ctx.strokeStyle = p.yellow;
+    ctx.lineWidth = 2.0;
+    drawRoundedRectPath(ctx, 10.2, 12.2, 19.6, 59.0, 9);
+    ctx.stroke();
+  }
+
+  return c;
+}
+
+interface VehicleMotion {
+  fromLat: number;
+  fromLng: number;
+  fromBearing: number;
+  toLat: number;
+  toLng: number;
+  toBearing: number;
+  curLat: number;
+  curLng: number;
+  curBearing: number;
+  speedKmh: number;
+  changedAtMs: number;
+}
+
+interface RenderedScreenHit {
+  kind: 'bus' | 'train';
+  x: number;
+  y: number;
+  bus?: LivePmpmlBus;
+  train?: LiveTrainVehicleItem;
+}
+
+/**
+ * High-performance single-canvas Google Maps OverlayView rendering ALL 3D PMPML buses
+ * and 3D Metro trains at 60fps without per-vehicle DOM portals or pan choppiness.
+ */
+const CanvasVehiclesOverlay: React.FC<{
+  liveBuses: LivePmpmlBus[];
+  liveTrains: LiveTrainVehicleItem[];
+  selectedLiveBus: LivePmpmlBus | null;
+  selectedLiveTrain: LiveTrainVehicleItem | null;
+  showOnlyLiveBuses: boolean;
+  onHitBus: (bus: LivePmpmlBus) => void;
+  onHitTrain: (train: LiveTrainVehicleItem) => void;
+}> = ({
+  liveBuses,
+  liveTrains,
+  selectedLiveBus,
+  selectedLiveTrain,
+  showOnlyLiveBuses,
+  onHitBus,
+  onHitTrain,
+}) => {
+  const map = useMap();
+  const dataRef = useRef({
+    liveBuses,
+    liveTrains,
+    selectedLiveBus,
+    selectedLiveTrain,
+    showOnlyLiveBuses,
+    onHitBus,
+    onHitTrain,
+  });
+  dataRef.current = {
+    liveBuses,
+    liveTrains,
+    selectedLiveBus,
+    selectedLiveTrain,
+    showOnlyLiveBuses,
+    onHitBus,
+    onHitTrain,
+  };
+
+  const motionMapRef = useRef<Map<string, VehicleMotion>>(new Map());
+  const hitsRef = useRef<RenderedScreenHit[]>([]);
+
+  // Update motion targets whenever new snapshots arrive
+  useEffect(() => {
+    const now = performance.now();
+    const mapStore = motionMapRef.current;
+    const seenKeys = new Set<string>();
+
+    const updateTarget = (key: string, lat: number, lng: number, bearing: number, speedKmh: number) => {
+      seenKeys.add(key);
+      const prev = mapStore.get(key);
+      if (!prev) {
+        mapStore.set(key, {
+          fromLat: lat,
+          fromLng: lng,
+          fromBearing: bearing,
+          toLat: lat,
+          toLng: lng,
+          toBearing: bearing,
+          curLat: lat,
+          curLng: lng,
+          curBearing: bearing,
+          speedKmh,
+          changedAtMs: now,
+        });
+        return;
+      }
+      const dLat = Math.abs(lat - prev.toLat);
+      const dLng = Math.abs(lng - prev.toLng);
+      if (dLat > 0.04 || dLng > 0.04) {
+        prev.fromLat = lat;
+        prev.fromLng = lng;
+        prev.curLat = lat;
+        prev.curLng = lng;
+        prev.fromBearing = bearing;
+        prev.curBearing = bearing;
+      } else {
+        prev.fromLat = prev.curLat;
+        prev.fromLng = prev.curLng;
+        prev.fromBearing = prev.curBearing;
+      }
+      prev.toLat = lat;
+      prev.toLng = lng;
+      prev.toBearing = bearing;
+      prev.speedKmh = speedKmh;
+      prev.changedAtMs = now;
+    };
+
+    for (const bus of liveBuses) {
+      updateTarget(`bus:${bus.id}`, bus.lat, bus.lng, bus.bearingDeg, bus.speedKmh);
+    }
+    for (const tr of liveTrains) {
+      updateTarget(`train:${tr.id}`, tr.lat, tr.lng, tr.bearingDeg, tr.speedKmh);
+    }
+    for (const key of mapStore.keys()) {
+      if (!seenKeys.has(key)) mapStore.delete(key);
+    }
+  }, [liveBuses, liveTrains]);
+
+  useEffect(() => {
+    if (!map || typeof google === 'undefined' || !google.maps?.OverlayView) return;
+
+    const palette = readCanvasPalette();
+    const busSpriteNormal = buildBusSprite('normal', false, palette);
+    const busSpriteNormalSelected = buildBusSprite('normal', true, palette);
+    const busSpriteAc = buildBusSprite('ac', false, palette);
+    const busSpriteAcSelected = buildBusSprite('ac', true, palette);
+    const trainSprites = {
+      pink: buildTrainSprite('pink', false, palette),
+      purple: buildTrainSprite('purple', false, palette),
+      aqua: buildTrainSprite('aqua', false, palette),
+      pinkSelected: buildTrainSprite('pink', true, palette),
+      purpleSelected: buildTrainSprite('purple', true, palette),
+      aquaSelected: buildTrainSprite('aqua', true, palette),
+    };
+
+    const canvas = document.createElement('canvas');
+    canvas.style.position = 'absolute';
+    canvas.style.top = '0';
+    canvas.style.left = '0';
+    canvas.style.pointerEvents = 'none';
+
+    let overlay: google.maps.OverlayView | null = null;
+    let mapDivWidth = 0;
+    let mapDivHeight = 0;
+
+    class SingleCanvasOverlay extends google.maps.OverlayView {
+      onAdd() {
+        const panes = this.getPanes();
+        if (panes?.overlayLayer) {
+          panes.overlayLayer.appendChild(canvas);
+        } else if (panes?.floatPane) {
+          panes.floatPane.appendChild(canvas);
+        }
+      }
+      draw() {
+        renderFrame(performance.now());
+      }
+      onRemove() {
+        if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
+      }
+    }
+
+    const advanceMotion = (key: string, nowMs: number): VehicleMotion | undefined => {
+      const m = motionMapRef.current.get(key);
+      if (!m) return undefined;
+      const elapsedMs = Math.max(0, nowMs - m.changedAtMs);
+      const blendMs = 1400;
+      const t = Math.min(1, elapsedMs / blendMs);
+      const eased = 1 - Math.pow(1 - t, 3);
+
+      let lat = m.fromLat + (m.toLat - m.fromLat) * eased;
+      let lng = m.fromLng + (m.toLng - m.fromLng) * eased;
+
+      if (t >= 1 && m.speedKmh > 2) {
+        const driftSec = Math.min(5, (elapsedMs - blendMs) / 1000);
+        if (driftSec > 0) {
+          const distKm = (m.speedKmh / 3600) * driftSec * 0.65;
+          const rad = (m.toBearing * Math.PI) / 180;
+          lat += (distKm * Math.cos(rad)) / 111.32;
+          lng += (distKm * Math.sin(rad)) / (111.32 * Math.max(0.2, Math.cos((lat * Math.PI) / 180)));
+        }
+      }
+
+      const deltaB = shortestBearingDelta(m.fromBearing, m.toBearing);
+      m.curLat = lat;
+      m.curLng = lng;
+      m.curBearing = (m.fromBearing + deltaB * eased + 360) % 360;
+      return m;
+    };
+
+    const drawPill = (
+      ctx: CanvasRenderingContext2D,
+      text: string,
+      cx: number,
+      bottomY: number,
+      bg: string,
+      fg: string,
+      border: string
+    ) => {
+      ctx.font = '800 10px "Plus Jakarta Sans", system-ui, sans-serif';
+      const padX = 5.5;
+      const textW = ctx.measureText(text).width;
+      const pillW = Math.ceil(textW + padX * 2);
+      const pillH = 15;
+      const px = Math.round(cx - pillW / 2);
+      const py = Math.round(bottomY - pillH);
+
+      ctx.fillStyle = bg;
+      drawRoundedRectPath(ctx, px, py, pillW, pillH, 5);
+      ctx.fill();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = border;
+      ctx.stroke();
+
+      ctx.fillStyle = fg;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, cx, py + pillH / 2 + 0.5);
+    };
+
+    const renderFrame = (nowMs: number) => {
+      if (!overlay) return;
+      const projection = overlay.getProjection();
+      const mapDiv = map.getDiv();
+      if (!projection || !mapDiv) return;
+
+      const w = mapDiv.clientWidth || 360;
+      const h = mapDiv.clientHeight || 500;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+
+      if (w !== mapDivWidth || h !== mapDivHeight || canvas.width !== Math.round(w * dpr)) {
+        mapDivWidth = w;
+        mapDivHeight = h;
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+        canvas.style.width = `${w}px`;
+        canvas.style.height = `${h}px`;
+      }
+
+      // Position canvas to span exact container viewport inside overlayLayer
+      const topLeftLatLng = projection.fromContainerPixelToLatLng(new google.maps.Point(0, 0));
+      if (!topLeftLatLng) return;
+      const topLeftDiv = projection.fromLatLngToDivPixel(topLeftLatLng);
+      if (!topLeftDiv) return;
+      canvas.style.transform = `translate3d(${topLeftDiv.x.toFixed(1)}px, ${topLeftDiv.y.toFixed(1)}px, 0)`;
+
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+
+      const zoom = map.getZoom() ?? 12;
+      const minCellPx = zoom <= 11 ? 38 : zoom === 12 ? 30 : 22;
+      const vehicleScale = zoom <= 11 ? 0.84 : zoom === 12 ? 0.94 : zoom >= 15 ? 1.12 : 1.0;
+      const occupiedCells = new Set<string>();
+      const hits: RenderedScreenHit[] = [];
+      const snap = dataRef.current;
+
+      // 1. Draw luxury 3D-shaded PMPML Normal (Green) & AC e-Bus (White) vehicles
+      for (const bus of snap.liveBuses) {
+        const m = advanceMotion(`bus:${bus.id}`, nowMs);
+        if (!m) continue;
+        const pt = projection.fromLatLngToContainerPixel(new google.maps.LatLng(m.curLat, m.curLng));
+        if (!pt || pt.x < -48 || pt.x > w + 48 || pt.y < -48 || pt.y > h + 48) continue;
+
+        const isSel = snap.selectedLiveBus?.id === bus.id;
+        const isRing = bus.routeNumber.startsWith('RING-');
+        if (!isSel && !isRing) {
+          const cellKey = `${Math.floor(pt.x / minCellPx)}:${Math.floor(pt.y / minCellPx)}`;
+          if (occupiedCells.has(cellKey)) continue;
+          occupiedCells.add(cellKey);
+        }
+
+        const isAc = Boolean(bus.isAc);
+        const sprite = isAc
+          ? isSel
+            ? busSpriteAcSelected
+            : busSpriteAc
+          : isSel
+            ? busSpriteNormalSelected
+            : busSpriteNormal;
+        const spriteW = 44 * vehicleScale;
+        const spriteH = 62 * vehicleScale;
+        ctx.save();
+        ctx.translate(pt.x, pt.y);
+        ctx.rotate((m.curBearing * Math.PI) / 180);
+        ctx.drawImage(sprite, -spriteW / 2, -spriteH / 2, spriteW, spriteH);
+        ctx.restore();
+
+        // Crisp upright Route Number plaque (differentiates Normal Green vs AC White e-Bus cleanly)
+        const pillBg = isSel
+          ? palette.yellow
+          : isAc
+            ? palette.white
+            : palette.navy;
+        const pillFg = isSel || isAc ? palette.ink : palette.white;
+        const pillBorder = isSel
+          ? palette.ink
+          : isAc
+            ? palette.green
+            : palette.white;
+        drawPill(
+          ctx,
+          bus.routeNumber,
+          pt.x,
+          pt.y - Math.round(23 * vehicleScale),
+          pillBg,
+          pillFg,
+          pillBorder
+        );
+
+        hits.push({ kind: 'bus', x: pt.x, y: pt.y, bus });
+      }
+
+      // 2. Draw luxury 3D-shaded 3-Car Pune Metro trainsets (distances strictly in km)
+      if (!snap.showOnlyLiveBuses) {
+        for (const tr of snap.liveTrains) {
+          const m = advanceMotion(`train:${tr.id}`, nowMs);
+          if (!m) continue;
+          const pt = projection.fromLatLngToContainerPixel(new google.maps.LatLng(m.curLat, m.curLng));
+          if (!pt || pt.x < -56 || pt.x > w + 56 || pt.y < -56 || pt.y > h + 56) continue;
+
+          const isSel = snap.selectedLiveTrain?.id === tr.id;
+          const spriteKey = isSel ? (`${tr.lineId}Selected` as const) : tr.lineId;
+          const sprite = trainSprites[spriteKey] || trainSprites.pink;
+          const spriteW = 40 * vehicleScale;
+          const spriteH = 76 * vehicleScale;
+
+          ctx.save();
+          ctx.translate(pt.x, pt.y);
+          ctx.rotate((m.curBearing * Math.PI) / 180);
+          ctx.drawImage(sprite, -spriteW / 2, -spriteH / 2, spriteW, spriteH);
+          ctx.restore();
+
+          const kmVal =
+            typeof tr.distanceToNextKm === 'number'
+              ? `${tr.distanceToNextKm.toFixed(1)} km`
+              : `${(tr.etaMinutes * 0.55).toFixed(1)} km`;
+          const badgeBg =
+            isSel
+              ? palette.yellow
+              : tr.lineId === 'purple'
+                ? palette.violet
+                : tr.lineId === 'aqua'
+                  ? palette.aqua
+                  : palette.pink;
+          drawPill(
+            ctx,
+            kmVal,
+            pt.x,
+            pt.y - Math.round(27 * vehicleScale),
+            badgeBg,
+            isSel ? palette.ink : palette.white,
+            pOrWhite(isSel, palette)
+          );
+
+          hits.push({ kind: 'train', x: pt.x, y: pt.y, train: tr });
+        }
+      }
+
+      hitsRef.current = hits;
+    };
+
+    function pOrWhite(isSel: boolean, p: CanvasPalette): string {
+      return isSel ? p.ink : p.white;
+    }
+
+    overlay = new SingleCanvasOverlay();
+    overlay.setMap(map);
+
+    let rafId: number | null = null;
+    const loop = (nowMs: number) => {
+      renderFrame(nowMs);
+      rafId = window.requestAnimationFrame(loop);
+    };
+    rafId = window.requestAnimationFrame(loop);
+
+    // Hit-test clicks cleanly via Google Maps native click event (zero pan/zoom interference)
+    const clickListener = map.addListener('click', (ev: google.maps.MapMouseEvent) => {
+      if (!ev.latLng || !overlay) return;
+      const projection = overlay.getProjection();
+      if (!projection) return;
+      const clickPt = projection.fromLatLngToContainerPixel(ev.latLng);
+      if (!clickPt) return;
+
+      const hits = hitsRef.current;
+      let best: RenderedScreenHit | null = null;
+      let bestDistSq = 28 * 28; // 56px hit diameter
+      // Reverse iterate so topmost sprites (trains / latest buses) win
+      for (let i = hits.length - 1; i >= 0; i -= 1) {
+        const hItem = hits[i];
+        const dx = clickPt.x - hItem.x;
+        const dy = clickPt.y - hItem.y;
+        const dSq = dx * dx + dy * dy;
+        if (dSq <= bestDistSq) {
+          bestDistSq = dSq;
+          best = hItem;
+        }
+      }
+      if (!best) return;
+      if (best.kind === 'train' && best.train) {
+        dataRef.current.onHitTrain(best.train);
+      } else if (best.kind === 'bus' && best.bus) {
+        dataRef.current.onHitBus(best.bus);
+      }
+    });
+
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      google.maps.event.removeListener(clickListener);
+      overlay?.setMap(null);
+      overlay = null;
+    };
+  }, [map]);
+
+  return null;
+};
 
 interface MarkerWithAnchorProps {
   position: LatLng;
@@ -179,9 +1133,7 @@ const CustomOverlayMarker: React.FC<CustomOverlayMarkerProps> = ({
     div.style.transform = 'translate(-50%, -50%)';
     div.style.userSelect = 'none';
     div.style.zIndex = String(zIndexRef.current ?? 10);
-    if (titleRef.current) {
-      div.title = titleRef.current;
-    }
+    if (titleRef.current) div.title = titleRef.current;
 
     const handleClick = (event: MouseEvent) => {
       if (!onClickRef.current) return;
@@ -217,9 +1169,7 @@ const CustomOverlayMarker: React.FC<CustomOverlayMarkerProps> = ({
         const projection = this.getProjection();
         if (!projection) return;
         const pos = positionRef.current;
-        const pixel = projection.fromLatLngToDivPixel(
-          new google.maps.LatLng(pos.lat, pos.lng)
-        );
+        const pixel = projection.fromLatLngToDivPixel(new google.maps.LatLng(pos.lat, pos.lng));
         if (!pixel) return;
         div.style.left = `${pixel.x.toFixed(1)}px`;
         div.style.top = `${pixel.y.toFixed(1)}px`;
@@ -227,9 +1177,7 @@ const CustomOverlayMarker: React.FC<CustomOverlayMarkerProps> = ({
       }
 
       onRemove() {
-        if (div.parentNode) {
-          div.parentNode.removeChild(div);
-        }
+        if (div.parentNode) div.parentNode.removeChild(div);
         setContainerEl(null);
       }
     }
@@ -242,9 +1190,7 @@ const CustomOverlayMarker: React.FC<CustomOverlayMarkerProps> = ({
       div.removeEventListener('click', handleClick);
       div.removeEventListener('keydown', handleKeyDown);
       overlay.setMap(null);
-      if (overlayRef.current === overlay) {
-        overlayRef.current = null;
-      }
+      if (overlayRef.current === overlay) overlayRef.current = null;
       setContainerEl(null);
     };
   }, [map]);
@@ -256,9 +1202,7 @@ const CustomOverlayMarker: React.FC<CustomOverlayMarkerProps> = ({
     if (onClick) {
       containerEl.setAttribute('role', 'button');
       containerEl.tabIndex = 0;
-      if (title) {
-        containerEl.setAttribute('aria-label', title);
-      }
+      if (title) containerEl.setAttribute('aria-label', title);
     } else {
       containerEl.removeAttribute('role');
       containerEl.removeAttribute('tabindex');
@@ -271,246 +1215,6 @@ const CustomOverlayMarker: React.FC<CustomOverlayMarkerProps> = ({
     }
     overlayRef.current?.draw();
   }, [containerEl, position.lat, position.lng, zIndex, title, onClick]);
-
-  if (!containerEl) return null;
-  return createPortal(children, containerEl);
-};
-
-interface SmoothVehicleOverlayProps {
-  position: LatLng;
-  bearingDeg: number;
-  speedKmh: number;
-  zIndex?: number;
-  title?: string;
-  useAdvancedMarker: boolean;
-  onClickWithAnchor?: (marker: AdvancedMarkerInstance | null) => void;
-  children: React.ReactNode;
-}
-
-/**
- * 60fps interpolated vehicle marker that blends incoming coordinates and gently
- * dead-reckons along bearingDeg & speedKmh directly via DOM projection so
- * trains and buses glide cleanly without React re-render jitter or snapping.
- */
-const SmoothVehicleOverlay: React.FC<SmoothVehicleOverlayProps> = ({
-  position,
-  bearingDeg,
-  speedKmh,
-  zIndex = 44,
-  title,
-  useAdvancedMarker,
-  onClickWithAnchor,
-  children,
-}) => {
-  const map = useMap();
-  const [containerEl, setContainerEl] = useState<HTMLDivElement | null>(null);
-  const overlayRef = useRef<google.maps.OverlayView | null>(null);
-  const zIndexRef = useRef(zIndex);
-  const titleRef = useRef(title);
-  const onClickRef = useRef(onClickWithAnchor);
-
-  zIndexRef.current = zIndex;
-  titleRef.current = title;
-  onClickRef.current = onClickWithAnchor;
-
-  const motionRef = useRef({
-    fromLat: position.lat,
-    fromLng: position.lng,
-    fromBearing: bearingDeg,
-    toLat: position.lat,
-    toLng: position.lng,
-    toBearing: bearingDeg,
-    curLat: position.lat,
-    curLng: position.lng,
-    curBearing: bearingDeg,
-    speedKmh,
-    changedAtMs: typeof performance !== 'undefined' ? performance.now() : 0,
-  });
-
-  useEffect(() => {
-    const m = motionRef.current;
-    const dLat = Math.abs(position.lat - m.toLat);
-    const dLng = Math.abs(position.lng - m.toLng);
-    const isLargeJump = dLat > 0.04 || dLng > 0.04;
-
-    if (isLargeJump) {
-      m.fromLat = position.lat;
-      m.fromLng = position.lng;
-      m.curLat = position.lat;
-      m.curLng = position.lng;
-      m.fromBearing = bearingDeg;
-      m.curBearing = bearingDeg;
-    } else {
-      m.fromLat = m.curLat;
-      m.fromLng = m.curLng;
-      m.fromBearing = m.curBearing;
-    }
-    m.toLat = position.lat;
-    m.toLng = position.lng;
-    m.toBearing = bearingDeg;
-    m.speedKmh = speedKmh;
-    m.changedAtMs = performance.now();
-  }, [position.lat, position.lng, bearingDeg, speedKmh]);
-
-  useEffect(() => {
-    if (useAdvancedMarker || !map || typeof google === 'undefined' || !google.maps?.OverlayView) {
-      return;
-    }
-
-    const div = document.createElement('div');
-    div.style.position = 'absolute';
-    div.style.transform = 'translate(-50%, -50%)';
-    div.style.userSelect = 'none';
-    div.style.willChange = 'left, top';
-    div.style.zIndex = String(zIndexRef.current);
-
-    const handleClick = (event: MouseEvent) => {
-      if (!onClickRef.current) return;
-      event.stopPropagation();
-      onClickRef.current(null);
-    };
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (!onClickRef.current) return;
-      if (event.key === 'Enter' || event.key === ' ') {
-        event.preventDefault();
-        event.stopPropagation();
-        onClickRef.current(null);
-      }
-    };
-
-    div.addEventListener('click', handleClick);
-    div.addEventListener('keydown', handleKeyDown);
-
-    class SmoothOverlay extends google.maps.OverlayView {
-      onAdd() {
-        google.maps.OverlayView.preventMapHitsFrom(div);
-        const panes = this.getPanes();
-        if (panes?.overlayMouseTarget) {
-          panes.overlayMouseTarget.appendChild(div);
-        } else if (panes?.floatPane) {
-          panes.floatPane.appendChild(div);
-        }
-        setContainerEl(div);
-      }
-
-      draw() {
-        const projection = this.getProjection();
-        if (!projection) return;
-        const m = motionRef.current;
-        const pixel = projection.fromLatLngToDivPixel(
-          new google.maps.LatLng(m.curLat, m.curLng)
-        );
-        if (!pixel) return;
-        div.style.left = `${pixel.x.toFixed(1)}px`;
-        div.style.top = `${pixel.y.toFixed(1)}px`;
-      }
-
-      onRemove() {
-        if (div.parentNode) {
-          div.parentNode.removeChild(div);
-        }
-        setContainerEl(null);
-      }
-    }
-
-    const overlay = new SmoothOverlay();
-    overlay.setMap(map);
-    overlayRef.current = overlay;
-
-    const unsubscribe = subscribeVehicleTicker((nowMs) => {
-      const m = motionRef.current;
-      const elapsedMs = Math.max(0, nowMs - m.changedAtMs);
-      const blendDurationMs = 1150;
-      const t = Math.min(1, elapsedMs / blendDurationMs);
-      // Smooth easeOutCubic blend from previous coordinates to latest snapshot
-      const eased = 1 - Math.pow(1 - t, 3);
-
-      let lat = m.fromLat + (m.toLat - m.fromLat) * eased;
-      let lng = m.fromLng + (m.toLng - m.fromLng) * eased;
-
-      // Subtle continuous dead-reckoning along bearing after blend settles (capped at 5s)
-      if (t >= 1 && m.speedKmh > 2) {
-        const driftSec = Math.min(5, (elapsedMs - blendDurationMs) / 1000);
-        if (driftSec > 0) {
-          const distKm = (m.speedKmh / 3600) * driftSec * 0.65;
-          const rad = (m.toBearing * Math.PI) / 180;
-          const dLatKm = distKm * Math.cos(rad);
-          const dLngKm = distKm * Math.sin(rad);
-          lat += dLatKm / 111.32;
-          lng += dLngKm / (111.32 * Math.max(0.2, Math.cos((lat * Math.PI) / 180)));
-        }
-      }
-
-      const bearingDelta = shortestBearingDelta(m.fromBearing, m.toBearing);
-      const curBearing = (m.fromBearing + bearingDelta * eased + 360) % 360;
-
-      m.curLat = lat;
-      m.curLng = lng;
-      m.curBearing = curBearing;
-
-      const projection = overlay.getProjection();
-      if (projection) {
-        const pixel = projection.fromLatLngToDivPixel(new google.maps.LatLng(lat, lng));
-        if (pixel) {
-          div.style.left = `${pixel.x.toFixed(1)}px`;
-          div.style.top = `${pixel.y.toFixed(1)}px`;
-        }
-      }
-
-      const arrowEl = div.querySelector<HTMLElement>('[data-heading-arrow="true"]');
-      if (arrowEl) {
-        arrowEl.style.transform = `rotate(${curBearing.toFixed(1)}deg)`;
-      }
-    });
-
-    return () => {
-      unsubscribe();
-      div.removeEventListener('click', handleClick);
-      div.removeEventListener('keydown', handleKeyDown);
-      overlay.setMap(null);
-      if (overlayRef.current === overlay) {
-        overlayRef.current = null;
-      }
-      setContainerEl(null);
-    };
-  }, [map, useAdvancedMarker]);
-
-  useEffect(() => {
-    if (!containerEl) return;
-    containerEl.style.zIndex = String(zIndex ?? 44);
-    containerEl.style.cursor = onClickWithAnchor ? 'pointer' : 'default';
-    if (onClickWithAnchor) {
-      containerEl.setAttribute('role', 'button');
-      containerEl.tabIndex = 0;
-      if (title) containerEl.setAttribute('aria-label', title);
-    } else {
-      containerEl.removeAttribute('role');
-      containerEl.removeAttribute('tabindex');
-      containerEl.removeAttribute('aria-label');
-    }
-    if (title) containerEl.title = title;
-    const arrowEl = containerEl.querySelector<HTMLElement>('[data-heading-arrow="true"]');
-    if (arrowEl) {
-      arrowEl.style.transform = `rotate(${motionRef.current.curBearing.toFixed(1)}deg)`;
-    }
-    overlayRef.current?.draw();
-  }, [containerEl, zIndex, title, onClickWithAnchor]);
-
-  if (useAdvancedMarker) {
-    return (
-      <MarkerWithAnchor
-        position={position}
-        zIndex={zIndex}
-        title={title}
-        onClickWithMarker={
-          onClickWithAnchor ? (marker) => onClickWithAnchor(marker) : undefined
-        }
-      >
-        {children}
-      </MarkerWithAnchor>
-    );
-  }
 
   if (!containerEl) return null;
   return createPortal(children, containerEl);
@@ -595,7 +1299,7 @@ function MapViewportListener({
 
     const listener = map.addListener('idle', () => {
       if (debounceTimer !== null) window.clearTimeout(debounceTimer);
-      debounceTimer = window.setTimeout(emitBounds, 160);
+      debounceTimer = window.setTimeout(emitBounds, 180);
     });
 
     const initTimer = window.setTimeout(emitBounds, 250);
@@ -644,7 +1348,7 @@ function RoutePolylinesLayer({
     const orangeColor = readTokenColor('--orange') || readTokenColor('--color-auto-orange');
     const greenColor = readTokenColor('--green') || readTokenColor('--color-senior-green');
 
-    // 1. Base Pune Metro lines
+    // 1. Base Pune Metro lines (Blue Line (Aqua), Purple Line, Pink Line)
     for (const line of lines) {
       const path = line.stations.map((s) => ({ lat: s.lat, lng: s.lng }));
       if (path.length < 2) continue;
@@ -654,8 +1358,8 @@ function RoutePolylinesLayer({
           map,
           path,
           strokeColor,
-          strokeWeight: line.id === 'pink' ? 5 : 4,
-          strokeOpacity: hasFocusOverlay ? 0.35 : 0.85,
+          strokeWeight: 5,
+          strokeOpacity: hasFocusOverlay ? 0.35 : 0.88,
           zIndex: line.id === 'pink' ? 12 : 10,
         })
       );
@@ -720,7 +1424,6 @@ function RoutePolylinesLayer({
       }
     }
 
-    // Leg 3a: Auto road route
     if (autoPolyline && autoPolyline.length >= 2) {
       created.push(
         new google.maps.Polyline({
@@ -734,7 +1437,6 @@ function RoutePolylinesLayer({
       );
     }
 
-    // Leg 3b: Bus drop -> Destination walk leg
     if (busWalkPolyline && busWalkPolyline.length >= 2) {
       created.push(
         new google.maps.Polyline({
@@ -866,6 +1568,8 @@ export const TransitMap: React.FC<Props> = ({
   liveBuses = [],
   selectedLiveBus = null,
   onSelectBus,
+  selectedLiveTrain = null,
+  onSelectTrain,
   selectedBusRoute = null,
   focusedStreetPoint = null,
   mapTypeId = 'roadmap',
@@ -876,8 +1580,7 @@ export const TransitMap: React.FC<Props> = ({
 }) => {
   const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
   const rawMapId = (import.meta.env.VITE_GOOGLE_MAPS_MAP_ID || '').trim();
-  const configuredMapId =
-    rawMapId && rawMapId !== 'DEMO_MAP_ID' ? rawMapId : undefined;
+  const configuredMapId = rawMapId && rawMapId !== 'DEMO_MAP_ID' ? rawMapId : undefined;
   const activeRoute = doorToDoorPlan && doorToDoorPlan.status === 'ok' ? doorToDoorPlan : null;
   const boardingId = activeRoute?.metroLeg?.boardingStation.id ?? null;
   const alightingId = activeRoute?.metroLeg?.alightingStation.id ?? null;
@@ -898,6 +1601,41 @@ export const TransitMap: React.FC<Props> = ({
     setInfoTarget(null);
     setAnchorMarker(null);
   }, []);
+
+  const handleHitBus = useCallback(
+    (bus: LivePmpmlBus) => {
+      onSelectTrain?.(null);
+      onSelectBus?.(bus);
+      openInfo(null, {
+        kind: 'bus',
+        id: bus.id,
+        title: `PMPML ${bus.routeNumber} · ${bus.vehicleNumber}`,
+        subtitle: `Next: ${bus.nextStopName || 'En route'} → ${bus.destinationName}`,
+        badge: bus.source === 'reclaim_live' ? 'LIVE GPS' : 'GTFS SCHEDULE',
+        position: { lat: bus.lat, lng: bus.lng },
+      });
+    },
+    [onSelectBus, onSelectTrain, openInfo]
+  );
+
+  const handleHitTrain = useCallback(
+    (tr: LiveTrainVehicleItem) => {
+      onSelectBus?.(null);
+      onSelectTrain?.(tr);
+      const nextKm = typeof tr.distanceToNextKm === 'number' ? tr.distanceToNextKm.toFixed(1) : '0.8';
+      const traveledKm = typeof tr.distanceTraveledKm === 'number' ? tr.distanceTraveledKm.toFixed(1) : '4.2';
+      const remKm = typeof tr.remainingRouteKm === 'number' ? tr.remainingRouteKm.toFixed(1) : '8.5';
+      openInfo(null, {
+        kind: 'train',
+        id: tr.id,
+        title: `${tr.lineLabel || 'Pune Metro'} · ${tr.directionLabel}`,
+        subtitle: `Next: ${tr.nextStationName} (${nextKm} km) · ${traveledKm} km done / ${remKm} km left`,
+        badge: tr.source === 'gtfs-rt' ? 'GTFS-RT LIVE' : 'METRO LIVE',
+        position: { lat: tr.lat, lng: tr.lng },
+      });
+    },
+    [onSelectBus, onSelectTrain, openInfo]
+  );
 
   const activeMetroSegment = useMemo<LatLng[] | null>(() => {
     if (!activeRoute?.metroLeg) return null;
@@ -933,10 +1671,7 @@ export const TransitMap: React.FC<Props> = ({
     const startLng = activeRoute.metroLeg
       ? activeRoute.metroLeg.recommendedExit.coords.lng
       : activeRoute.origin.coords.lng;
-    return [
-      { lat: startLat, lng: startLng },
-      activeRoute.destination.coords,
-    ];
+    return [{ lat: startLat, lng: startLng }, activeRoute.destination.coords];
   }, [activeRoute]);
 
   const busWalkPolyline = useMemo<LatLng[] | null>(() => {
@@ -950,7 +1685,7 @@ export const TransitMap: React.FC<Props> = ({
   const isFullBleed = heightClass.includes('h-full');
 
   if (!apiKey || mapsQuotaExceeded) {
-    const pinkStations = lines.find((l) => l.id === 'pink')?.stations || lines[0]?.stations || [];
+    const allStations = lines.flatMap((l) => l.stations);
     return (
       <div
         className={`w-full ${heightClass} overflow-y-auto bg-[var(--cream)] p-3 flex flex-col gap-2.5 ${
@@ -962,10 +1697,10 @@ export const TransitMap: React.FC<Props> = ({
         <div className="rounded-[16px] bg-[var(--pink-soft)] border border-[var(--pink)] px-3 py-2 flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="text-xs font-extrabold text-[var(--pink)]">
-              Pune Corridor Live Feed (Google Maps {mapsQuotaExceeded ? 'Quota Reached' : 'Key Pending'})
+              Pune Transit Live Feed (Google Maps {mapsQuotaExceeded ? 'Quota Reached' : 'Key Pending'})
             </div>
-            <div className="text-[11px] font-semibold text-[var(--muted)]">
-              {liveTrains.length} active trains · {liveBuses.length} live PMPML buses · {alertPins.length} exit alerts
+            <div className="text-[11px] font-semibold text-[var(--muted)] gt-num">
+              {liveTrains.length} moving trains · {liveBuses.length} live PMPML buses · {alertPins.length} exit alerts
             </div>
           </div>
           <TrainFront className="w-5 h-5 text-[var(--pink)] shrink-0" />
@@ -998,12 +1733,12 @@ export const TransitMap: React.FC<Props> = ({
 
         <div className="flex flex-col gap-1">
           <div className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--muted)]">
-            Pink Line Stations
+            Pune Metro Stations (Blue · Purple · Pink)
           </div>
           <div className="flex flex-wrap gap-1.5">
-            {pinkStations.slice(0, 14).map((st) => (
+            {allStations.slice(0, 18).map((st) => (
               <button
-                key={st.id}
+                key={`${st.lineId}-${st.id}`}
                 type="button"
                 onClick={() => onSelectStation?.(st.id, st.lineId)}
                 className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
@@ -1079,7 +1814,7 @@ export const TransitMap: React.FC<Props> = ({
             focusedStreetPoint={focusedStreetPoint}
           />
 
-          {/* 1. Metro Stations */}
+          {/* 1. Pune Metro Stations across Blue (Aqua), Purple & Pink */}
           {!showOnlyLiveBuses &&
             lines.map((line) =>
               line.stations.map((station) => {
@@ -1126,7 +1861,7 @@ export const TransitMap: React.FC<Props> = ({
                           : selected
                             ? `w-4 h-4 ${bgClass} border-2 border-[var(--white)] ring-2 ring-[var(--pink)] shadow-sm`
                             : closed
-                              ? 'w-3.5 h-3.5 bg-[var(--white)] border-2 border-dashed border-[var(--muted)]'
+                              ? 'w-3 h-3 bg-[var(--white)] border-2 border-dashed border-[var(--muted)]'
                               : `w-3.5 h-3.5 ${bgClass} border-2 border-[var(--white)] shadow-sm`
                       }`}
                     />
@@ -1135,158 +1870,18 @@ export const TransitMap: React.FC<Props> = ({
               })
             )}
 
-          {/* 2. Smooth 60fps Live Metro Trains with Animated Train Capsule + Direction Arrow */}
-          {!showOnlyLiveBuses &&
-            liveTrains.map((tr) => {
-              const pos = { lat: tr.lat, lng: tr.lng };
-              const lineBg = trainLineBgClass(tr.lineId);
-              const lineBorder = trainLineBorderClass(tr.lineId);
-              return (
-                <SmoothVehicleOverlay
-                  key={`train-${tr.id}`}
-                  position={pos}
-                  bearingDeg={tr.bearingDeg}
-                  speedKmh={tr.speedKmh}
-                  zIndex={50}
-                  title={`${tr.directionLabel} · Next ${tr.nextStationName}`}
-                  useAdvancedMarker={useAdvancedMarkers}
-                  onClickWithAnchor={(marker) => {
-                    onSelectStation?.(tr.nextStationId, tr.lineId);
-                    openInfo(marker, {
-                      kind: 'train',
-                      id: tr.id,
-                      title: `${tr.directionLabel}`,
-                      subtitle: `Next: ${tr.nextStationName} (~${tr.etaMinutes} min · ${Math.round(tr.speedKmh)} km/h)`,
-                      badge: tr.source === 'gtfs-rt' ? 'GTFS-RT LIVE' : 'METRO LIVE',
-                      position: pos,
-                    });
-                  }}
-                >
-                  <div className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center pointer-events-auto">
-                    <div
-                      className={`px-2 py-1 rounded-full bg-[var(--navy)] text-[var(--white)] border-[2px] ${lineBorder} shadow-[var(--shadow-hard-small)] inline-flex items-center gap-1.5 text-[10px] font-extrabold whitespace-nowrap`}
-                    >
-                      <span className={`w-2 h-2 rounded-full ${lineBg} animate-pulse shrink-0`} />
-                      <svg
-                        width="16"
-                        height="11"
-                        viewBox="0 0 18 12"
-                        fill="none"
-                        aria-hidden="true"
-                        className="shrink-0"
-                      >
-                        <rect x="1" y="1" width="16" height="9" rx="3.5" fill="var(--white)" />
-                        <rect x="2.5" y="3" width="3.5" height="3" rx="0.8" fill="var(--navy)" />
-                        <rect x="7" y="3" width="4" height="3" rx="0.8" fill="var(--navy)" />
-                        <rect x="12" y="3" width="3" height="3" rx="0.8" fill="var(--navy)" />
-                        <circle cx="4.5" cy="10.5" r="1.1" fill="var(--yellow)" />
-                        <circle cx="13.5" cy="10.5" r="1.1" fill="var(--yellow)" />
-                      </svg>
-                      <span className="gt-num">{tr.etaMinutes} min</span>
-                      <span
-                        data-heading-arrow="true"
-                        aria-hidden="true"
-                        className="w-4 h-4 rounded-full bg-[var(--white)]/15 flex items-center justify-center shrink-0"
-                      >
-                        <svg width="9" height="9" viewBox="0 0 10 10" fill="none">
-                          <path d="M5 0.8L8.8 8.8L5 6.8L1.2 8.8L5 0.8Z" fill="var(--yellow)" />
-                        </svg>
-                      </span>
-                    </div>
-                  </div>
-                </SmoothVehicleOverlay>
-              );
-            })}
+          {/* 2. Single 60fps Canvas Layer for ALL 3D PMPML Buses & 3D Metro Trains */}
+          <CanvasVehiclesOverlay
+            liveBuses={liveBuses}
+            liveTrains={liveTrains}
+            selectedLiveBus={selectedLiveBus}
+            selectedLiveTrain={selectedLiveTrain}
+            showOnlyLiveBuses={showOnlyLiveBuses}
+            onHitBus={handleHitBus}
+            onHitTrain={handleHitTrain}
+          />
 
-          {/* 3. Smooth 60fps Live PMPML Buses across Pune (Route Number on Top of Bus + Direction Arrow) */}
-          {liveBuses.map((bus) => {
-            const isSelectedBus = selectedLiveBus?.id === bus.id;
-            const pos = { lat: bus.lat, lng: bus.lng };
-            return (
-              <SmoothVehicleOverlay
-                key={`bus-${bus.id}`}
-                position={pos}
-                bearingDeg={bus.bearingDeg}
-                speedKmh={bus.speedKmh}
-                zIndex={isSelectedBus ? 66 : 45}
-                title={`PMPML ${bus.routeNumber} → ${bus.destinationName}`}
-                useAdvancedMarker={useAdvancedMarkers}
-                onClickWithAnchor={(marker) => {
-                  onSelectBus?.(bus);
-                  openInfo(marker, {
-                    kind: 'bus',
-                    id: bus.id,
-                    title: `PMPML ${bus.routeNumber} · ${bus.vehicleNumber}`,
-                    subtitle: `Next: ${bus.nextStopName || 'En route'} → ${bus.destinationName}`,
-                    badge:
-                      bus.source === 'reclaim_live'
-                        ? 'LIVE GPS'
-                        : 'GTFS SCHEDULE',
-                    position: pos,
-                  });
-                }}
-              >
-                <div className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center pointer-events-auto">
-                  {/* Route Number Badge Mounted Clearly ON TOP of Bus */}
-                  <span
-                    className={`px-1.5 py-[1px] rounded-[6px] text-[10px] font-black leading-tight tracking-tight shadow-sm whitespace-nowrap mb-[2px] gt-num ${
-                      isSelectedBus
-                        ? 'bg-[var(--yellow)] text-[var(--ink)] border border-[var(--ink)]'
-                        : 'bg-[var(--navy)] text-[var(--white)] border border-[var(--white)]/80'
-                    }`}
-                  >
-                    {bus.routeNumber}
-                  </span>
-
-                  {/* Miniature Animated Bus Body + Rotated Bearing Arrow */}
-                  <div className="relative flex items-center justify-center">
-                    <div
-                      className={`px-1.5 py-0.5 rounded-[7px] border shadow-md inline-flex items-center gap-1 transition-transform ${
-                        isSelectedBus
-                          ? 'bg-[var(--ink)] text-[var(--yellow)] border-[var(--yellow)] scale-110'
-                          : 'bg-[var(--green)] text-[var(--white)] border-[var(--white)]'
-                      }`}
-                    >
-                      <svg
-                        width="15"
-                        height="11"
-                        viewBox="0 0 18 12"
-                        fill="none"
-                        aria-hidden="true"
-                        className="shrink-0"
-                      >
-                        <rect
-                          x="1"
-                          y="1.5"
-                          width="16"
-                          height="8"
-                          rx="2.2"
-                          fill="currentColor"
-                          fillOpacity="0.96"
-                        />
-                        <rect x="2.5" y="3" width="3.5" height="3" rx="0.6" fill="var(--navy)" />
-                        <rect x="7" y="3" width="3.5" height="3" rx="0.6" fill="var(--navy)" />
-                        <rect x="11.5" y="3" width="3.8" height="3" rx="0.6" fill="var(--navy)" />
-                        <circle cx="4.5" cy="10.2" r="1.4" fill="var(--ink)" />
-                        <circle cx="13.5" cy="10.2" r="1.4" fill="var(--ink)" />
-                      </svg>
-                      <span
-                        data-heading-arrow="true"
-                        aria-hidden="true"
-                        className="w-3.5 h-3.5 rounded-full bg-[var(--ink)]/25 flex items-center justify-center shrink-0"
-                      >
-                        <svg width="8" height="8" viewBox="0 0 10 10" fill="none">
-                          <path d="M5 0.8L8.8 8.8L5 6.8L1.2 8.8L5 0.8Z" fill="var(--yellow)" />
-                        </svg>
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </SmoothVehicleOverlay>
-            );
-          })}
-
-          {/* 4. Selected PMPML Bus Route Stops */}
+          {/* 3. Selected PMPML Bus Route Stops */}
           {selectedBusRoute &&
             selectedBusRoute.stops.map((stop, idx) => (
               <TransitMapMarker
@@ -1300,7 +1895,7 @@ export const TransitMap: React.FC<Props> = ({
               </TransitMapMarker>
             ))}
 
-          {/* 5. User Live GPS Blue Dot */}
+          {/* 4. User Live GPS Blue Dot */}
           {(activeRoute?.origin.coords || userLocation) && (
             <TransitMapMarker
               position={activeRoute?.origin.coords ?? userLocation!}
@@ -1315,7 +1910,7 @@ export const TransitMap: React.FC<Props> = ({
             </TransitMapMarker>
           )}
 
-          {/* 6. Focused Street or Landmark Pin */}
+          {/* 5. Focused Street or Landmark Pin */}
           {focusedStreetPoint && (
             <TransitMapMarker
               position={{ lat: focusedStreetPoint.lat, lng: focusedStreetPoint.lng }}
@@ -1327,7 +1922,7 @@ export const TransitMap: React.FC<Props> = ({
                   kind: 'place',
                   id: 'street-pin',
                   title: focusedStreetPoint.label,
-                  subtitle: 'Selected Pune place',
+                  subtitle: 'Selected Pune location',
                   badge: 'PLACE',
                   position: { lat: focusedStreetPoint.lat, lng: focusedStreetPoint.lng },
                 })
@@ -1340,7 +1935,7 @@ export const TransitMap: React.FC<Props> = ({
             </TransitMapMarker>
           )}
 
-          {/* 7. PMPML Bus Drop Stop Marker for Active Plan */}
+          {/* 6. PMPML Bus Drop Stop Marker for Active Plan */}
           {topBus && (
             <TransitMapMarker
               position={topBus.dropStopCoords}
@@ -1362,7 +1957,7 @@ export const TransitMap: React.FC<Props> = ({
             </TransitMapMarker>
           )}
 
-          {/* 8. Live 30-Minute Crowd Alert Pins */}
+          {/* 7. Live 30-Minute Crowd Alert Pins */}
           {!showOnlyLiveBuses &&
             alertPins.map((pin) => {
               const pos = { lat: pin.lat, lng: pin.lng };
@@ -1401,7 +1996,7 @@ export const TransitMap: React.FC<Props> = ({
               );
             })}
 
-          {/* 9. Active Plan Final Destination Pin */}
+          {/* 8. Active Plan Final Destination Pin */}
           {activeRoute && (
             <TransitMapMarker
               position={activeRoute.destination.coords}
@@ -1434,7 +2029,7 @@ export const TransitMap: React.FC<Props> = ({
                 : { position: infoTarget.position, pixelOffset: [0, -18] as [number, number] })}
               onCloseClick={closeInfo}
             >
-              <div className="max-w-[210px] p-0.5 text-[var(--ink)]">
+              <div className="max-w-[220px] p-0.5 text-[var(--ink)]">
                 <div className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--pink)]">
                   {infoTarget.badge}
                 </div>

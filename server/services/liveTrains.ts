@@ -7,6 +7,7 @@
  * - Outside IST service hours, returns 0 active trains (honesty rule).
  */
 import { getLine, getMapPayload, type TransitLineId } from './transitEngine';
+import { haversineKm } from './geo';
 import { minutesOfHhMm, nowISTParts } from './ist';
 
 export type LiveTrainSource = 'gtfs-rt' | 'timetable-projected';
@@ -14,6 +15,7 @@ export type LiveTrainSource = 'gtfs-rt' | 'timetable-projected';
 export interface LiveTrainVehicle {
   id: string;
   lineId: TransitLineId;
+  lineLabel: string;
   direction: 'forward' | 'reverse';
   directionLabel: string;
   lat: number;
@@ -24,6 +26,10 @@ export interface LiveTrainVehicle {
   nextStationId: string;
   nextStationName: string;
   etaMinutes: number;
+  distanceToNextKm: number;
+  distanceTraveledKm: number;
+  remainingRouteKm: number;
+  totalRouteKm: number;
   speedKmh: number;
   status: 'IN_TRANSIT_TO' | 'STOPPED_AT';
   source: LiveTrainSource;
@@ -97,10 +103,32 @@ export function computeTimetableProjectedTrains(params?: {
     const totalSegments = stations.length - 1;
     const totalTripMin = totalSegments * secPerStop;
 
+    const lineDisplayLabel =
+      linePayload.id === 'aqua'
+        ? 'Blue Line (Aqua)'
+        : linePayload.id === 'purple'
+          ? 'Purple Line'
+          : 'Pink Line';
+
     for (const direction of ['forward', 'reverse'] as const) {
       const ordered = direction === 'forward' ? stations : stations.slice().reverse();
       const terminalName = ordered[ordered.length - 1].name.en;
       const offsetShift = direction === 'forward' ? 0 : headwayMin / 2;
+
+      const cumulativeKm: number[] = [0];
+      for (let idx = 1; idx < ordered.length; idx += 1) {
+        const segKm = haversineKm(
+          { lat: ordered[idx - 1].lat, lng: ordered[idx - 1].lng },
+          { lat: ordered[idx].lat, lng: ordered[idx].lng }
+        );
+        cumulativeKm.push(cumulativeKm[idx - 1] + segKm);
+      }
+      const totalRouteKm = Math.max(
+        1,
+        Math.round((lineMeta.routeDistanceKm || cumulativeKm[cumulativeKm.length - 1] || 15) * 10) / 10
+      );
+      const rawTotalKm = Math.max(0.5, cumulativeKm[cumulativeKm.length - 1]);
+      const scaleFactor = totalRouteKm / rawTotalKm;
 
       const earliestDeparture = Math.max(firstMin, nowMinutesFloat - totalTripMin);
       const latestDeparture = Math.min(lastMin, nowMinutesFloat);
@@ -124,9 +152,25 @@ export function computeTimetableProjectedTrains(params?: {
         const etaMinutes = Math.max(0, Math.round((1 - frac) * secPerStop * 10) / 10);
         const status = frac < 0.08 || frac > 0.94 ? 'STOPPED_AT' : 'IN_TRANSIT_TO';
 
+        const traveledRawKm =
+          cumulativeKm[segIdx] + (cumulativeKm[segIdx + 1] - cumulativeKm[segIdx]) * frac;
+        const distanceTraveledKm = Math.min(
+          totalRouteKm,
+          Math.max(0, Math.round(traveledRawKm * scaleFactor * 10) / 10)
+        );
+        const remainingRouteKm = Math.max(
+          0,
+          Math.round((totalRouteKm - distanceTraveledKm) * 10) / 10
+        );
+        const distanceToNextKm = Math.max(
+          0.1,
+          Math.round(haversineKm({ lat, lng }, { lat: nextSt.lat, lng: nextSt.lng }) * 10) / 10
+        );
+
         trains.push({
           id: `${linePayload.id}-${direction === 'forward' ? 'F' : 'R'}-${slot}`,
           lineId: linePayload.id,
+          lineLabel: lineDisplayLabel,
           direction,
           directionLabel: `Towards ${terminalName}`,
           lat,
@@ -137,6 +181,10 @@ export function computeTimetableProjectedTrains(params?: {
           nextStationId: nextSt.id,
           nextStationName: nextSt.name.en,
           etaMinutes,
+          distanceToNextKm,
+          distanceTraveledKm,
+          remainingRouteKm,
+          totalRouteKm,
           speedKmh: status === 'STOPPED_AT' ? 0 : 34,
           status,
           source: 'timetable-projected',
@@ -219,8 +267,21 @@ export async function getLiveMetroTrains(params?: {
           gtfsTrains.push({
             id: String(ent.id ?? `gtfs-${gtfsTrains.length + 1}`),
             lineId,
+            lineLabel:
+              lineId === 'aqua' ? 'Blue Line (Aqua)' : lineId === 'purple' ? 'Purple Line' : 'Pink Line',
             direction: dir,
-            directionLabel: lineId === 'pink' ? (dir === 'forward' ? 'Towards District Court' : 'Towards Maan') : `Line ${lineId}`,
+            directionLabel:
+              lineId === 'pink'
+                ? dir === 'forward'
+                  ? 'Towards District Court'
+                  : 'Towards Maan'
+                : lineId === 'purple'
+                  ? dir === 'forward'
+                    ? 'Towards Swargate'
+                    : 'Towards PCMC'
+                  : dir === 'forward'
+                    ? 'Towards Ramwadi'
+                    : 'Towards Vanaz',
             lat,
             lng,
             bearingDeg: Number(v?.position?.bearing ?? 0),
@@ -229,6 +290,10 @@ export async function getLiveMetroTrains(params?: {
             nextStationId: stopId,
             nextStationName: stopId,
             etaMinutes: 2,
+            distanceToNextKm: 0.8,
+            distanceTraveledKm: 5.0,
+            remainingRouteKm: 11.0,
+            totalRouteKm: 16.0,
             speedKmh: Math.round((Number(v?.position?.speed ?? 9.5) || 9.5) * 3.6),
             status: v?.current_status === 'STOPPED_AT' ? 'STOPPED_AT' : 'IN_TRANSIT_TO',
             source: 'gtfs-rt',

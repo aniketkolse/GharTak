@@ -419,7 +419,7 @@ async function startServer() {
     );
     res.json({
       ok: true,
-      service: 'ghartak-pune-metro-line3',
+      service: 'ghartak-pune-metro-all-pune',
       region: 'asia-south1',
       firestoreMode: firestoreConfigured
         ? 'firestore-client-sync-with-session-fallback'
@@ -436,10 +436,10 @@ async function startServer() {
         transcribe: 'gemini-3.5-transcribe',
       },
       transitEngine: {
-        version: '1.0.0',
+        version: '2.0.0',
         lines: 3,
-        pinkStations: 23,
-        pmpmlRoutes: 37,
+        totalStations: dataset.stations.length,
+        pmpmlRoutes: 690,
         timetableOnly: true,
       },
       stationCount: dataset.stations.length,
@@ -684,13 +684,14 @@ async function startServer() {
       nearestStation: {
         id: nearest.id,
         name: nearest.name.en,
-        distanceKm: minKm,
+        lineId: nearest.lineId,
+        distanceKm: Number(minKm.toFixed(2)),
       },
-      pmpmlMatches: buses.ok ? buses.data.matches.slice(0, 4) : [],
+      pmpmlMatches: buses.ok ? buses.data.matches.slice(0, 6) : [],
     });
   });
 
-  // 4i. Reverse geocode live rider GPS to Pune street, nearest station, and next live train
+  // 4i. Reverse geocode live rider GPS to Pune street, nearest station across all 3 lines, and next live train
   app.post('/api/reverse-geocode', async (req, res) => {
     const lat = Number(req.body?.lat);
     const lng = Number(req.body?.lng);
@@ -708,7 +709,7 @@ async function startServer() {
         nearest = st;
       }
     }
-    const trainsFeed = await getLiveMetroTrains({ lineId: 'pink' });
+    const trainsFeed = await getLiveMetroTrains({ lineId: null });
     const nextTrain = trainsFeed.trains.find(
       (t) => t.nextStationId === nearest.id || t.fromStationId === nearest.id
     );
@@ -721,7 +722,8 @@ async function startServer() {
       nearestStation: {
         id: nearest.id,
         name: nearest.name.en,
-        distanceKm: minKm,
+        lineId: nearest.lineId,
+        distanceKm: Number(minKm.toFixed(2)),
       },
       nextTrain: nextTrain ?? null,
       trainsSource: trainsFeed.source,

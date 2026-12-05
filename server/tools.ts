@@ -28,6 +28,7 @@ export interface StationRecord {
   id: string;
   code: string;
   lineId: string;
+  lines?: string[];
   name: LocalizedText;
   aliases: string[];
   type: 'elevated' | 'underground';
@@ -203,12 +204,122 @@ export interface StationLookupResult {
 }
 
 const STATIONS_PATH = path.resolve(process.cwd(), 'server', 'stations.json');
+const METRO_NETWORK_PATH = path.resolve(process.cwd(), 'server', 'data', 'pune_metro_network.json');
 let cachedDataset: StationsDataset | null = null;
+
+interface RawNetworkFile {
+  lines?: Array<{
+    id: string;
+    legacyId?: string;
+    name: LocalizedText;
+    operator: string;
+    route: string;
+    firstTrain: string;
+    lastTrain: string;
+    membership: Array<{
+      stationId: string;
+      code: string;
+      sequence: number;
+      status: 'OPEN' | 'CLOSED';
+      redirectStationId: string | null;
+    }>;
+  }>;
+  stations?: Record<
+    string,
+    {
+      id: string;
+      name: LocalizedText;
+      aliases?: string[];
+      type?: 'elevated' | 'underground';
+      lat: number;
+      lng: number;
+      exits?: string[];
+      lifts?: string[];
+      singleStaircaseWarning?: boolean;
+      interchange?: string[];
+      interchangeNote?: string;
+      seniorNote?: string;
+      note?: string;
+      feederBusLastTime?: string;
+      lastTrainTowardsDistrictCourt?: string;
+      lastTrainTowardsMaan?: string;
+    }
+  >;
+}
 
 export function loadStationsDataset(): StationsDataset {
   if (!cachedDataset) {
     const raw = fs.readFileSync(STATIONS_PATH, 'utf-8');
-    cachedDataset = JSON.parse(raw) as StationsDataset;
+    const parsed = JSON.parse(raw) as StationsDataset;
+    parsed.primaryLine = 'Pune Metro (Blue, Purple & Pink Lines)';
+
+    // Enrich with all 50 Pune Metro stations across Blue Line (Aqua), Purple Line, and Pink Line
+    if (fs.existsSync(METRO_NETWORK_PATH)) {
+      try {
+        const netRaw = JSON.parse(fs.readFileSync(METRO_NETWORK_PATH, 'utf-8')) as RawNetworkFile;
+        const byId = new Map<string, StationRecord>();
+        for (const st of parsed.stations) {
+          byId.set(st.id, {
+            ...st,
+            lineId: st.lineId === 'line-3-pink' ? 'pink' : st.lineId,
+            lines: [st.lineId === 'line-3-pink' ? 'pink' : st.lineId],
+          });
+        }
+
+        const stationDict = netRaw.stations ?? {};
+        for (const line of netRaw.lines ?? []) {
+          for (const member of line.membership) {
+            const meta = stationDict[member.stationId];
+            if (!meta) continue;
+            const existing = byId.get(member.stationId);
+            if (existing) {
+              const lineSet = new Set([...(existing.lines ?? []), line.id]);
+              existing.lines = Array.from(lineSet);
+              // Shivajinagar Purple Line platform is active & OPEN even though Pink Line PMR-22 isn't open yet
+              if (member.stationId === 'shivajinagar' && line.id === 'purple' && member.status === 'OPEN') {
+                existing.status = 'OPEN';
+                existing.lineId = 'purple';
+              }
+              continue;
+            }
+            const lineLabel =
+              line.id === 'aqua' ? 'Blue Line (Aqua)' : line.id === 'purple' ? 'Purple Line' : 'Pink Line';
+            byId.set(member.stationId, {
+              id: meta.id,
+              code: member.code,
+              lineId: line.id,
+              lines: [line.id],
+              name: meta.name,
+              aliases: Array.from(new Set([...(meta.aliases ?? []), lineLabel])),
+              type: meta.type ?? 'elevated',
+              status: member.status,
+              redirectStationId: member.redirectStationId ?? undefined,
+              note: meta.note,
+              lat: meta.lat,
+              lng: meta.lng,
+              frequencyEstimate: 'About every 7–10 min',
+              lastTrainTowardsDistrictCourt: meta.lastTrainTowardsDistrictCourt || line.lastTrain || '23:00',
+              lastTrainTowardsMaan: meta.lastTrainTowardsMaan || line.lastTrain || '23:00',
+              feederBusLastTime: meta.feederBusLastTime || '22:45',
+              exits: meta.exits?.length ? meta.exits : ['Exit 1 (Main Road)', 'Exit 2 (Feeder Side)'],
+              lifts: meta.lifts?.length ? meta.lifts : ['Main Concourse Lift'],
+              singleStaircaseWarning: Boolean(meta.singleStaircaseWarning),
+              interchange: meta.interchange ?? [],
+              interchangeNote: meta.interchangeNote,
+              feederBuses: [],
+              seniorNote:
+                meta.seniorNote ||
+                `${meta.name.en} (${lineLabel}) — lift and step-free access available at main concourse.`,
+            });
+          }
+        }
+        parsed.stations = Array.from(byId.values());
+      } catch (err) {
+        console.warn('[tools] Could not merge multi-line stations:', err);
+      }
+    }
+
+    cachedDataset = parsed;
   }
   return cachedDataset;
 }
@@ -264,7 +375,7 @@ export function stationLookup(query: string): StationLookupResult {
       query,
       station: null,
       redirectStation: null,
-      warning: 'Please provide a station or locality name along Pune Metro Line 3.',
+      warning: 'Please provide a Pune Metro station or locality name.',
     };
   }
 

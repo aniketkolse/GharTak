@@ -79,6 +79,11 @@ export const TripPlanResult: React.FC = () => {
   const roadKm = autoOpt?.distanceKm ?? plan.fair_fare.distance_km;
   const alightingId = metro?.alightingStation?.id || plan.destination_station.id;
   const stationAlertCount = liveReports.filter((r) => r.stationId === alightingId).length;
+  const corridorBadges = (
+    metro?.linesUsed?.length ? metro.linesUsed : ['pink']
+  ).map((line) =>
+    line === 'aqua' ? t.mapAquaLine : line === 'purple' ? t.mapPurpleLine : t.mapPinkLine
+  );
 
   const handleSpeak = async () => {
     if (speaking) return;
@@ -217,7 +222,7 @@ export const TripPlanResult: React.FC = () => {
               </span>
             ) : (
               <span className="px-2.5 py-0.5 rounded-full bg-[var(--track)] text-[var(--muted)] text-[11px] font-bold">
-                Pink Line
+                {corridorBadges.join(' · ')}
               </span>
             )}
           </div>
@@ -263,9 +268,14 @@ export const TripPlanResult: React.FC = () => {
                       : `${plan.origin_station.name} → ${plan.destination_station.name}`}
                   </div>
                   <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-                    <span className="px-2 py-0.5 rounded-full bg-[var(--pink-soft)] text-[var(--pink)] text-[11px] font-bold">
-                      Pink Line
-                    </span>
+                    {corridorBadges.map((badgeLabel) => (
+                      <span
+                        key={badgeLabel}
+                        className="px-2 py-0.5 rounded-full bg-[var(--pink-soft)] text-[var(--pink)] text-[11px] font-bold"
+                      >
+                        {badgeLabel}
+                      </span>
+                    ))}
                     <span className="px-2 py-0.5 rounded-full bg-[var(--green-soft)] text-[var(--green)] text-[11px] font-bold">
                       {plan.destination_station.lift_available ? 'Lift ready' : 'Check gate'}
                     </span>

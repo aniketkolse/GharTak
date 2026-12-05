@@ -34,7 +34,7 @@ const LANGUAGE_OPTIONS: Array<{
   },
 ];
 
-const HERO_STOPS = ['Maan', 'Hinjawadi', 'Wakad', 'Balewadi', 'District Court'];
+const HERO_STOPS = ['PCMC', 'Vanaz', 'District Court', 'Swargate', 'Ramwadi'];
 
 export const OnboardingLanguage: React.FC = () => {
   const { lang, setLang, t, navigate, completeOnboarding } = useApp();
@@ -63,9 +63,11 @@ export const OnboardingLanguage: React.FC = () => {
 
         <div className="relative z-10 flex items-center justify-between gap-2">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--navy-surface)] border border-[var(--navy-line)] text-xs font-extrabold text-[var(--white)]">
+            <span className="w-2 h-2 rounded-full bg-[var(--aqua-line)]" />
+            <span className="w-2 h-2 rounded-full bg-[var(--violet)]" />
             <span className="w-2 h-2 rounded-full bg-[var(--pink-mid)]" />
-            <TrainFront className="w-3.5 h-3.5 text-[var(--pink-cheek)]" />
-            <span>Pune Metro · Pink Line 3</span>
+            <TrainFront className="w-3.5 h-3.5 text-[var(--yellow)]" />
+            <span>Pune Metro · Blue, Purple &amp; Pink</span>
           </div>
 
           <button
@@ -96,11 +98,11 @@ export const OnboardingLanguage: React.FC = () => {
           </div>
         </div>
 
-        {/* Animated 2-Car Pune Metro Train running from Maan to District Court */}
+        {/* Animated 2-Car Pune Metro Train across Blue, Purple & Pink Corridors */}
         <div className="relative z-10 mt-4 pt-2 border-t border-[var(--navy-line)]">
           <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[var(--navy-muted)] mb-1">
-            <span>Hinjawadi Phase 3 / Maan</span>
-            <span className="text-[var(--pink-cheek)]">Interchange · District Court</span>
+            <span>All Pune · Blue · Purple · Pink</span>
+            <span className="text-[var(--yellow)]">PMPML + Ring Roads</span>
           </div>
 
           <div className="flex justify-end pr-3 mb-1.5 gt-train-glide" aria-hidden="true">

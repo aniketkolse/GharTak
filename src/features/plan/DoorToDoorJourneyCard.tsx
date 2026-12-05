@@ -35,9 +35,9 @@ function getLineBadgeClasses(line: MetroLineId): string {
 }
 
 function formatLineLabel(line: MetroLineId): string {
-  if (line === 'pink') return 'Pink Line (Line 3)';
-  if (line === 'purple') return 'Purple Line (Line 1)';
-  return 'Aqua Line (Line 2)';
+  if (line === 'pink') return 'Pink Line';
+  if (line === 'purple') return 'Purple Line';
+  return 'Blue Line (Aqua)';
 }
 
 export function DoorToDoorJourneyCard({

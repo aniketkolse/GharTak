@@ -4,19 +4,16 @@ import {
   Mic,
   LocateFixed,
   CarFront,
-  BusFront,
-  ArrowUpDown,
   Hand,
   Check,
   X,
-  TrainFront,
   Navigation,
   ScanLine,
   Megaphone,
   Layers,
   MapPin,
 } from 'lucide-react';
-import { useApp } from '../context/AppContext';
+import { useApp, type LiveTrainVehicleItem } from '../context/AppContext';
 import { TransitMap, type MapAlertPin } from '../features/map/TransitMap';
 import { safeFetchJson } from '../lib/api';
 import {
@@ -43,8 +40,6 @@ export const LiveMap: React.FC = () => {
     setActiveDoorToDoorPlan,
     setPrefillPlanQuery,
     liveTrains,
-    liveTrainsSource,
-    liveTrainsServiceActive,
     livePmpmlBuses,
     livePmpmlSource,
     selectedLiveBus,
@@ -52,7 +47,6 @@ export const LiveMap: React.FC = () => {
     refreshLiveBuses,
     selectBusForRouteTrace,
     mapsQuotaExceeded,
-    mapFilter,
     setMapFilter,
     focusedStreetPoint,
     setFocusedStreetPoint,
@@ -69,6 +63,13 @@ export const LiveMap: React.FC = () => {
   const [searchingPlace, setSearchingPlace] = useState(false);
   const [suggestions, setSuggestions] = useState<PlaceSuggestion[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
+  const [selectedTrain, setSelectedTrain] = useState<LiveTrainVehicleItem | null>(null);
+  const [stationSheetOpen, setStationSheetOpen] = useState(false);
+
+  // Enforce unified All-Pune mode on mount (no sub-filters)
+  useEffect(() => {
+    setMapFilter('all');
+  }, [setMapFilter]);
 
   useEffect(() => {
     let active = true;
@@ -86,7 +87,7 @@ export const LiveMap: React.FC = () => {
     };
   }, []);
 
-  // Debounced Google Places Autocomplete for Pune locations
+  // Debounced Google Places + Pune Towns Autocomplete
   useEffect(() => {
     const q = searchText.trim();
     if (q.length < 2) {
@@ -106,7 +107,7 @@ export const LiveMap: React.FC = () => {
       } catch {
         if (active) setSuggestions([]);
       }
-    }, 350);
+    }, 280);
     return () => {
       active = false;
       window.clearTimeout(timer);
@@ -116,17 +117,52 @@ export const LiveMap: React.FC = () => {
   const fallbackLines: MapLinePayload[] = useMemo(() => {
     if (lines.length > 0) return lines;
     if (!stations.length) return [];
-    return [
+    const grouped: Record<'pink' | 'purple' | 'aqua', typeof stations> = {
+      pink: [],
+      purple: [],
+      aqua: [],
+    };
+    for (const st of stations) {
+      const lId = st.lineId === 'purple' ? 'purple' : st.lineId === 'aqua' ? 'aqua' : 'pink';
+      grouped[lId].push(st);
+    }
+    const defs: Array<{
+      id: 'pink' | 'purple' | 'aqua';
+      name: { en: string; mr: string; hi: string };
+      colorVar: string;
+      operator: string;
+    }> = [
+      {
+        id: 'purple',
+        name: { en: t.mapPurpleLine, mr: t.mapPurpleLine, hi: t.mapPurpleLine },
+        colorVar: '--violet',
+        operator: 'Maha Metro',
+      },
+      {
+        id: 'aqua',
+        name: { en: t.mapAquaLine, mr: t.mapAquaLine, hi: t.mapAquaLine },
+        colorVar: '--aqua-line',
+        operator: 'Maha Metro',
+      },
       {
         id: 'pink',
-        name: { en: 'Pink Line (Line 3)', mr: 'गुलाबी मार्गिका', hi: 'पिंक लाइन' },
+        name: { en: t.mapPinkLine, mr: t.mapPinkLine, hi: t.mapPinkLine },
         colorVar: '--pink',
         operator: 'Pune IT City Metro Rail',
-        stations: stations.map((s, idx) => ({
+      },
+    ];
+    return defs
+      .filter((d) => grouped[d.id].length > 0)
+      .map((d) => ({
+        id: d.id,
+        name: d.name,
+        colorVar: d.colorVar,
+        operator: d.operator,
+        stations: grouped[d.id].map((s, idx) => ({
           id: s.id,
           code: s.code,
           sequence: idx + 1,
-          lineId: 'pink',
+          lineId: d.id,
           name: s.name,
           status: s.status,
           redirectStationId: s.redirectStationId || null,
@@ -134,25 +170,13 @@ export const LiveMap: React.FC = () => {
           lng: s.lng,
           facilitiesVerified: true,
         })),
-      },
-    ];
-  }, [lines, stations]);
-
-  const filteredAlerts = useMemo(() => {
-    return liveReports.filter((r) => {
-      if (mapFilter === 'autos') {
-        return r.problemType === 'NO_AUTOS' || r.problemType === 'OVERCHARGING';
-      }
-      if (mapFilter === 'bus') return r.problemType === 'BUS_LATE';
-      if (mapFilter === 'lifts') return r.problemType === 'LIFT_BROKEN';
-      return true;
-    });
-  }, [liveReports, mapFilter]);
+      }));
+  }, [lines, stations, t.mapAquaLine, t.mapPinkLine, t.mapPurpleLine]);
 
   const alertPins: MapAlertPin[] = useMemo(() => {
     const stationById: Record<string, (typeof stations)[number]> = {};
     for (const s of stations) stationById[s.id] = s;
-    return filteredAlerts
+    return liveReports
       .map((r): MapAlertPin | null => {
         const st = stationById[r.stationId];
         if (!st) return null;
@@ -167,23 +191,11 @@ export const LiveMap: React.FC = () => {
         };
       })
       .filter((p): p is MapAlertPin => p !== null);
-  }, [filteredAlerts, stations]);
+  }, [liveReports, stations]);
 
-  const activeStation =
-    stations.find((s) => s.id === selectedStationId) ||
-    stations.find((s) => s.id === filteredAlerts[0]?.stationId) ||
-    stations[0];
-
-  const nextTrainForStation = useMemo(() => {
-    if (!activeStation || !liveTrains.length) return null;
-    const direct = liveTrains
-      .filter((tr) => tr.nextStationId === activeStation.id)
-      .sort((a, b) => a.etaMinutes - b.etaMinutes)[0];
-    return direct || liveTrains[0];
-  }, [activeStation, liveTrains]);
-
-  const stationAlerts = filteredAlerts.filter((r) => r.stationId === activeStation?.id);
-  const topAlert = stationAlerts[0] || filteredAlerts[0] || null;
+  const activeStation = stations.find((s) => s.id === selectedStationId) || null;
+  const stationAlerts = activeStation ? liveReports.filter((r) => r.stationId === activeStation.id) : [];
+  const topAlert = stationAlerts[0] || null;
 
   const handleSelectSuggestion = async (item: PlaceSuggestion) => {
     setShowSuggestions(false);
@@ -225,18 +237,15 @@ export const LiveMap: React.FC = () => {
     if (matched) {
       setFocusedStreetPoint(null);
       setSelectedStationId(matched.id);
+      setStationSheetOpen(true);
       return;
     }
 
     setSearchingPlace(true);
     try {
       const res = await safeFetchJson<{
-        found?: boolean;
-        lat?: number;
-        lng?: number;
-        label?: string;
-        nearestStationId?: string;
-        nearestStationName?: string;
+        location?: { lat?: number; lng?: number; label?: string };
+        nearestStation?: { id?: string; name?: string; distanceKm?: number };
       }>('/api/geocode', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -244,18 +253,22 @@ export const LiveMap: React.FC = () => {
       });
       if (
         res.ok &&
-        res.data.found &&
-        typeof res.data.lat === 'number' &&
-        typeof res.data.lng === 'number'
+        res.data.location &&
+        typeof res.data.location.lat === 'number' &&
+        typeof res.data.location.lng === 'number'
       ) {
-        const label = res.data.label || q;
-        setFocusedStreetPoint({ lat: res.data.lat, lng: res.data.lng, label });
-        if (res.data.nearestStationId) {
-          setSelectedStationId(res.data.nearestStationId);
+        const label = res.data.location.label || q;
+        setFocusedStreetPoint({
+          lat: res.data.location.lat,
+          lng: res.data.location.lng,
+          label,
+        });
+        if (res.data.nearestStation?.id) {
+          setSelectedStationId(res.data.nearestStation.id);
         }
         showToast(
-          res.data.nearestStationName
-            ? `${label} · Near ${res.data.nearestStationName}`
+          res.data.nearestStation?.name
+            ? `${label} · Near ${res.data.nearestStation.name} (${res.data.nearestStation.distanceKm ?? ''} km)`
             : label
         );
         return;
@@ -279,10 +292,12 @@ export const LiveMap: React.FC = () => {
     return Math.max(1, Math.round((expiresAtMs - Date.now()) / 60000));
   };
 
+  const showDetailCard = Boolean(selectedLiveBus || selectedTrain || (stationSheetOpen && activeStation));
+
   return (
     <div className="h-full min-h-0 flex flex-col justify-between overflow-hidden bg-[var(--cream)]">
-      {/* Top Search & Filter Controls */}
-      <div className="px-3.5 pt-2.5 pb-2 flex flex-col gap-2 shrink-0 relative z-30 bg-[var(--white)] border-b border-[var(--line)]">
+      {/* Top Search Bar Only (Unified All-Pune Live Map View) */}
+      <div className="px-3.5 py-2.5 flex flex-col gap-2 shrink-0 relative z-30 bg-[var(--white)] border-b border-[var(--line)]">
         <div className="relative">
           <form
             onSubmit={(e) => void handleSearchSubmit(e)}
@@ -301,12 +316,12 @@ export const LiveMap: React.FC = () => {
                 searchingPlace
                   ? t.planPlanning
                   : lang === 'mr'
-                    ? 'स्टेशन, रस्ता किंवा ठिकाण…'
+                    ? 'पुण्यातील कोणतेही शहर, भाग, दुकान किंवा स्टेशन शोधा…'
                     : lang === 'hi'
-                      ? 'स्टेशन, सड़क या जगह…'
-                      : 'Station, street, or Pune place…'
+                      ? 'पुणे का कोई भी शहर, इलाका, दुकान या स्टेशन खोजें…'
+                      : 'Search any Pune area, town, shop, or station…'
               }
-              aria-label="Search station, street, or destination"
+              aria-label="Search any location in Pune"
               className="w-full bg-transparent text-xs font-bold text-[var(--ink)] outline-none"
             />
             <button
@@ -320,7 +335,7 @@ export const LiveMap: React.FC = () => {
           </form>
 
           {showSuggestions && suggestions.length > 0 && (
-            <div className="absolute left-0 right-0 top-13 z-40 rounded-[16px] bg-[var(--white)] border border-[var(--line)] shadow-[var(--shadow-md)] overflow-hidden max-h-[210px] overflow-y-auto">
+            <div className="absolute left-0 right-0 top-13 z-40 rounded-[16px] bg-[var(--white)] border border-[var(--line)] shadow-[var(--shadow-md)] overflow-hidden max-h-[240px] overflow-y-auto">
               {suggestions.map((item) => (
                 <button
                   key={item.placeId}
@@ -343,82 +358,6 @@ export const LiveMap: React.FC = () => {
               ))}
             </div>
           )}
-        </div>
-
-        {/* Filter & Live Feeds Row */}
-        <div className="flex items-center gap-1.5 overflow-x-auto gt-no-scrollbar">
-          <button
-            type="button"
-            onClick={() => setMapFilter('all')}
-            className={`min-h-[38px] px-3 rounded-full text-xs font-extrabold border whitespace-nowrap gt-num ${
-              mapFilter === 'all'
-                ? 'bg-[var(--ink)] text-[var(--white)] border-[var(--ink)]'
-                : 'bg-[var(--white)] text-[var(--ink)] border-[var(--line)]'
-            }`}
-          >
-            All · {liveReports.length}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setMapFilter('live-buses')}
-            className={`min-h-[38px] px-3 rounded-full text-xs font-extrabold border whitespace-nowrap inline-flex items-center gap-1.5 gt-num ${
-              mapFilter === 'live-buses'
-                ? 'bg-[var(--green)] text-[var(--white)] border-[var(--green)]'
-                : 'bg-[var(--white)] text-[var(--ink)] border-[var(--line)]'
-            }`}
-          >
-            <BusFront className={`w-3.5 h-3.5 ${mapFilter === 'live-buses' ? '' : 'text-[var(--green)]'}`} />
-            <span>
-              {t.liveBusesLabel} ({livePmpmlBuses.length})
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setMapFilter('autos')}
-            className={`min-h-[38px] px-3 rounded-full text-xs font-extrabold border whitespace-nowrap inline-flex items-center gap-1.5 ${
-              mapFilter === 'autos'
-                ? 'bg-[var(--red)] text-[var(--white)] border-[var(--red)]'
-                : 'bg-[var(--white)] text-[var(--ink)] border-[var(--line)]'
-            }`}
-          >
-            <CarFront className={`w-3.5 h-3.5 ${mapFilter === 'autos' ? '' : 'text-[var(--red)]'}`} />
-            <span>Autos</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setMapFilter('bus')}
-            className={`min-h-[38px] px-3 rounded-full text-xs font-extrabold border whitespace-nowrap inline-flex items-center gap-1.5 ${
-              mapFilter === 'bus'
-                ? 'bg-[var(--blue)] text-[var(--white)] border-[var(--blue)]'
-                : 'bg-[var(--white)] text-[var(--ink)] border-[var(--line)]'
-            }`}
-          >
-            <BusFront className={`w-3.5 h-3.5 ${mapFilter === 'bus' ? '' : 'text-[var(--blue)]'}`} />
-            <span>Bus Alerts</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setMapFilter('lifts')}
-            className={`min-h-[38px] px-3 rounded-full text-xs font-extrabold border whitespace-nowrap inline-flex items-center gap-1.5 ${
-              mapFilter === 'lifts'
-                ? 'bg-[var(--orange)] text-[var(--white)] border-[var(--orange)]'
-                : 'bg-[var(--white)] text-[var(--ink)] border-[var(--line)]'
-            }`}
-          >
-            <ArrowUpDown className={`w-3.5 h-3.5 ${mapFilter === 'lifts' ? '' : 'text-[var(--orange)]'}`} />
-            <span>Lifts</span>
-          </button>
-
-          <span className="min-h-[38px] px-3 rounded-full text-[11px] font-extrabold border border-[var(--pink-soft)] bg-[var(--pink-soft)] text-[var(--pink)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
-            <TrainFront className="w-3.5 h-3.5" />
-            <span>
-              {liveTrainsSource === 'gtfs-rt' ? t.liveTrainsGtfs : t.liveTrainsTimetable}
-            </span>
-          </span>
         </div>
 
         {/* Active Door-to-Door or Focused Street Strip */}
@@ -465,15 +404,18 @@ export const LiveMap: React.FC = () => {
         ) : null}
       </div>
 
-      {/* Google Maps Canvas */}
-      <div className="flex-1 min-h-[180px] relative">
+      {/* Maximized Full-Bleed Google Maps Canvas */}
+      <div className="flex-1 min-h-0 relative px-2 pt-2">
         <TransitMap
           lines={fallbackLines}
           lang={lang}
           selectedStationId={selectedStationId}
           onSelectStation={(stId) => {
             setFocusedStreetPoint(null);
+            void selectBusForRouteTrace(null);
+            setSelectedTrain(null);
             setSelectedStationId(stId);
+            setStationSheetOpen(true);
           }}
           doorToDoorPlan={activeDoorToDoorPlan}
           userLocation={userLocation ? { lat: userLocation.lat, lng: userLocation.lng } : null}
@@ -481,20 +423,30 @@ export const LiveMap: React.FC = () => {
           liveTrains={liveTrains}
           liveBuses={livePmpmlBuses}
           selectedLiveBus={selectedLiveBus}
-          onSelectBus={(bus) => void selectBusForRouteTrace(bus)}
+          onSelectBus={(bus) => {
+            setSelectedTrain(null);
+            setStationSheetOpen(false);
+            void selectBusForRouteTrace(bus);
+          }}
+          selectedLiveTrain={selectedTrain}
+          onSelectTrain={(tr) => {
+            void selectBusForRouteTrace(null);
+            setStationSheetOpen(false);
+            setSelectedTrain(tr);
+          }}
           selectedBusRoute={selectedBusRoute}
           focusedStreetPoint={focusedStreetPoint}
           mapTypeId={mapTypeId}
           mapsQuotaExceeded={mapsQuotaExceeded}
-          showOnlyLiveBuses={mapFilter === 'live-buses'}
+          showOnlyLiveBuses={false}
           onViewportChange={(bounds, center) => {
-            void refreshLiveBuses({ bounds, lat: center.lat, lng: center.lng, limit: 260 });
+            void refreshLiveBuses({ bounds, lat: center.lat, lng: center.lng, limit: 160 });
           }}
           heightClass="h-full"
         />
 
-        {/* Map Controls Overlay */}
-        <div className="absolute right-3.5 bottom-3.5 z-20 flex flex-col gap-2">
+        {/* Map Layer & Locate Controls */}
+        <div className="absolute right-4 bottom-4 z-20 flex flex-col gap-2">
           <button
             type="button"
             onClick={() => setMapTypeId(mapTypeId === 'roadmap' ? 'satellite' : 'roadmap')}
@@ -519,186 +471,224 @@ export const LiveMap: React.FC = () => {
         </div>
       </div>
 
-      {/* Bottom Sheet: Selected Live Bus OR Station & Crowd Details */}
-      <section className="gt-sheet px-4 pt-2.5 pb-3 flex flex-col gap-2 shrink-0 max-h-[44%] overflow-y-auto gt-no-scrollbar">
-        <div className="w-[40px] h-[4px] rounded-full bg-[var(--line)] mx-auto shrink-0" />
-
-        {selectedLiveBus ? (
-          <div className="flex flex-col gap-2">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="px-2.5 py-0.5 rounded-full bg-[var(--green)] text-[var(--white)] text-xs font-extrabold gt-num">
-                    PMPML {selectedLiveBus.routeNumber}
-                  </span>
-                  <span className="text-xs font-bold text-[var(--muted)] gt-mono">
-                    {selectedLiveBus.vehicleNumber}
-                  </span>
-                  <span className="px-2 py-0.5 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] text-[11px] font-extrabold">
-                    {selectedLiveBus.source === 'reclaim_live' || livePmpmlSource === 'reclaim_live'
-                      ? 'Live GPS'
-                      : 'GTFS Schedule'}
-                  </span>
-                </div>
-                <div className="text-sm font-extrabold text-[var(--ink)] mt-1 truncate">
-                  Next: {selectedLiveBus.nextStopName || 'En route'} → {selectedLiveBus.destinationName}
-                </div>
-                <div className="text-xs font-semibold text-[var(--muted)] truncate gt-num">
-                  {selectedBusRoute
-                    ? `${selectedBusRoute.stops.length} stops · ${selectedBusRoute.frequencyText || 'Active route'}`
-                    : `${Math.round(selectedLiveBus.speedKmh)} km/h · ${selectedLiveBus.routeName}`}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => void selectBusForRouteTrace(null)}
-                className="min-h-[38px] px-3 rounded-full bg-[var(--cream)] border border-[var(--line)] text-xs font-extrabold text-[var(--ink)] shrink-0"
-              >
-                Hide route
-              </button>
-            </div>
-          </div>
-        ) : (
-          <>
-            {activeStation && (
-              <div className="flex items-center justify-between gap-2">
+      {/* Contextual Dismissible Inspector (only opens when tapping a bus, train, or station) + Compact Plan/Guide/Report Dock */}
+      <footer className="shrink-0 bg-[var(--white)] border-t border-[var(--line)] px-3.5 pt-2 pb-2.5 flex flex-col gap-2">
+        {showDetailCard && (
+          <div className="rounded-[16px] bg-[var(--cream)] border border-[var(--line)] p-3 flex flex-col gap-2">
+            {selectedLiveBus ? (
+              <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="text-[15px] font-extrabold text-[var(--ink)] truncate">
-                    {activeStation.name[lang] || activeStation.name.en}
-                    {topAlert ? ` · ${topAlert.exit}` : ''}
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-xs font-extrabold gt-num border ${
+                        selectedLiveBus.isAc
+                          ? 'bg-[var(--white)] text-[var(--ink)] border-[var(--green)]'
+                          : 'bg-[var(--green)] text-[var(--white)] border-[var(--green)]'
+                      }`}
+                    >
+                      PMPML {selectedLiveBus.routeNumber}
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${
+                        selectedLiveBus.isAc
+                          ? 'bg-[var(--aqua-line-soft)] text-[var(--aqua-line)]'
+                          : 'bg-[var(--green-soft)] text-[var(--green)]'
+                      }`}
+                    >
+                      {selectedLiveBus.isAc ? 'AC e-Bus · White' : 'Normal Bus · Green'}
+                    </span>
+                    <span className="text-xs font-bold text-[var(--muted)] gt-mono">
+                      {selectedLiveBus.vehicleNumber}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] text-[11px] font-extrabold">
+                      {selectedLiveBus.source === 'reclaim_live' || livePmpmlSource === 'reclaim_live'
+                        ? 'Live GPS'
+                        : 'GTFS Schedule'}
+                    </span>
                   </div>
-                  <div className="text-xs font-semibold text-[var(--muted)] truncate gt-num">
-                    {mapFilter === 'lifts'
-                      ? activeStation.lifts[0] || activeStation.seniorNote
-                      : mapFilter === 'live-buses'
-                        ? `${livePmpmlBuses.length} moving buses in map view · ${
-                            livePmpmlSource === 'reclaim_live' ? 'Live GPS' : 'GTFS realtime'
-                          }`
-                        : mapFilter === 'bus' && activeStation.feederBuses[0]
-                          ? `PMPML ${activeStation.feederBuses.map((b) => b.route).join(', ')} → ${activeStation.feederBuses[0].to}`
-                          : nextTrainForStation && liveTrainsServiceActive
-                            ? `Train ~${nextTrainForStation.etaMinutes} min (${nextTrainForStation.directionLabel})`
-                            : activeStation.feederBuses[0]
-                              ? `PMPML ${activeStation.feederBuses.map((b) => b.route).join(', ')} · ${activeStation.status}`
-                              : `${activeStation.status} · ${activeStation.frequencyEstimate}`}
+                  <div className="text-xs font-extrabold text-[var(--ink)] mt-1 truncate">
+                    Next: {selectedLiveBus.nextStopName || 'En route'} → {selectedLiveBus.destinationName}
+                  </div>
+                  <div className="text-[11px] font-semibold text-[var(--muted)] truncate gt-num">
+                    {selectedBusRoute
+                      ? `${selectedBusRoute.stops.length} stops · ${selectedBusRoute.frequencyText || 'Active route'}`
+                      : `${Math.round(selectedLiveBus.speedKmh)} km/h · ${selectedLiveBus.routeName}`}
                   </div>
                 </div>
-
-                <span
-                  className={`px-2.5 py-0.5 rounded-full text-xs font-extrabold shrink-0 ${
-                    topAlert
-                      ? 'bg-[var(--red-soft)] text-[var(--red)]'
-                      : 'bg-[var(--green-soft)] text-[var(--green)]'
-                  }`}
+                <button
+                  type="button"
+                  onClick={() => void selectBusForRouteTrace(null)}
+                  aria-label="Close bus details"
+                  className="gt-icon-btn !w-9 !h-9"
                 >
-                  {topAlert ? 'Problem' : activeStation.status}
-                </span>
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-            )}
-
-            {topAlert ? (
-              <>
-                <div className="rounded-[14px] bg-[var(--cream)] border border-[var(--line)] p-2.5">
-                  <div className="flex items-center gap-2.5">
-                    <span className="w-8 h-8 rounded-[10px] bg-[var(--red)] text-[var(--white)] flex items-center justify-center shrink-0">
-                      <CarFront className="w-4 h-4" />
+            ) : selectedTrain ? (
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[var(--white)] text-xs font-extrabold ${
+                        selectedTrain.lineId === 'purple'
+                          ? 'bg-[var(--violet)]'
+                          : selectedTrain.lineId === 'aqua'
+                            ? 'bg-[var(--aqua-line)]'
+                            : 'bg-[var(--pink)]'
+                      }`}
+                    >
+                      {selectedTrain.lineLabel ||
+                        (selectedTrain.lineId === 'purple'
+                          ? t.mapPurpleLine
+                          : selectedTrain.lineId === 'aqua'
+                            ? t.mapAquaLine
+                            : t.mapPinkLine)}
                     </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-xs font-extrabold text-[var(--ink)] truncate gt-num">
-                        {topAlert.summary} · {topAlert.confirmations} agree
-                      </div>
-                      <div className="text-[11px] font-bold text-[var(--muted)] gt-num">
-                        Gone in {getMinutesLeft(topAlert.expiresAtMs)} min
-                      </div>
+                    <span className="text-xs font-extrabold text-[var(--ink)] truncate">
+                      {selectedTrain.directionLabel}
+                    </span>
+                  </div>
+                  <div className="text-xs font-extrabold text-[var(--ink)] mt-1 gt-num">
+                    Next: {selectedTrain.nextStationName} (
+                    {typeof selectedTrain.distanceToNextKm === 'number'
+                      ? `${selectedTrain.distanceToNextKm.toFixed(1)} km`
+                      : `${(selectedTrain.etaMinutes * 0.55).toFixed(1)} km`}
+                    )
+                  </div>
+                  <div className="text-[11px] font-semibold text-[var(--muted)] gt-num">
+                    Traveled: {(selectedTrain.distanceTraveledKm ?? 4.2).toFixed(1)} km · Remaining:{' '}
+                    {(selectedTrain.remainingRouteKm ?? 8.4).toFixed(1)} km (of{' '}
+                    {(selectedTrain.totalRouteKm ?? 16.0).toFixed(1)} km corridor)
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedTrain(null)}
+                  aria-label="Close train details"
+                  className="gt-icon-btn !w-9 !h-9"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            ) : activeStation ? (
+              <div className="flex flex-col gap-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-sm font-extrabold text-[var(--ink)] truncate">
+                        {activeStation.name[lang] || activeStation.name.en}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                          activeStation.status === 'OPEN'
+                            ? 'bg-[var(--green-soft)] text-[var(--green)]'
+                            : 'bg-[var(--red-soft)] text-[var(--red)]'
+                        }`}
+                      >
+                        {activeStation.status}
+                      </span>
+                    </div>
+                    <div className="text-[11px] font-semibold text-[var(--muted)] truncate gt-num mt-0.5">
+                      {activeStation.lineId === 'aqua'
+                        ? t.mapAquaLine
+                        : activeStation.lineId === 'purple'
+                          ? t.mapPurpleLine
+                          : t.mapPinkLine}{' '}
+                      · {activeStation.frequencyEstimate}
                     </div>
                   </div>
-                  <div className="mt-2 h-1.5 rounded-full bg-[var(--track)] overflow-hidden">
-                    <div
-                      className="h-full bg-[var(--red)] rounded-full"
-                      style={{ width: `${getRemainingPct(topAlert.expiresAtMs)}%` }}
-                    />
+                  <button
+                    type="button"
+                    onClick={() => setStationSheetOpen(false)}
+                    aria-label="Close station details"
+                    className="gt-icon-btn !w-9 !h-9"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {topAlert && (
+                  <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[var(--line)]">
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <CarFront className="w-4 h-4 text-[var(--red)] shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-extrabold text-[var(--ink)] truncate gt-num">
+                          {topAlert.summary} · {topAlert.confirmations} agree ({getMinutesLeft(topAlert.expiresAtMs)}m)
+                        </div>
+                        <div className="mt-1 h-1 rounded-full bg-[var(--track)] overflow-hidden">
+                          <div
+                            className="h-full bg-[var(--red)] rounded-full"
+                            style={{ width: `${getRemainingPct(topAlert.expiresAtMs)}%` }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => void confirmReport(topAlert)}
+                        aria-label="Confirm report"
+                        className="min-h-[36px] px-2.5 rounded-[10px] bg-[var(--red)] text-[var(--white)] text-xs font-extrabold inline-flex items-center gap-1"
+                      >
+                        <Hand className="w-3 h-3" />
+                        <span>{topAlert.confirmations}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void resolveReport(topAlert);
+                          showToast(t.autosAvailableToast);
+                        }}
+                        aria-label={t.autosHereNowBtn}
+                        className="min-h-[36px] px-2.5 rounded-[10px] bg-[var(--green)] text-[var(--white)] text-xs font-extrabold inline-flex items-center gap-1"
+                      >
+                        <Check className="w-3 h-3" />
+                      </button>
+                    </div>
                   </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void confirmReport(topAlert)}
-                    className="min-h-[44px] rounded-[14px] bg-[var(--red)] text-[var(--white)] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-[var(--shadow-sm)] gt-num"
-                  >
-                    <Hand className="w-3.5 h-3.5" />
-                    <span>Me too ({topAlert.confirmations})</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void resolveReport(topAlert);
-                      showToast(t.autosAvailableToast);
-                    }}
-                    className="min-h-[44px] rounded-[14px] bg-[var(--green)] text-[var(--white)] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-[var(--shadow-sm)]"
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                    <span>{t.autosHereNowBtn}</span>
-                  </button>
-                </div>
-              </>
-            ) : (
-              <div className="rounded-[14px] bg-[var(--green-soft)] border border-[var(--green)]/25 px-3 py-2 flex items-center justify-between gap-2">
-                <span className="text-xs font-extrabold text-[var(--green)] truncate">
-                  {t.todayEmptyTitle}
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    dispatchAppActions([
-                      { type: 'PREFILL_REPORT', stationId: activeStation?.id || 'hinjawadi-ph1' },
-                    ])
-                  }
-                  className="min-h-[36px] px-3 rounded-[10px] bg-[var(--orange)] text-[var(--white)] text-xs font-extrabold shrink-0"
-                >
-                  {t.navReport}
-                </button>
+                )}
               </div>
-            )}
-
-            {activeStation && (
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPrefillPlanQuery(activeStation.name.en);
-                    navigate('/plan');
-                  }}
-                  className="min-h-[40px] rounded-[12px] bg-[var(--blue-soft)] text-[var(--blue)] border border-[var(--blue)]/20 text-xs font-extrabold inline-flex items-center justify-center gap-1"
-                >
-                  <Navigation className="w-3.5 h-3.5" />
-                  <span>{t.navPlan}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => dispatchAppActions([{ type: 'OPEN_CAMERA', cameraMode: 'sign' }])}
-                  className="min-h-[40px] rounded-[12px] bg-[var(--pink-soft)] text-[var(--pink)] border border-[var(--pink)]/20 text-xs font-extrabold inline-flex items-center justify-center gap-1"
-                >
-                  <ScanLine className="w-3.5 h-3.5" />
-                  <span>{t.navGuide}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    dispatchAppActions([
-                      { type: 'PREFILL_REPORT', stationId: activeStation.id },
-                    ])
-                  }
-                  className="min-h-[40px] rounded-[12px] bg-[var(--orange-soft)] text-[var(--orange-ink)] border border-[var(--orange)]/25 text-xs font-extrabold inline-flex items-center justify-center gap-1"
-                >
-                  <Megaphone className="w-3.5 h-3.5" />
-                  <span>{t.navReport}</span>
-                </button>
-              </div>
-            )}
-          </>
+            ) : null}
+          </div>
         )}
-      </section>
+
+        {/* Always-Clean 3-Button Action Bar: Plan, Guide, Report */}
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              if (activeStation) setPrefillPlanQuery(activeStation.name.en);
+              navigate('/plan');
+            }}
+            className="min-h-[46px] rounded-[14px] bg-[var(--blue-soft)] text-[var(--blue)] border border-[var(--blue)]/25 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-transform"
+          >
+            <Navigation className="w-4 h-4 shrink-0" />
+            <span>{t.navPlan}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => dispatchAppActions([{ type: 'OPEN_CAMERA', cameraMode: 'sign' }])}
+            className="min-h-[46px] rounded-[14px] bg-[var(--pink-soft)] text-[var(--pink)] border border-[var(--pink)]/25 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-transform"
+          >
+            <ScanLine className="w-4 h-4 shrink-0" />
+            <span>{t.navGuide}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              dispatchAppActions([
+                { type: 'PREFILL_REPORT', stationId: activeStation?.id || stations[0]?.id || 'hinjawadi-ph1' },
+              ])
+            }
+            className="min-h-[46px] rounded-[14px] bg-[var(--orange-soft)] text-[var(--orange-ink)] border border-[var(--orange)]/30 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-transform"
+          >
+            <Megaphone className="w-4 h-4 shrink-0" />
+            <span>{t.navReport}</span>
+          </button>
+        </div>
+      </footer>
     </div>
   );
 };

@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
-  "network": "Pune Metro Rail",
-  "primaryLine": "Pune Metro Line 3 (Pink Line)",
+  "network": "Pune Metro Rail (Blue, Purple & Pink Lines)",
+  "primaryLine": "Pune Metro (Blue, Purple & Pink Lines)",
   "lastUpdated": "2026-12-02",
   "generatedBy": "scripts/buildTransitData.mjs",
   "coordinateNote": "Station centroids rounded to 4 decimals (~11 m). Pink facilities are field-verified in the legacy dataset; Purple/Aqua facilities are not verified (facilitiesVerified:false).",
@@ -159,9 +159,9 @@
       "id": "pink",
       "legacyId": "line-3-pink",
       "name": {
-        "en": "Pink Line (Line 3)",
-        "mr": "गुलाबी मार्गिका (लाइन ३)",
-        "hi": "पिंक लाइन (लाइन 3)"
+        "en": "Pink Line",
+        "mr": "पिंक लाइन",
+        "hi": "पिंक लाइन"
       },
       "operator": "Pune IT City Metro Rail Ltd",
       "route": "Maan — District Court",
@@ -347,9 +347,9 @@
       "id": "purple",
       "legacyId": "line-1-purple",
       "name": {
-        "en": "Purple Line (Line 1)",
-        "mr": "जांभळी मार्गिका (लाइन १)",
-        "hi": "पर्पल लाइन (लाइन 1)"
+        "en": "Purple Line",
+        "mr": "पर्पल लाइन",
+        "hi": "पर्पल लाइन"
       },
       "operator": "Maha Metro",
       "route": "PCMC — Swargate",
@@ -472,9 +472,9 @@
       "id": "aqua",
       "legacyId": "line-2-aqua",
       "name": {
-        "en": "Aqua Line (Line 2)",
-        "mr": "ॲक्वा मार्गिका (लाइन २)",
-        "hi": "एक्वा लाइन (लाइन 2)"
+        "en": "Blue Line (Aqua)",
+        "mr": "ब्लू लाइन (ॲक्वा)",
+        "hi": "ब्लू लाइन (एक्वा)"
       },
       "operator": "Maha Metro",
       "route": "Vanaz — Ramwadi",

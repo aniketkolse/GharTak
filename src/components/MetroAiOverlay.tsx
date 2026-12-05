@@ -130,8 +130,15 @@ export const MetroAiOverlay: React.FC = () => {
   }, [clearPlaybackQueue, setMetroAiLiveActive, setMetroAiSpeaking]);
 
   useEffect(() => {
-    setMetroAiLiveActive(liveConnected);
+    const t = setTimeout(() => {
+      setMetroAiLiveActive(liveConnected);
+    }, 0);
+    return () => clearTimeout(t);
   }, [liveConnected, setMetroAiLiveActive]);
+
+  useEffect(() => {
+    setMetroAiCaption(assistantReply);
+  }, [assistantReply, setMetroAiCaption]);
 
   // Register headless JPEG vision frame sender for hands-free Camera Guide
   useEffect(() => {
@@ -304,11 +311,8 @@ export const MetroAiOverlay: React.FC = () => {
               setMetroAiCaption('');
             } else if (msg.type === 'outputTranscript' && msg.text) {
               touchActivity();
-              setAssistantReply((prev) => {
-                const next = `${prev}${prev ? ' ' : ''}${msg.text}`.trim();
-                setMetroAiCaption(next);
-                return next;
-              });
+              const chunk = msg.text;
+              setAssistantReply((prev) => `${prev}${prev ? ' ' : ''}${chunk}`.trim());
             } else if (msg.type === 'action') {
               touchActivity();
               if (Array.isArray(msg.actions) && msg.actions.length > 0) {

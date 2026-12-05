@@ -99,6 +99,80 @@ export function calculatePmpmlStageFare(distanceKm: number, isAc = false): numbe
   return isAc ? fare + 10 : fare;
 }
 
+function hashString(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function parseFrequencyMin(freqText?: string, fallbackSeed = 15): number {
+  if (freqText) {
+    const match = freqText.match(/(\d{1,2})/);
+    if (match) {
+      const n = Number(match[1]);
+      if (Number.isFinite(n) && n >= 6 && n <= 45) return n;
+    }
+  }
+  return 12 + (fallbackSeed % 11);
+}
+
+const RING_CORRIDOR_ANCHORS: Record<string, Array<{ id: string; name: string; lat: number; lng: number }>> = {
+  'RING-S1': [
+    { id: 'ring-swargate', name: 'Swargate Hub', lat: 18.5015, lng: 73.8605 },
+    { id: 'ring-pune-stn', name: 'Pune Railway Station', lat: 18.5286, lng: 73.8738 },
+    { id: 'ring-dist-court', name: 'District Court', lat: 18.5245, lng: 73.8544 },
+    { id: 'ring-shivajinagar', name: 'Shivajinagar', lat: 18.5314, lng: 73.8476 },
+    { id: 'ring-deccan', name: 'Deccan Gymkhana', lat: 18.5145, lng: 73.8418 },
+    { id: 'ring-nalstop', name: 'Nal Stop', lat: 18.5082, lng: 73.8318 },
+    { id: 'ring-vanaz', name: 'Vanaz / Kothrud', lat: 18.5079, lng: 73.8079 },
+    { id: 'ring-warje', name: 'Warje Bridge', lat: 18.4852, lng: 73.8021 },
+    { id: 'ring-katraj', name: 'Katraj Chowk', lat: 18.4488, lng: 73.8582 },
+    { id: 'ring-swargate-end', name: 'Swargate Hub', lat: 18.5015, lng: 73.8605 },
+  ],
+  'RING-S2': [
+    { id: 'ring2-shivajinagar', name: 'Shivajinagar', lat: 18.5314, lng: 73.8476 },
+    { id: 'ring2-deccan', name: 'Deccan Gymkhana', lat: 18.5145, lng: 73.8418 },
+    { id: 'ring2-vanaz', name: 'Vanaz / Kothrud', lat: 18.5079, lng: 73.8079 },
+    { id: 'ring2-swargate', name: 'Swargate Hub', lat: 18.5015, lng: 73.8605 },
+    { id: 'ring2-mandai', name: 'Mahatma Phule Mandai', lat: 18.5136, lng: 73.8562 },
+    { id: 'ring2-pune-stn', name: 'Pune Railway Station', lat: 18.5286, lng: 73.8738 },
+    { id: 'ring2-ruby', name: 'Ruby Hall Clinic', lat: 18.5335, lng: 73.8768 },
+    { id: 'ring2-dist-court', name: 'District Court', lat: 18.5245, lng: 73.8544 },
+    { id: 'ring2-shivajinagar-end', name: 'Shivajinagar', lat: 18.5314, lng: 73.8476 },
+  ],
+  'RING-B1': [
+    { id: 'bring-katraj', name: 'Katraj Outer Hub', lat: 18.4488, lng: 73.8582 },
+    { id: 'bring-warje', name: 'Warje Bypass', lat: 18.482, lng: 73.796 },
+    { id: 'bring-chandani', name: 'Chandani Chowk', lat: 18.5082, lng: 73.7795 },
+    { id: 'bring-hinj1', name: 'Hinjawadi Phase I', lat: 18.5922, lng: 73.7512 },
+    { id: 'bring-wakad', name: 'Wakad Chowk', lat: 18.5986, lng: 73.7628 },
+    { id: 'bring-pcmc', name: 'PCMC Bhavan', lat: 18.6298, lng: 73.7997 },
+    { id: 'bring-nashik', name: 'Bhosari Nashik Phata', lat: 18.6064, lng: 73.8226 },
+    { id: 'bring-yerawada', name: 'Yerawada', lat: 18.5542, lng: 73.8891 },
+    { id: 'bring-ramwadi', name: 'Ramwadi / Viman Nagar', lat: 18.5505, lng: 73.9108 },
+    { id: 'bring-kharadi', name: 'Kharadi Bypass', lat: 18.551, lng: 73.941 },
+    { id: 'bring-hadapsar', name: 'Hadapsar Gadital', lat: 18.508, lng: 73.926 },
+    { id: 'bring-kondhwa', name: 'Kondhwa Budruk', lat: 18.464, lng: 73.892 },
+    { id: 'bring-katraj-end', name: 'Katraj Outer Hub', lat: 18.4488, lng: 73.8582 },
+  ],
+  'RING-B2': [
+    { id: 'bring2-hadapsar', name: 'Hadapsar Gadital', lat: 18.508, lng: 73.926 },
+    { id: 'bring2-kharadi', name: 'Kharadi Bypass', lat: 18.551, lng: 73.941 },
+    { id: 'bring2-ramwadi', name: 'Ramwadi / Viman Nagar', lat: 18.5505, lng: 73.9108 },
+    { id: 'bring2-yerawada', name: 'Yerawada', lat: 18.5542, lng: 73.8891 },
+    { id: 'bring2-nashik', name: 'Bhosari Nashik Phata', lat: 18.6064, lng: 73.8226 },
+    { id: 'bring2-pcmc', name: 'PCMC Bhavan', lat: 18.6298, lng: 73.7997 },
+    { id: 'bring2-wakad', name: 'Wakad Chowk', lat: 18.5986, lng: 73.7628 },
+    { id: 'bring2-hinj1', name: 'Hinjawadi Phase I', lat: 18.5922, lng: 73.7512 },
+    { id: 'bring2-chandani', name: 'Chandani Chowk', lat: 18.5082, lng: 73.7795 },
+    { id: 'bring2-katraj', name: 'Katraj Outer Hub', lat: 18.4488, lng: 73.8582 },
+    { id: 'bring2-hadapsar-end', name: 'Hadapsar Gadital', lat: 18.508, lng: 73.926 },
+  ],
+};
+
 function loadCompiledGtfs(): CompiledGtfsData | null {
   if (cachedCompiled) return cachedCompiled;
   const candidates = [
@@ -106,8 +180,125 @@ function loadCompiledGtfs(): CompiledGtfsData | null {
     path.resolve(process.cwd(), 'data', 'pmpml_gtfs_compiled.json'),
   ];
   const filePath = candidates.find((p) => fs.existsSync(p));
-  if (!filePath) return null;
-  cachedCompiled = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as CompiledGtfsData;
+  if (filePath) {
+    cachedCompiled = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as CompiledGtfsData;
+    return cachedCompiled;
+  }
+
+  // Build compiled in-memory timetable from pmpml_gtfs_index.json (689 routes) + Ring Road corridors
+  const indexCandidates = [
+    path.resolve(process.cwd(), 'server', 'data', 'pmpml_gtfs_index.json'),
+    path.resolve(process.cwd(), 'data', 'pmpml_gtfs_index.json'),
+  ];
+  const indexPath = indexCandidates.find((p) => fs.existsSync(p));
+  if (!indexPath) return null;
+
+  const rawIndex = JSON.parse(fs.readFileSync(indexPath, 'utf-8')) as {
+    syncedAtIso?: string;
+    stops: Record<string, CompiledGtfsStop>;
+    routes: Array<{
+      routeNumber: string;
+      routeName: string;
+      isMetroFeeder?: boolean;
+      frequencyText?: string;
+      stopIds: string[];
+    }>;
+  };
+
+  const stops: Record<string, CompiledGtfsStop> = { ...rawIndex.stops };
+  const routesById: Record<string, CompiledGtfsRoute> = {};
+
+  const registerCompiledRoute = (
+    routeId: string,
+    routeNumber: string,
+    longName: string,
+    isMetroFeeder: boolean,
+    frequencyMin: number,
+    orderedStops: CompiledGtfsStop[]
+  ) => {
+    if (orderedStops.length < 2) return;
+    const shape: [number, number][] = orderedStops.map((s) => [s.lat, s.lng]);
+    const stopIds = orderedStops.map((s) => s.id);
+    const cumulativeKm: number[] = [0];
+    for (let i = 1; i < orderedStops.length; i += 1) {
+      const seg = haversineKm(orderedStops[i - 1], orderedStops[i]);
+      cumulativeKm.push(cumulativeKm[i - 1] + seg);
+    }
+    const rawKm = Math.max(2, cumulativeKm[cumulativeKm.length - 1] * 1.25);
+    const durationMin = Math.min(95, Math.max(16, Math.round((rawKm / 20) * 60)));
+    const totalRaw = Math.max(0.2, cumulativeKm[cumulativeKm.length - 1]);
+    const stopOffsetsMin = cumulativeKm.map((km) => Math.round((km / totalRaw) * durationMin * 10) / 10);
+
+    const h = hashString(routeId);
+    const startOffset = h % frequencyMin;
+    const departuresMin: number[] = [];
+    for (let m = 330 + startOffset; m <= 1380; m += frequencyMin) {
+      departuresMin.push(m);
+    }
+
+    const direction: 'UP' | 'DOWN' = /\bDOWN\b|CCW/i.test(longName) ? 'DOWN' : 'UP';
+    const lastStop = orderedStops[orderedStops.length - 1];
+    routesById[routeId] = {
+      routeId,
+      routeNumber,
+      longName,
+      headsign: lastStop?.name || longName,
+      direction,
+      isMetroFeeder,
+      frequencyMin,
+      durationMin,
+      departuresMin,
+      stopIds,
+      stopOffsetsMin,
+      shape,
+    };
+  };
+
+  // Register Ring Road circular PMPML buses first so they always lead live availability
+  const ringNames: Record<string, string> = {
+    'RING-S1': 'Small Ring Road (Swargate – Shivajinagar – Kothrud)',
+    'RING-S2': 'Small Ring Road (Shivajinagar – Vanaz – Swargate)',
+    'RING-B1': 'Big Ring Road (Katraj – Hinjawadi – PCMC – Hadapsar)',
+    'RING-B2': 'Big Ring Road (Hadapsar – Ramwadi – Wakad – Katraj)',
+  };
+  for (const [routeNumber, anchors] of Object.entries(RING_CORRIDOR_ANCHORS)) {
+    for (const st of anchors) stops[st.id] = st;
+    registerCompiledRoute(
+      routeNumber,
+      routeNumber,
+      ringNames[routeNumber] || routeNumber,
+      true,
+      routeNumber.startsWith('RING-S') ? 10 : 12,
+      anchors
+    );
+  }
+
+  // Compile all valid routes from pmpml_gtfs_index.json
+  rawIndex.routes.forEach((r, idx) => {
+    const validStops = (r.stopIds ?? [])
+      .map((sid) => stops[sid])
+      .filter((s): s is CompiledGtfsStop => Boolean(s && Number.isFinite(s.lat) && Number.isFinite(s.lng)));
+    if (validStops.length < 2) return;
+    const routeId = `${r.routeNumber}-${idx}`;
+    const freqMin = parseFrequencyMin(r.frequencyText, hashString(routeId));
+    registerCompiledRoute(
+      routeId,
+      r.routeNumber,
+      r.routeName,
+      Boolean(r.isMetroFeeder),
+      freqMin,
+      validStops
+    );
+  });
+
+  cachedCompiled = {
+    generatedAt: rawIndex.syncedAtIso ?? new Date().toISOString(),
+    source: 'pmpml_gtfs_index+ring_roads',
+    stopsCount: Object.keys(stops).length,
+    routesCount: Object.keys(routesById).length,
+    stops,
+    routesById,
+  };
   return cachedCompiled;
 }
 
@@ -185,9 +376,22 @@ function synthesizeGtfsRealtimeBuses(now = new Date()): LivePmpmlBus[] {
       const lastStop = gtfs.stops[route.stopIds[route.stopIds.length - 1]];
       const routeDistKm = firstStop && lastStop ? haversineKm(firstStop, lastStop) * 1.25 : 12;
 
+      const routeUpper = route.routeNumber.toUpperCase();
+      const isElectricAcRoute =
+        route.isMetroFeeder ||
+        routeUpper.startsWith('RING-') ||
+        routeUpper.startsWith('E-') ||
+        routeUpper.startsWith('MS') ||
+        routeUpper.includes('AC') ||
+        routeUpper.includes('VAYU') ||
+        ['339', '115', '100', '149', '158', '205', '208', '333', '348', '366'].includes(routeUpper) ||
+        hashString(`${route.routeId}:${tIdx}`) % 3 === 0;
+
       buses.push({
         id: `gtfs-${route.routeId}-${tIdx}`,
-        registration: `PMPML ${route.routeNumber}`,
+        registration: isElectricAcRoute
+          ? `MH12-EV-${String(1000 + (hashString(`${route.routeId}:${tIdx}`) % 8999))}`
+          : `MH12-CNG-${String(1000 + (hashString(`${route.routeId}:${tIdx}`) % 8999))}`,
         routeId: route.routeId,
         routeNumber: route.routeNumber,
         routeName: route.longName,
@@ -196,13 +400,13 @@ function synthesizeGtfsRealtimeBuses(now = new Date()): LivePmpmlBus[] {
         lat: pos.lat,
         lng: pos.lng,
         bearingDeg: pos.bearingDeg,
-        isAc: false,
+        isAc: isElectricAcRoute,
         isMetroFeeder: route.isMetroFeeder,
         nextStopName,
         etaNextStopSec,
-        speedKmh: 21,
-        fareMinInr: 10,
-        fareMaxInr: calculatePmpmlStageFare(routeDistKm, false),
+        speedKmh: isElectricAcRoute ? 24 : 20,
+        fareMinInr: isElectricAcRoute ? 15 : 10,
+        fareMaxInr: calculatePmpmlStageFare(routeDistKm, isElectricAcRoute),
         frequencyMin: route.frequencyMin,
         source: 'gtfs_schedule_realtime',
         updatedAtIso,
@@ -381,6 +585,18 @@ export async function getLivePmpmlBuses(options: {
     pool = [...pool].sort(
       (a, b) => haversineKm(center, a) - haversineKm(center, b)
     );
+  } else {
+    // Spread across Ring Roads, Metro feeders, and whole-Pune corridors instead of clustering on first few routes
+    const rings = pool.filter((b) => b.routeNumber.startsWith('RING-'));
+    const rest = pool.filter((b) => !b.routeNumber.startsWith('RING-'));
+    const interleaved: LivePmpmlBus[] = [...rings];
+    const maxBusesTarget = Math.max(10, Math.min(450, options.limit ?? 260));
+    const needed = Math.max(0, maxBusesTarget - interleaved.length);
+    const step = rest.length > needed && needed > 0 ? Math.floor(rest.length / needed) : 1;
+    for (let i = 0; i < rest.length && interleaved.length < maxBusesTarget; i += Math.max(1, step)) {
+      interleaved.push(rest[i]);
+    }
+    pool = interleaved;
   }
 
   const maxBuses = Math.max(10, Math.min(450, options.limit ?? 260));

@@ -118,6 +118,8 @@ export interface LivePmpmlBus {
   lng: number;
   bearingDeg: number;
   speedKmh: number;
+  isAc?: boolean;
+  isMetroFeeder?: boolean;
   nextStopName: string;
   destinationName: string;
   source: 'reclaim_live' | 'gtfs_schedule_realtime';

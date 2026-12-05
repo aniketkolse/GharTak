@@ -741,6 +741,158 @@
         "last": "22:45"
       },
       "source": "bundled-verified"
+    },
+    {
+      "routeNumber": "RING-S1",
+      "displayName": "Small Ring Road (Clockwise)",
+      "kind": "city",
+      "origin": "Swargate PMPML Hub",
+      "destination": "Swargate via Shivajinagar, Deccan & Kothrud (Small Ring)",
+      "viaStops": [
+        "Swargate",
+        "Pune Railway Station",
+        "District Court",
+        "Shivajinagar",
+        "Deccan Gymkhana",
+        "Nal Stop",
+        "Kothrud",
+        "Warje",
+        "Katraj"
+      ],
+      "connectedStationIds": [
+        "swargate",
+        "pune-railway-station",
+        "district-court",
+        "shivajinagar",
+        "deccan-gymkhana",
+        "nal-stop",
+        "anand-nagar",
+        "vanaz"
+      ],
+      "boardingPoint": "Swargate / Shivajinagar / Deccan PMPML Ring Bay",
+      "frequency": "Every 10–15 min",
+      "tripsPerDay": 72,
+      "operatingWindow": {
+        "first": "05:30",
+        "last": "23:00"
+      },
+      "source": "bundled-verified"
+    },
+    {
+      "routeNumber": "RING-S2",
+      "displayName": "Small Ring Road (Anti-Clockwise)",
+      "kind": "city",
+      "origin": "Shivajinagar PMPML Hub",
+      "destination": "Shivajinagar via Kothrud, Swargate & Pune Station (Small Ring)",
+      "viaStops": [
+        "Shivajinagar",
+        "Deccan Gymkhana",
+        "Nal Stop",
+        "Vanaz",
+        "Swargate",
+        "Mahatma Phule Mandai",
+        "Pune Railway Station",
+        "Ruby Hall Clinic",
+        "District Court"
+      ],
+      "connectedStationIds": [
+        "shivajinagar",
+        "deccan-gymkhana",
+        "nal-stop",
+        "vanaz",
+        "swargate",
+        "mahatma-phule-mandai",
+        "pune-railway-station",
+        "ruby-hall-clinic",
+        "district-court"
+      ],
+      "boardingPoint": "Shivajinagar / Swargate / Vanaz Ring Bay",
+      "frequency": "Every 10–15 min",
+      "tripsPerDay": 72,
+      "operatingWindow": {
+        "first": "05:30",
+        "last": "23:00"
+      },
+      "source": "bundled-verified"
+    },
+    {
+      "routeNumber": "RING-B1",
+      "displayName": "Big Ring Road (Outer Pune CW)",
+      "kind": "city",
+      "origin": "Katraj Outer Ring Hub",
+      "destination": "Katraj via Hinjawadi, Wakad, PCMC, Yerawada & Hadapsar (Big Ring)",
+      "viaStops": [
+        "Katraj",
+        "Warje",
+        "Chandani Chowk",
+        "Hinjawadi Phase I",
+        "Wakad Chowk",
+        "PCMC",
+        "Bhosari Nashik Phata",
+        "Yerawada",
+        "Ramwadi",
+        "Viman Nagar",
+        "Kharadi",
+        "Hadapsar",
+        "Kondhwa"
+      ],
+      "connectedStationIds": [
+        "hinjawadi-ph1",
+        "wakad-chowk",
+        "balewadi-stadium",
+        "pcmc",
+        "bhosari-nashik-phata",
+        "ramwadi",
+        "yerawada",
+        "kalyani-nagar"
+      ],
+      "boardingPoint": "Katraj / Wakad Chowk / PCMC / Ramwadi / Hadapsar Ring Stand",
+      "frequency": "Every 12–18 min",
+      "tripsPerDay": 64,
+      "operatingWindow": {
+        "first": "05:30",
+        "last": "23:00"
+      },
+      "source": "bundled-verified"
+    },
+    {
+      "routeNumber": "RING-B2",
+      "displayName": "Big Ring Road (Outer Pune CCW)",
+      "kind": "city",
+      "origin": "Hadapsar Gadital Hub",
+      "destination": "Hadapsar via Kharadi, Ramwadi, PCMC, Wakad & Katraj (Big Ring)",
+      "viaStops": [
+        "Hadapsar",
+        "Magarpatta",
+        "Kharadi",
+        "Ramwadi",
+        "Yerawada",
+        "Bhosari Nashik Phata",
+        "PCMC",
+        "Wakad Chowk",
+        "Hinjawadi Phase I",
+        "Balewadi Phata",
+        "Chandani Chowk",
+        "Katraj"
+      ],
+      "connectedStationIds": [
+        "ramwadi",
+        "yerawada",
+        "bhosari-nashik-phata",
+        "pcmc",
+        "wakad-chowk",
+        "hinjawadi-ph1",
+        "balewadi-phata",
+        "aundh"
+      ],
+      "boardingPoint": "Hadapsar / Ramwadi / PCMC / Wakad Chowk Ring Stand",
+      "frequency": "Every 12–18 min",
+      "tripsPerDay": 64,
+      "operatingWindow": {
+        "first": "05:30",
+        "last": "23:00"
+      },
+      "source": "bundled-verified"
     }
   ]
 }

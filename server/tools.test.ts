@@ -13,6 +13,7 @@ import {
   computeHelperStats,
   updateStationVerifiedInfo,
   mapProblemToAgency,
+  loadStationsDataset,
   THIRTY_MINUTES_MS,
 } from './tools';
 import {
@@ -165,5 +166,23 @@ test('parseOverpassMetroNodes, parseGtfsRoutesCsv, reconcileStationsWithOsm, and
   const updated = updateStationVerifiedInfo('hinjawadi-ph1', { frequencyEstimate: 'About every 5–8 min' });
   assert.equal(updated?.frequencyEstimate, 'About every 5–8 min');
   updateStationVerifiedInfo('hinjawadi-ph1', { frequencyEstimate: prevFreq });
+});
+
+test('loadStationsDataset merges all Pune Metro Blue Line (Aqua), Purple Line, and Pink Line stations', () => {
+  const dataset = loadStationsDataset();
+  assert.ok(dataset.stations.length >= 48, `expected >= 48 unified Pune Metro stations, got ${dataset.stations.length}`);
+
+  const pcmc = getStationById('pcmc');
+  const swargate = getStationById('swargate');
+  const vanaz = getStationById('vanaz');
+  const ramwadi = getStationById('ramwadi');
+  const shivajinagar = getStationById('shivajinagar');
+
+  assert.equal(pcmc?.lineId, 'purple');
+  assert.equal(swargate?.lineId, 'purple');
+  assert.equal(vanaz?.lineId, 'aqua');
+  assert.equal(ramwadi?.lineId, 'aqua');
+  assert.equal(shivajinagar?.status, 'OPEN');
+  assert.ok(shivajinagar?.lines?.includes('purple'));
 });
 

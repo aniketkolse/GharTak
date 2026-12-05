@@ -109,7 +109,7 @@ export const Helpers: React.FC = () => {
       <header className="shrink-0 bg-[var(--white)] border-b border-[var(--line)] px-4 py-3 flex items-center justify-between gap-2">
         <div className="min-w-0">
           <h1 className="text-[20px] font-extrabold text-[var(--ink)] leading-tight truncate">
-            Pink Line Helpers
+            Pune Metro Helpers
           </h1>
           <div className="text-xs font-semibold text-[var(--muted)] leading-tight truncate">
             Anonymous community updates · live counts

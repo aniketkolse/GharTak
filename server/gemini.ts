@@ -370,14 +370,14 @@ const LANG_NAMES: Record<SupportedLang, string> = {
   hi: 'Hindi (हिंदी)',
 };
 
-const MASTER_SYSTEM_INSTRUCTION = `You are GharTak, a calm, trustworthy, hyper-local Pune Metro Line 3 (Pink Line) last-mile transit assistant.
+const MASTER_SYSTEM_INSTRUCTION = `You are GharTak, a calm, trustworthy, complete-Pune multimodal transit assistant covering Pune Metro Blue Line (Aqua), Purple Line, Pink Line, and all PMPML city + Small/Big Ring Road buses.
 
 CORE RULES:
 1. Respond strictly in the user's selected language: Marathi (mr), Hindi (hi), or English (en). Understand code-mixed Marathi-English and Hinglish naturally.
 2. NEVER invent train schedules, station open/closed statuses, or auto fares. Always use ONLY the verified stations.json tool outputs (stationLookup, feederRoutes, fareCalc) provided in the request.
 3. Always state train frequency as honest estimates (e.g., "About every 5–8 min"), never fake exact arrival countdowns.
 4. If Baner Gaon, Baner Pashan Link Road, or Bhosalenagar - RBI is mentioned, warn clearly that it is CLOSED until ~Jan 2027 and redirect to the verified open station.
-5. If District Court interchange is involved, always warn that a separate ticket is required between Line 3 (Pink Line) and Maha Metro Line 1/2 across the ~150m footbridge.
+5. Note that Shivajinagar station on Purple Line is OPEN; if District Court interchange is involved, warn that a separate ticket is required between Pink Line and Maha Metro Blue Line (Aqua) / Purple Line across the ~150m footbridge.
 6. Keep guidance warm, concise, accessible (prioritizing lifts and clear exit signs), and note that Pune RTA's +25% night auto surcharge applies strictly 12:00 AM–5:00 AM.`;
 
 const tripPlanSchema = {
@@ -725,16 +725,16 @@ export async function analyzeSign(params: {
 
   const stationContext = station
     ? `Selected station context: ${station.name.en} (${station.status}). Exits: ${station.exits.join(', ')}. Lifts: ${station.lifts.join(', ')}. Feeder buses: ${station.feederBuses.map((b) => `${b.route} to ${b.to} (${b.frequency})`).join('; ')}. ${station.interchangeNote ?? ''}`
-    : 'Station context: Pune Metro Line 3 (Pink Line).';
+    : 'Station context: Pune Metro network (Blue Line (Aqua), Purple Line, Pink Line) + PMPML buses.';
 
   const modeHint =
     mode === 'ticket'
-      ? 'Focus: TICKET MACHINE / FARE CHART / QR GATE — explain exact steps to buy a Line 3 Pink Line or interchange ticket clearly.'
+      ? 'Focus: TICKET MACHINE / FARE CHART / QR GATE — explain exact steps to buy a Blue Line (Aqua), Purple Line, Pink Line, or interchange ticket clearly.'
       : mode === 'notice'
         ? 'Focus: STATION NOTICE / PLATFORM BOARD — summarize closures, lift maintenance, or feeder timing changes accurately.'
         : 'Focus: FULL SCENE VISION — read EVERYTHING visible (station signs, direction arrows, stairs, escalators, lifts, ticket machines, AFC gates, footbridges, platforms, crowds), not just text signs.';
 
-  const textPrompt = `You are in hands-free GUIDE mode performing Universal Scene & Spatial Context Fusion for a Pune Metro rider.
+  const textPrompt = `You are in hands-free GUIDE mode performing Universal Scene & Spatial Context Fusion for a Pune Metro & PMPML rider.
 Respond strictly in ${LANG_NAMES[lang]} (${lang}).
 ${modeHint}
 Extra Help (senior, lift-first, slow simple sentences): ${extraHelp ? 'ON' : 'OFF'}
@@ -743,18 +743,18 @@ Night Mode (after 9 PM safety context): ${nightMode ? 'ON' : 'OFF'}
 ${stationContext}
 
 DISTRICT COURT INTERCHANGE LEVEL RULES (CRITICAL):
-- Pune Metro Line 3 (Pink Line — Hinjawadi ↔ District Court) is ELEVATED (tell riders to go UP stairs/escalator/lift across the ~0.15 km footbridge).
-- Maha Metro Line 1 (Purple — PCMC ↔ Swargate) & Line 2 (Aqua — Vanaz ↔ Ramwadi) are UNDERGROUND / LOWER LEVEL (tell riders to go DOWN stairs/escalator/lift).
-- Separate ticket is required when transferring between Pink Line 3 and Purple/Aqua Lines.
+- Pink Line (Hinjawadi ↔ District Court) is ELEVATED (tell riders to go UP stairs/escalator/lift across the ~0.15 km footbridge).
+- Purple Line (PCMC ↔ Swargate) & Blue Line (Aqua — Vanaz ↔ Ramwadi) at District Court are UNDERGROUND / LOWER LEVEL (tell riders to go DOWN stairs/escalator/lift).
+- Separate ticket is required when transferring between Pink Line and Purple / Blue Line (Aqua).
 
-Active 30-minute live commuter reports across Line 3 right now (JSON):
+Active 30-minute live commuter reports across Pune Metro right now (JSON):
 ${JSON.stringify(alertsPayload, null, 2)}
 
 ${signTextFallback ? `Fallback scene/sign text provided: "${signTextFallback}"` : 'Inspect the attached camera image completely — describe any stairs, escalators, lifts, gates, ticket machines, arrows, or printed signs visible.'}
 
 SPATIAL CONTEXT FUSION TASK:
 1. Summarize what is visible ("sign_text" — e.g. staircase down, lift lobby, ticket kiosk, or exact printed sign text), the matched station ("station"), and exit/gate/platform ("exit").
-2. If stairs, escalators, lifts, gates, or District Court interchange signs are visible, tell the rider whether to take them or go UP (Pink Line 3) or DOWN (Purple/Aqua Lines).
+2. If stairs, escalators, lifts, gates, or District Court interchange signs are visible, tell the rider whether to take them or go UP (Pink Line) or DOWN (Purple / Blue Line (Aqua)).
 3. Cross-check that station and exit against the active 30-minute live reports above. If matched (e.g., NO_AUTOS, LIFT_BROKEN), warn in "active_warning" and redirect in "reroute_advice".
 4. Write "spoken_guidance" as 2 short, warm, natural spoken sentences in ${LANG_NAMES[lang]} guiding the rider immediately based on what is in front of them.
 Return ONLY JSON matching the schema.`;
@@ -1188,7 +1188,7 @@ export async function searchMetroUpdates(params: {
       const response = await withRetry(() =>
         ai.models.generateContent({
           model: 'gemini-4-hydrogen',
-          contents: `Provide a concise, factual update in ${LANG_NAMES[params.lang]} (${params.lang}) about Pune Metro Line 3 (Hinjawadi to District Court Pink Line) or PMPML feeder buses for this commuter question: "${params.query}". Keep it to 3-4 short bullet points.`,
+          contents: `Provide a concise, factual update in ${LANG_NAMES[params.lang]} (${params.lang}) about Pune Metro (Blue Line (Aqua), Purple Line, Pink Line) or PMPML city + Ring Road buses for this commuter question: "${params.query}". Keep it to 3-4 short bullet points.`,
           config: {
             thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
             tools: [{ googleSearch: {} }],
@@ -1219,8 +1219,8 @@ export async function searchMetroUpdates(params: {
 
   return {
     summary:
-      '• Pune Metro Line 3 (Pink Line) runs 06:00–22:30 IST (about every 5–8 min peak).\n• Baner Gaon, Baner-Pashan Link Road, and Bhosalenagar-RBI remain closed (~Jan 2027) — use Balewadi Phata or Pune University.\n• District Court connects Pink Line to Maha Metro Purple & Aqua Lines (separate ticket required).',
-    sources: [{ title: 'Pune IT City Metro Line 3', uri: 'https://punemetrorail.org/' }],
+      '• Pune Metro Blue Line (Aqua: Vanaz ↔ Ramwadi), Purple Line (PCMC ↔ Swargate), and Pink Line (Hinjawadi ↔ District Court) run 06:00–22:30 IST (about every 5–8 min peak).\n• Baner Gaon, Baner-Pashan Link Road, and Bhosalenagar-RBI on the Pink Line remain closed (~Jan 2027) — use Aundh, Balewadi Phata, or Pune University.\n• District Court connects Pink Line to Purple & Blue Line (Aqua) (separate ticket required), backed by PMPML city + Ring Road buses.',
+    sources: [{ title: 'Pune Metro Network', uri: 'https://punemetrorail.org/' }],
   };
 }
 
@@ -1551,10 +1551,10 @@ function deterministicAssistantFallback(
       actions.push({ type: 'FOCUS_STATION', stationId: matched.station.id, setAsTarget: true });
     }
     spoken = matched.found && matched.station
-      ? `Planning your Pink Line trip with ${matched.station.name.en} marked as your target station.`
-      : 'Opening Plan mode and calculating your Pune Metro Line 3 route.';
+      ? `Planning your Pune Metro trip with ${matched.station.name.en} marked as your target station.`
+      : 'Opening Plan mode and calculating your complete Pune Metro & PMPML route.';
   } else {
-    spoken = `I'm Taku, connected to all GharTak screens (${activeAlerts.length} live alerts active). Ask me to check your GPS location and PMPML buses, filter Live Map, plan a route, open Camera Guide, or report an exit issue.`;
+    spoken = `I'm Taku, connected to all GharTak screens (${activeAlerts.length} live alerts active). Ask me to check your GPS location and PMPML buses, plan a route anywhere in Pune, open Camera Guide, or report an exit issue.`;
   }
 
   return { spoken_reply: spoken, actions };
@@ -1575,7 +1575,7 @@ export async function orchestrateAssistant(params: {
 }): Promise<AssistantOrchestrationResponse> {
   const ai = getGeminiClient();
   const stationsList = getAllLine3Stations()
-    .map((s) => `${s.id} (${s.name.en}, ${s.status})`)
+    .map((s) => `${s.id} (${s.name.en}, ${s.lineId || 'pink'}, ${s.status})`)
     .join(', ');
 
   const alertsText = params.activeAlerts
@@ -1585,13 +1585,13 @@ export async function orchestrateAssistant(params: {
 
   const gpsText = params.userCoords
     ? `${params.userCoords.lat.toFixed(4)}, ${params.userCoords.lng.toFixed(4)}${params.streetLabel ? ` (${params.streetLabel})` : ''}`
-    : 'Not shared / corridor default';
+    : 'Not shared / Pune default';
 
-  const sysPrompt = `You are Taku (Metro AI), the omnipresent, interlinked AI inside GharTak (Pune Metro Line 3 + Maha Metro Purple/Aqua + PMPML feeders).
+  const sysPrompt = `You are Taku (Metro AI), the omnipresent, interlinked AI inside GharTak covering complete Pune: Blue Line (Aqua), Purple Line, Pink Line, and all PMPML routes including Small & Big Ring Road.
 You have full access to every screen and data feed on the website:
 - Rider screens: home, map (Live Map), trips, helpers, plan (Voice + Trip Plan), guide (Rear Camera Sign Reader), report (3-sec problem report), complaint (Civic Letter Drafter).
 - Official consoles: desk (Officials City Desk weekly report card & replies), team (Team Console moderation & GTFS sync).
-- Map controls: FOCUS_STATION (with setAsTarget:true), FILTER_MAP ('all' | 'autos' | 'bus' | 'lifts'), SET_MAP_VIEW (mapType, closeView, lat, lng, streetLabel).
+- Map controls: FOCUS_STATION (with setAsTarget:true), SET_MAP_VIEW (mapType, closeView, lat, lng, streetLabel).
 - Camera controls: OPEN_CAMERA with cameraMode ('sign' | 'ticket' | 'notice').
 - Report controls: PREFILL_REPORT (set autoSubmit:true if user explicitly says "report this right now").
 - Language toggle: TOGGLE_MODE (lang).
@@ -1603,7 +1603,7 @@ Current UI & GPS state:
 - Selected station: ${params.selectedStationId}, Target station: ${params.targetStationId}
 - Live 30-min alerts (${params.activeAlerts.length}): ${alertsText || 'None'}
 - Official agency replies active: ${params.officialRepliesCount}
-- Valid Line 3 station IDs: ${stationsList}
+- Valid Pune Metro station IDs (Blue Line (Aqua), Purple Line, Pink Line): ${stationsList}
 
 Return ONLY JSON matching the schema with a concise spoken_reply in ${LANG_NAMES[params.lang]} and the exact actions[] needed to fulfill the user's request across the website.`;
 
@@ -2111,12 +2111,12 @@ export async function handleChatPlan(params: {
               model: modelName,
               contents: params.query,
               config: {
-                systemInstruction: `You are Taku, GharTak's Pune Metro (Pink/Purple/Aqua) & PMPML assistant. Answer concisely in ${LANG_NAMES[params.lang]}.
+                systemInstruction: `You are Taku, GharTak's complete Pune transit assistant covering Pune Metro Blue Line (Aqua), Purple Line, Pink Line, and PMPML routes including Small & Big Ring Road. Answer concisely in ${LANG_NAMES[params.lang]}.
 Never invent station status or schedules. Verify facts:
 - Pune RTA auto rule: ₹30 for first 1.5 km, ₹20/km after, +25% night surcharge ONLY 12:00 AM–5:00 AM.
-- Metro Line 3 trains run about every 5–8 min; last train ~22:30.
-- Baner Gaon, Baner-Pashan Link Road, Bhosalenagar-RBI, Shivajinagar (Line 3) are closed; 19 stations on Pink Line are open.
-If the user wants directions, invite them to share any Pune destination (like Shaniwar Wada, FC Road, or Balewadi Stadium).`,
+- Metro trains across Blue Line (Aqua), Purple Line, and Pink Line run about every 5–8 min; last train ~22:30.
+- Baner Gaon, Baner-Pashan Link Road, and Bhosalenagar-RBI on Pink Line remain closed; Shivajinagar Purple Line is open; District Court connects all 3 lines.
+If the user wants directions, invite them to share any Pune locality, shop, town, or station (like Kothrud, Swargate, Chakan, Viman Nagar, Phoenix Marketcity, or Balewadi Stadium).`,
                 thinkingConfig: { thinkingLevel: level },
               },
             }),
@@ -2184,7 +2184,7 @@ If the user wants directions, invite them to share any Pune destination (like Sh
 Reply strictly in ${LANG_NAMES[params.lang]} (${params.lang}).
 Using ONLY the verified JSON provided, give the rider ONE COMPLETE, ACTIONABLE answer in a single turn with clear sections:
 1. **Start & Nearest Open Metro**: Starting location, nearest OPEN Metro station, km/walk/all PMPML first-mile buses (with ₹ stage fare) or auto estimate (and closed-station redirect warning if present).
-2. **Metro Ride**: Exact line(s), boarding → alighting station, stops, ride min, metro fare ₹, next estimated trains & last train (plus District Court ~0.15 km footbridge & UP for Pink Line 3 / DOWN for Purple/Aqua + separate ticket notice if requiresInterchange=true).
+2. **Metro Ride**: Exact line(s) — Blue Line (Aqua), Purple Line, and/or Pink Line — boarding → alighting station, stops, ride min, metro fare ₹, next estimated trains & last train (plus District Court ~0.15 km footbridge & UP for Pink Line / DOWN for Purple or Blue Line (Aqua) + separate ticket notice if requiresInterchange=true).
 3. **Exact Exit Side**: State the EXACT recommendedExit.label and recommendedExit.side (+ lift availability & any live 30-min alerts). NEVER tell the user to "check signage".
 4. **Option A — ALL PMPML Buses**: List EVERY matching bus routeNumber in pmpmlOption.matches (never drop routes to just 1–2!), boardingStopName, dropStopName, exact ₹ stage fare, and walkToDestinationKm + walkToDestinationMin.
 5. **Option B — Auto-Rickshaw Fair Fare**: State the EXACT road distanceKm and itemized ₹30 (first 1.5 km) + ₹20/km math + finalFareInr + nightRuleNote + combined end-to-end totals if present.

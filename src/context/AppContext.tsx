@@ -34,6 +34,7 @@ import type { DoorToDoorPlan } from '../types/doorToDoor';
 export interface LiveTrainVehicleItem {
   id: string;
   lineId: 'pink' | 'purple' | 'aqua';
+  lineLabel?: string;
   direction: 'forward' | 'reverse';
   directionLabel: string;
   lat: number;
@@ -44,6 +45,10 @@ export interface LiveTrainVehicleItem {
   nextStationId: string;
   nextStationName: string;
   etaMinutes: number;
+  distanceToNextKm?: number;
+  distanceTraveledKm?: number;
+  remainingRouteKm?: number;
+  totalRouteKm?: number;
   speedKmh: number;
   status: 'IN_TRANSIT_TO' | 'STOPPED_AT';
   source: 'gtfs-rt' | 'timetable-projected';
@@ -114,6 +119,8 @@ export interface AssistantAction {
 export interface StationSummary {
   id: string;
   code: string;
+  lineId?: string;
+  lines?: string[];
   name: { en: string; mr: string; hi: string };
   status: 'OPEN' | 'CLOSED';
   redirectStationId?: string;
@@ -942,6 +949,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     return { nearestStation: best, nearestDistanceKm: bestDist };
   }, [stations, userLocation]);
+
+  const didAutoAlignNearestRef = useRef<boolean>(false);
+  useEffect(() => {
+    if (!didAutoAlignNearestRef.current && nearestStation) {
+      didAutoAlignNearestRef.current = true;
+      setSelectedStationId(nearestStation.id);
+      setTargetStationId(nearestStation.id);
+    }
+  }, [nearestStation]);
 
   // Reverse-geocode live GPS into Pune street label whenever user coordinates shift meaningfully
   useEffect(() => {

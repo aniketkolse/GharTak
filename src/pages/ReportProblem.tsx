@@ -72,15 +72,22 @@ export const ReportProblem: React.FC = () => {
   const activeStation = stations.find((s) => s.id === stationId) || nearestStation || stations[0];
   const exitOptions = activeStation?.exits?.length ? activeStation.exits : ['Exit 1', 'Exit 2'];
 
+  const [stationManuallyChosen, setStationManuallyChosen] = useState(false);
+
   useEffect(() => {
-    if (!stationId && (nearestStation?.id || stations[0]?.id)) {
-      setStationId(nearestStation?.id || stations[0].id);
+    if (!stationManuallyChosen && nearestStation?.id) {
+      setStationId(nearestStation.id);
+    } else if (!stationId && stations[0]?.id) {
+      setStationId(stations[0].id);
     }
-  }, [nearestStation, stationId, stations]);
+  }, [nearestStation, stationId, stations, stationManuallyChosen]);
 
   useEffect(() => {
     if (prefillReport) {
-      if (prefillReport.stationId) setStationId(prefillReport.stationId);
+      if (prefillReport.stationId) {
+        setStationManuallyChosen(true);
+        setStationId(prefillReport.stationId);
+      }
       if (prefillReport.problemType) setSelectedType(prefillReport.problemType);
       if (prefillReport.exit) setExitLabel(prefillReport.exit);
       if (prefillReport.note) {
@@ -180,6 +187,16 @@ export const ReportProblem: React.FC = () => {
     }
   };
 
+  const aquaStations = stations.filter((s) => s.lineId === 'aqua' || s.lines?.includes('aqua'));
+  const purpleStations = stations.filter(
+    (s) => (s.lineId === 'purple' || s.lines?.includes('purple')) && !aquaStations.some((a) => a.id === s.id)
+  );
+  const pinkStations = stations.filter(
+    (s) =>
+      !aquaStations.some((a) => a.id === s.id) &&
+      !purpleStations.some((p) => p.id === s.id)
+  );
+
   return (
     <div className="h-full min-h-0 gt-page flex flex-col">
       {/* Calm Elevated Header */}
@@ -237,15 +254,40 @@ export const ReportProblem: React.FC = () => {
             <div className="pt-2 border-t border-[var(--line)] flex flex-col gap-2">
               <select
                 value={stationId}
-                onChange={(e) => setStationId(e.target.value)}
+                onChange={(e) => {
+                  setStationManuallyChosen(true);
+                  setStationId(e.target.value);
+                }}
                 aria-label={t.reportStationLabel}
                 className="gt-input !min-h-[42px] text-xs w-full"
               >
-                {stations.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name[lang] || s.name.en}
-                  </option>
-                ))}
+                {aquaStations.length > 0 && (
+                  <optgroup label={t.mapAquaLine}>
+                    {aquaStations.map((s) => (
+                      <option key={`aqua-${s.id}`} value={s.id}>
+                        {s.name[lang] || s.name.en}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {purpleStations.length > 0 && (
+                  <optgroup label={t.mapPurpleLine}>
+                    {purpleStations.map((s) => (
+                      <option key={`purple-${s.id}`} value={s.id}>
+                        {s.name[lang] || s.name.en}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {pinkStations.length > 0 && (
+                  <optgroup label={t.mapPinkLine}>
+                    {pinkStations.map((s) => (
+                      <option key={`pink-${s.id}`} value={s.id}>
+                        {s.name[lang] || s.name.en}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
               <div className="flex flex-wrap gap-1.5">
                 {exitOptions.map((ex) => (

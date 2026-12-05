@@ -36,7 +36,7 @@ export function OfflineIndicator() {
       <div className="gt-container flex items-center justify-center gap-2 font-medium text-center">
         <WifiOff className="w-4 h-4 gt-text-pink shrink-0" aria-hidden="true" />
         <span>
-          Offline Mode — Cached Pune Metro Line 3 stations, closed-station alerts &amp; RTA meter fare calculator remain available.
+          Offline Mode — Cached Pune Metro (Blue, Purple &amp; Pink Lines) stations, closed-station alerts &amp; RTA meter fare calculator remain available.
         </span>
       </div>
     </div>

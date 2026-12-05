@@ -202,10 +202,10 @@ export interface DoorToDoorPlan {
 // ============================================================================
 
 const PUNE_BOUNDS = {
-  minLat: 18.38,
-  maxLat: 18.72,
-  minLng: 73.65,
-  maxLng: 74.05,
+  minLat: 18.28,
+  maxLat: 18.85,
+  minLng: 73.55,
+  maxLng: 74.22,
 };
 
 const PUNE_LANDMARK_CACHE: Record<string, { name: string; lat: number; lng: number }> = {
@@ -348,6 +348,151 @@ const PUNE_LANDMARK_CACHE: Record<string, { name: string; lat: number; lng: numb
     name: 'Westend Mall, Aundh',
     lat: 18.5621,
     lng: 73.8072,
+  },
+  'amanora mall': {
+    name: 'Amanora Mall, Hadapsar',
+    lat: 18.5186,
+    lng: 73.9349,
+  },
+  'seasons mall': {
+    name: 'Seasons Mall, Magarpatta',
+    lat: 18.5197,
+    lng: 73.9317,
+  },
+  'pavillion mall': {
+    name: 'The Pavillion Mall, Senapati Bapat Road',
+    lat: 18.5345,
+    lng: 73.8301,
+  },
+  chakan: {
+    name: 'Chakan, Pune',
+    lat: 18.7606,
+    lng: 73.8636,
+  },
+  talegaon: {
+    name: 'Talegaon Dabhade, Pune',
+    lat: 18.7376,
+    lng: 73.6756,
+  },
+  alandi: {
+    name: 'Alandi, Pune',
+    lat: 18.6774,
+    lng: 73.8981,
+  },
+  wagholi: {
+    name: 'Wagholi, Pune',
+    lat: 18.5793,
+    lng: 73.9787,
+  },
+  pirangut: {
+    name: 'Pirangut, Pune',
+    lat: 18.5091,
+    lng: 73.6815,
+  },
+  saswad: {
+    name: 'Saswad, Pune',
+    lat: 18.3472,
+    lng: 74.0315,
+  },
+  'uruli kanchan': {
+    name: 'Uruli Kanchan, Pune',
+    lat: 18.4932,
+    lng: 74.1328,
+  },
+  'loni kalbhor': {
+    name: 'Loni Kalbhor, Pune',
+    lat: 18.4812,
+    lng: 74.0205,
+  },
+  'dehu road': {
+    name: 'Dehu Road, Pune',
+    lat: 18.6772,
+    lng: 73.7379,
+  },
+  moshi: {
+    name: 'Moshi, Pimpri-Chinchwad',
+    lat: 18.6775,
+    lng: 73.8479,
+  },
+  katraj: {
+    name: 'Katraj, Pune',
+    lat: 18.4488,
+    lng: 73.8582,
+  },
+  hadapsar: {
+    name: 'Hadapsar, Pune',
+    lat: 18.508,
+    lng: 73.926,
+  },
+  kharadi: {
+    name: 'Kharadi IT Park, Pune',
+    lat: 18.551,
+    lng: 73.941,
+  },
+  kondhwa: {
+    name: 'Kondhwa, Pune',
+    lat: 18.464,
+    lng: 73.892,
+  },
+  undri: {
+    name: 'Undri, Pune',
+    lat: 18.454,
+    lng: 73.916,
+  },
+  warje: {
+    name: 'Warje Malwadi, Pune',
+    lat: 18.4852,
+    lng: 73.8021,
+  },
+  'sinhagad road': {
+    name: 'Sinhagad Road, Pune',
+    lat: 18.4728,
+    lng: 73.8185,
+  },
+  bhosari: {
+    name: 'Bhosari MIDC, Pimpri-Chinchwad',
+    lat: 18.6245,
+    lng: 73.8482,
+  },
+  pimpri: {
+    name: 'Pimpri, Pimpri-Chinchwad',
+    lat: 18.625,
+    lng: 73.8,
+  },
+  chinchwad: {
+    name: 'Chinchwad, Pimpri-Chinchwad',
+    lat: 18.627,
+    lng: 73.799,
+  },
+  'pune airport': {
+    name: 'Pune International Airport, Lohegaon',
+    lat: 18.5821,
+    lng: 73.9197,
+  },
+  'jm road': {
+    name: 'Jangli Maharaj Road (JM Road), Pune',
+    lat: 18.5222,
+    lng: 73.8474,
+  },
+  'mg road': {
+    name: 'MG Road, Camp, Pune',
+    lat: 18.5152,
+    lng: 73.8789,
+  },
+  camp: {
+    name: 'Camp, Pune',
+    lat: 18.5126,
+    lng: 73.8819,
+  },
+  yerawada: {
+    name: 'Yerawada, Pune',
+    lat: 18.5542,
+    lng: 73.8891,
+  },
+  'kalyani nagar': {
+    name: 'Kalyani Nagar, Pune',
+    lat: 18.5463,
+    lng: 73.9033,
   },
 };
 
