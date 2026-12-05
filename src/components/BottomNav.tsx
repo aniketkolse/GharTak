@@ -24,6 +24,9 @@ export const BottomNav: React.FC = () => {
     metroAiMinimized,
     setMetroAiMinimized,
     metroAiLiveActive,
+    metroAiSpeaking,
+    activeDoorToDoorPlan,
+    isTripNavigating,
     openMetroAiSession,
   } = useApp();
 
@@ -81,11 +84,14 @@ export const BottomNav: React.FC = () => {
     );
   };
 
-  const aiHighlighted = metroAiOpen || metroAiLiveActive;
+  const hasPlanStarted =
+    isTripNavigating || Boolean(activeDoorToDoorPlan && activeDoorToDoorPlan.status === 'ok');
+  const isBackgroundListening =
+    hasPlanStarted && (metroAiLiveActive || metroAiSpeaking);
 
   const handleToggleMetroAi = () => {
     if (metroAiOpen) {
-      if (metroAiMinimized && routePath !== '/map') {
+      if (metroAiMinimized) {
         setMetroAiMinimized(false);
       } else {
         setMetroAiOpen(false);
@@ -105,34 +111,34 @@ export const BottomNav: React.FC = () => {
     >
       {leftTabs.map(renderTab)}
 
-      {/* Centered Elevated Circular Metro AI Emblem (Auto-Starts Voice Session) */}
+      {/* Centered Elevated Circular Metro AI Emblem (Animates ONLY when listening in background after a plan starts) */}
       <div className="flex flex-col items-center justify-center -mt-3.5">
         <button
           type="button"
           onClick={handleToggleMetroAi}
           aria-label={t.metroAiBtn}
-          aria-pressed={aiHighlighted}
+          aria-pressed={metroAiOpen && !metroAiMinimized}
           className={`relative w-[52px] h-[52px] rounded-full border-2 border-[var(--white)] flex items-center justify-center transition-transform active:scale-95 ${
-            aiHighlighted
-              ? 'bg-[var(--pink)] shadow-[var(--shadow-hard-pink)] ring-4 ring-[var(--pink-soft)]'
+            isBackgroundListening
+              ? 'bg-[var(--pink)] shadow-[var(--shadow-hard-pink)] ring-3 ring-[var(--pink-soft)]'
               : 'bg-gradient-to-br from-[var(--pink)] to-[var(--pink-mid)] shadow-[var(--shadow-hard-pink)] hover:scale-[1.03]'
           }`}
         >
-          {aiHighlighted && (
+          {isBackgroundListening && (
             <span
               aria-hidden="true"
               className="absolute inset-0 rounded-full border-2 border-[var(--pink-mid)] gt-pulse-ring pointer-events-none"
             />
           )}
           <TakuMascot
-            variant={metroAiLiveActive ? 'listening' : 'mini-orb'}
+            variant={isBackgroundListening ? 'listening' : 'mini-orb'}
             size="xs"
             className="w-7 h-7"
           />
         </button>
         <span
           className={`text-[11px] font-bold leading-none mt-1 whitespace-nowrap ${
-            aiHighlighted ? 'text-[var(--pink)]' : 'text-[var(--ink)]'
+            isBackgroundListening ? 'text-[var(--pink)]' : 'text-[var(--ink)]'
           }`}
         >
           {t.metroAiBtn}

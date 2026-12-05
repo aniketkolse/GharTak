@@ -578,6 +578,8 @@ interface AppContextValue {
   setMetroAiLiveActive: (active: boolean) => void;
   metroAiSpeaking: boolean;
   setMetroAiSpeaking: (speaking: boolean) => void;
+  metroAiThinking: boolean;
+  setMetroAiThinking: (thinking: boolean) => void;
   metroAiCaption: string;
   setMetroAiCaption: (caption: string) => void;
   metroAiUserTranscript: string;
@@ -745,6 +747,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [metroAiMinimized, setMetroAiMinimized] = useState<boolean>(false);
   const [metroAiLiveActive, setMetroAiLiveActive] = useState<boolean>(false);
   const [metroAiSpeaking, setMetroAiSpeaking] = useState<boolean>(false);
+  const [metroAiThinking, setMetroAiThinking] = useState<boolean>(false);
   const [metroAiCaption, setMetroAiCaption] = useState<string>('');
   const [metroAiUserTranscript, setMetroAiUserTranscript] = useState<string>('');
   const [metroAiHistory, setMetroAiHistory] = useState<MetroAiChatMessage[]>(() =>
@@ -1836,6 +1839,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const startActiveTrip = useCallback(() => {
     setIsTripNavigating(true);
+    setMetroAiOpen(true);
     setMetroAiMinimized(true);
     navigate('/map');
     showToast(
@@ -1855,6 +1859,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setSelectedLiveBus(null);
     setSelectedBusRoute(null);
     setTargetStationId(nearestStation?.id || 'hinjawadi-ph1');
+    setMetroAiOpen(false);
+    setMetroAiMinimized(false);
     setMetroAiCaption('');
     setMetroAiUserTranscript('');
     showToast(
@@ -2031,6 +2037,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setMetroAiLiveActive,
     metroAiSpeaking,
     setMetroAiSpeaking,
+    metroAiThinking,
+    setMetroAiThinking,
     metroAiCaption,
     setMetroAiCaption,
     metroAiUserTranscript,

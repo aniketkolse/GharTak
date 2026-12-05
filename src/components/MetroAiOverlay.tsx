@@ -5,13 +5,9 @@ import {
   Send,
   Volume2,
   X,
-  MessageSquare,
   Trash2,
-  ChevronUp,
-  Maximize2,
   Minimize2,
   Sparkles,
-  CircleStop,
 } from 'lucide-react';
 import {
   useApp,
@@ -33,45 +29,6 @@ import type { DoorToDoorPlan } from '../types/doorToDoor';
 const INACTIVITY_TIMEOUT_MS = 120_000; // 2 minutes persistent stay-open timeout
 const MIC_ACTIVITY_RMS_THRESHOLD = 0.025;
 
-const ListeningZigzagWave: React.FC<{
-  active: boolean;
-  level?: number;
-  compact?: boolean;
-}> = ({ active, level = 0.45, compact = false }) => {
-  const width = compact ? 42 : 76;
-  const height = compact ? 18 : 22;
-  const scaleY = active ? Math.min(1.35, Math.max(0.55, 0.65 + level * 1.1)) : 0.25;
-  return (
-    <div
-      className="overflow-hidden inline-flex items-center shrink-0"
-      style={{ width, height }}
-      aria-hidden="true"
-    >
-      <svg
-        width={width * 2}
-        height={height}
-        viewBox="0 0 120 24"
-        fill="none"
-        className={active ? 'gt-zigzag-flow' : ''}
-        style={{
-          transform: `scaleY(${scaleY.toFixed(2)})`,
-          transformOrigin: 'center',
-          transition: 'transform 90ms ease-out',
-        }}
-      >
-        <polyline
-          points="0,12 6,4 12,20 18,4 24,20 30,4 36,20 42,4 48,20 54,4 60,12 66,4 72,20 78,4 84,20 90,4 96,20 102,4 108,20 114,4 120,12"
-          stroke="var(--pink)"
-          strokeWidth={compact ? 2.4 : 2.2}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          fill="none"
-        />
-      </svg>
-    </div>
-  );
-};
-
 export const MetroAiOverlay: React.FC = () => {
   const {
     lang,
@@ -88,8 +45,6 @@ export const MetroAiOverlay: React.FC = () => {
     liveReports,
     latestTripResult,
     activeDoorToDoorPlan,
-    isTripNavigating,
-    focusedStreetPoint,
     metroAiOpen,
     setMetroAiOpen,
     metroAiMinimized,
@@ -97,6 +52,7 @@ export const MetroAiOverlay: React.FC = () => {
     setMetroAiLiveActive,
     metroAiSpeaking,
     setMetroAiSpeaking,
+    setMetroAiThinking,
     setMetroAiCaption,
     setMetroAiUserTranscript,
     metroAiHistory,
@@ -113,12 +69,13 @@ export const MetroAiOverlay: React.FC = () => {
 
   const [promptText, setPromptText] = useState('');
   const [busy, setBusy] = useState(false);
+  const [voiceThinking, setVoiceThinking] = useState(false);
   const [liveConnected, setLiveConnected] = useState(false);
   const [liveConnecting, setLiveConnecting] = useState(false);
   const [micLevel, setMicLevel] = useState(0);
   const [inputTranscript, setInputTranscript] = useState('');
   const [assistantReply, setAssistantReply] = useState('');
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const thinkingTimerRef = useRef<number | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const standbyWsRef = useRef<WebSocket | null>(null);
@@ -143,7 +100,6 @@ export const MetroAiOverlay: React.FC = () => {
   // Refs for flushing finalized voice turns into session history safely
   const pendingUserTurnRef = useRef<string>('');
   const pendingAssistantTurnRef = useRef<string>('');
-  const historyScrollRef = useRef<HTMLDivElement | null>(null);
   const fullChatScrollRef = useRef<HTMLDivElement | null>(null);
 
   const hideOnScreen =
@@ -318,7 +274,13 @@ export const MetroAiOverlay: React.FC = () => {
       }
       wsRef.current = null;
     }
-  }, [clearPlaybackQueue, flushPendingVoiceTurn, setMetroAiLiveActive, setMetroAiSpeaking]);
+    if (thinkingTimerRef.current !== null) {
+      window.clearTimeout(thinkingTimerRef.current);
+      thinkingTimerRef.current = null;
+    }
+    setVoiceThinking(false);
+    setMetroAiThinking(false);
+  }, [clearPlaybackQueue, flushPendingVoiceTurn, setMetroAiLiveActive, setMetroAiSpeaking, setMetroAiThinking]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -326,6 +288,10 @@ export const MetroAiOverlay: React.FC = () => {
     }, 0);
     return () => clearTimeout(timer);
   }, [liveConnected, setMetroAiLiveActive]);
+
+  useEffect(() => {
+    setMetroAiThinking(busy || voiceThinking);
+  }, [busy, voiceThinking, setMetroAiThinking]);
 
   useEffect(() => {
     setMetroAiCaption(assistantReply);
@@ -338,15 +304,23 @@ export const MetroAiOverlay: React.FC = () => {
     }
   }, [liveConnected, activeTripSummary, nearestStation?.id, nearestStreet, sendLiveContextUpdate]);
 
-  // Auto-scroll history drawer & full chatbot screen to newest message
+  // Always scroll full chat room straight to the latest message on open and on new turns
   useEffect(() => {
-    if (drawerOpen && historyScrollRef.current) {
-      historyScrollRef.current.scrollTop = historyScrollRef.current.scrollHeight;
-    }
-    if (fullChatScrollRef.current) {
-      fullChatScrollRef.current.scrollTop = fullChatScrollRef.current.scrollHeight;
-    }
-  }, [drawerOpen, metroAiHistory.length, assistantReply, inputTranscript, metroAiMinimized]);
+    if (!metroAiOpen || metroAiMinimized) return;
+    const scrollToBottom = () => {
+      const el = fullChatScrollRef.current;
+      if (el) {
+        el.scrollTop = el.scrollHeight;
+      }
+    };
+    scrollToBottom();
+    const rafId = window.requestAnimationFrame(scrollToBottom);
+    const timerId = window.setTimeout(scrollToBottom, 60);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(timerId);
+    };
+  }, [metroAiOpen, metroAiMinimized, metroAiHistory.length, assistantReply, inputTranscript, busy, voiceThinking]);
 
   // Register headless JPEG vision frame sender for hands-free Camera Guide
   useEffect(() => {
@@ -589,8 +563,18 @@ export const MetroAiOverlay: React.FC = () => {
               sendLiveContextUpdate();
             } else if (msg.type === 'audio' && msg.audio) {
               touchActivity();
+              if (thinkingTimerRef.current !== null) {
+                window.clearTimeout(thinkingTimerRef.current);
+                thinkingTimerRef.current = null;
+              }
+              setVoiceThinking(false);
               schedulePcm24kAudio(msg.audio);
             } else if (msg.type === 'interrupted') {
+              if (thinkingTimerRef.current !== null) {
+                window.clearTimeout(thinkingTimerRef.current);
+                thinkingTimerRef.current = null;
+              }
+              setVoiceThinking(false);
               clearPlaybackQueue();
               flushPendingVoiceTurn();
             } else if (msg.type === 'inputTranscript' && msg.text) {
@@ -605,8 +589,20 @@ export const MetroAiOverlay: React.FC = () => {
               setInputTranscript(msg.text);
               setMetroAiUserTranscript(msg.text);
               setAssistantReply('');
+              // After user pauses speaking, show 3-dot floating wave thinking indicator until AI replies
+              if (thinkingTimerRef.current !== null) {
+                window.clearTimeout(thinkingTimerRef.current);
+              }
+              thinkingTimerRef.current = window.setTimeout(() => {
+                setVoiceThinking(true);
+              }, 550);
             } else if (msg.type === 'outputTranscript' && msg.text) {
               touchActivity();
+              if (thinkingTimerRef.current !== null) {
+                window.clearTimeout(thinkingTimerRef.current);
+                thinkingTimerRef.current = null;
+              }
+              setVoiceThinking(false);
               if (pendingUserTurnRef.current.trim()) {
                 const uText = pendingUserTurnRef.current.trim();
                 pendingUserTurnRef.current = '';
@@ -627,9 +623,19 @@ export const MetroAiOverlay: React.FC = () => {
               pendingAssistantTurnRef.current = merged;
               setAssistantReply(merged.trim());
             } else if (msg.type === 'turnComplete') {
+              if (thinkingTimerRef.current !== null) {
+                window.clearTimeout(thinkingTimerRef.current);
+                thinkingTimerRef.current = null;
+              }
+              setVoiceThinking(false);
               flushPendingVoiceTurn();
             } else if (msg.type === 'action') {
               touchActivity();
+              if (thinkingTimerRef.current !== null) {
+                window.clearTimeout(thinkingTimerRef.current);
+                thinkingTimerRef.current = null;
+              }
+              setVoiceThinking(false);
               if (Array.isArray(msg.actions) && msg.actions.length > 0) {
                 const filteredActions = msg.planPayload
                   ? msg.actions.filter((a) => a.type !== 'PLAN_ROUTE')
@@ -640,8 +646,7 @@ export const MetroAiOverlay: React.FC = () => {
               }
               if (msg.planPayload) {
                 applyVoicePlanPayload(msg.planPayload);
-                setDrawerOpen(false);
-                // Dock Metro AI smoothly into the top-right speaking capsule while the Trip Plan opens!
+                // Keep Metro AI running quietly in the background while the Trip Plan opens (no top capsule)
                 setMetroAiMinimized(true);
                 if (msg.planPayload.replyText) {
                   setAssistantReply(msg.planPayload.replyText);
@@ -649,9 +654,19 @@ export const MetroAiOverlay: React.FC = () => {
                 }
               }
             } else if (msg.type === 'error' && msg.error) {
+              if (thinkingTimerRef.current !== null) {
+                window.clearTimeout(thinkingTimerRef.current);
+                thinkingTimerRef.current = null;
+              }
+              setVoiceThinking(false);
               showToast(msg.error);
               stopLiveVoice();
             } else if (msg.type === 'closed') {
+              if (thinkingTimerRef.current !== null) {
+                window.clearTimeout(thinkingTimerRef.current);
+                thinkingTimerRef.current = null;
+              }
+              setVoiceThinking(false);
               stopLiveVoice();
             }
           } catch {
@@ -764,8 +779,7 @@ export const MetroAiOverlay: React.FC = () => {
   useEffect(() => {
     if (!metroAiOpen) {
       autoStartedOnOpenRef.current = false;
-      setDrawerOpen(false);
-      if (liveConnected || liveConnecting) {
+      if (liveConnected || liveConnecting || wsRef.current || activeSourcesRef.current.size > 0) {
         stopLiveVoice();
       }
       return;
@@ -807,7 +821,6 @@ export const MetroAiOverlay: React.FC = () => {
 
   const handleCloseOverlay = () => {
     stopLiveVoice();
-    setDrawerOpen(false);
     setMetroAiMinimized(false);
     setMetroAiOpen(false);
   };
@@ -874,18 +887,16 @@ export const MetroAiOverlay: React.FC = () => {
           dispatchAppActions(filteredActs);
         }
         applyVoicePlanPayload(res.data.planPayload);
-        setDrawerOpen(false);
         setMetroAiMinimized(true);
       } else if (acts.length > 0) {
         dispatchAppActions(acts);
-        const shouldDockToCapsule = acts.some(
+        const shouldRunInBackground = acts.some(
           (a) =>
             a.type === 'PLAN_ROUTE' ||
             (a.type === 'NAVIGATE' &&
               (a.view === 'plan-result' || a.view === 'map' || a.view === 'report' || a.view === 'guide'))
         );
-        if (shouldDockToCapsule) {
-          setDrawerOpen(false);
+        if (shouldRunInBackground) {
           setMetroAiMinimized(true);
         }
       }
@@ -908,21 +919,26 @@ export const MetroAiOverlay: React.FC = () => {
 
   if (hideOnScreen || !metroAiOpen) return null;
 
-  // Hands-Free Camera Guide (/guide) stays headless in the background
-  if (routePath === '/guide') {
+  // Hands-Free Camera Guide (/guide) and minimized background mode stay completely headless (no top capsule)
+  if (routePath === '/guide' || metroAiMinimized) {
     return null;
   }
 
-  // Use the slim top bar / capsule ONLY on Live Map OR after a plan is generated / minimized
-  const isCapsuleMode = routePath === '/map' || metroAiMinimized;
+  const isThinking = busy || voiceThinking;
 
   const statusBadgeText = liveConnecting
     ? 'Starting'
-    : metroAiSpeaking
-      ? 'Speaking'
-      : liveConnected
-        ? 'Listening'
-        : 'Paused';
+    : isThinking
+      ? lang === 'mr'
+        ? 'विचार करत आहे'
+        : lang === 'hi'
+          ? 'सोच रहा है'
+          : 'Thinking'
+      : metroAiSpeaking
+        ? 'Speaking'
+        : liveConnected
+          ? 'Listening'
+          : 'Paused';
 
   const quickPrompts =
     lang === 'mr'
@@ -950,297 +966,9 @@ export const MetroAiOverlay: React.FC = () => {
     ? 'pink-happy'
     : liveConnected || liveConnecting
       ? 'listening'
-      : 'white';
+      : 'pink-happy';
 
-  // 1) COMPACT NON-OVERLAPPING TOP-RIGHT SPEAKING PILL — Live Map (/map) or docked after making a trip plan
-  if (isCapsuleMode) {
-    const topOffsetClass =
-      routePath === '/plan/result'
-        ? 'top-[62px]'
-        : routePath === '/map'
-          ? isTripNavigating
-            ? 'top-[58px]'
-            : activeDoorToDoorPlan?.status === 'ok' || focusedStreetPoint
-              ? 'top-[106px]'
-              : 'top-[68px]'
-          : routePath === '/'
-            ? 'top-[14px]'
-            : 'top-[60px]';
-
-    return (
-      <div
-        role="region"
-        aria-label="Metro AI Assistant"
-        onPointerDown={touchActivity}
-        onKeyDown={touchActivity}
-        className={`absolute left-3 right-3 ${topOffsetClass} z-50 pointer-events-none flex flex-col items-end gap-2`}
-      >
-        {/* Compact Top-Right Floating Light Speaking Pill (never overlaps header or buttons) */}
-        <div className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-[var(--white)]/96 backdrop-blur-md text-[var(--ink)] border border-[var(--pink)]/35 shadow-[var(--shadow-hard)] pl-1.5 pr-1.5 py-1 max-w-[232px] gt-sheet-rise">
-          {/* Mic / Live Toggle Circle with Active Pulse */}
-          <div className="relative flex items-center justify-center shrink-0">
-            {(liveConnected || metroAiSpeaking) && (
-              <span
-                className="absolute inset-0 rounded-full bg-[var(--pink)]/30 gt-pulse-ring pointer-events-none"
-                aria-hidden="true"
-              />
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                touchActivity();
-                if (liveConnected || liveConnecting) {
-                  stopLiveVoice();
-                } else {
-                  void startLiveVoice('plan');
-                }
-              }}
-              aria-label={liveConnected ? t.liveVoiceStop : t.liveVoiceStart}
-              className={`relative z-10 w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-colors ${
-                liveConnected || metroAiSpeaking
-                  ? 'bg-[var(--pink)] text-[var(--white)]'
-                  : liveConnecting
-                    ? 'bg-[var(--yellow)] text-[var(--ink)]'
-                    : 'bg-[var(--pink-soft)] text-[var(--pink)]'
-              }`}
-            >
-              {liveConnected ? (
-                <Mic className="w-3.5 h-3.5" />
-              ) : liveConnecting ? (
-                <span className="w-3.5 h-3.5 rounded-full border-2 border-[var(--ink)] border-t-transparent animate-spin" />
-              ) : (
-                <MicOff className="w-3.5 h-3.5" />
-              )}
-            </button>
-          </div>
-
-          {/* Compact Zigzag Wave + Status Label (tap to open chat or map drawer) */}
-          <button
-            type="button"
-            onClick={() => {
-              touchActivity();
-              if (routePath !== '/map') {
-                setDrawerOpen(false);
-                setMetroAiMinimized(false);
-              } else {
-                setDrawerOpen((v) => !v);
-              }
-            }}
-            className="flex items-center gap-1.5 min-w-0 px-1 py-0.5 text-left focus-visible:outline-none"
-          >
-            <ListeningZigzagWave
-              active={liveConnected || metroAiSpeaking}
-              level={metroAiSpeaking ? 0.72 : micLevel}
-              compact
-            />
-            <span className="text-[11px] font-extrabold text-[var(--ink)] whitespace-nowrap">
-              {statusBadgeText}
-            </span>
-          </button>
-
-          {/* Open Chat or Toggle Drawer */}
-          {routePath !== '/map' ? (
-            <button
-              type="button"
-              onClick={() => {
-                touchActivity();
-                setDrawerOpen(false);
-                setMetroAiMinimized(false);
-              }}
-              aria-label="Open full Metro AI chat"
-              className="w-7 h-7 rounded-full bg-[var(--cream)] text-[var(--ink)] hover:bg-[var(--pink-soft)] hover:text-[var(--pink)] flex items-center justify-center shrink-0 transition-colors"
-            >
-              <Maximize2 className="w-3 h-3" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                touchActivity();
-                setDrawerOpen((v) => !v);
-              }}
-              aria-label={drawerOpen ? 'Hide Metro AI conversation' : 'Open Metro AI conversation'}
-              aria-expanded={drawerOpen}
-              className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition-colors ${
-                drawerOpen
-                  ? 'bg-[var(--pink)] text-[var(--white)]'
-                  : 'bg-[var(--cream)] text-[var(--ink)] hover:bg-[var(--pink-soft)] hover:text-[var(--pink)]'
-              }`}
-            >
-              {drawerOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <MessageSquare className="w-3 h-3" />}
-            </button>
-          )}
-
-          {/* Close Pill */}
-          <button
-            type="button"
-            onClick={handleCloseOverlay}
-            aria-label="Close Metro AI"
-            className="w-7 h-7 rounded-full bg-[var(--cream)] text-[var(--muted)] hover:bg-[var(--red-soft)] hover:text-[var(--red)] flex items-center justify-center shrink-0 transition-colors"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        {/* Expandable Session History & Type Drawer (Live Map bar) */}
-        {drawerOpen && routePath === '/map' && (
-          <div className="pointer-events-auto max-w-[404px] w-full rounded-[20px] bg-[var(--white)] border border-[var(--line)] shadow-[var(--shadow-hard)] overflow-hidden flex flex-col gt-sheet-rise">
-            <div className="px-3.5 py-2 bg-[var(--cream)] border-b border-[var(--line)] flex items-center justify-between gap-2">
-              <div className="min-w-0 flex-1">
-                <div className="text-[11px] font-extrabold text-[var(--ink)] uppercase tracking-wider">
-                  Metro AI Session
-                </div>
-                {activeTripSummary ? (
-                  <div className="text-[10px] font-semibold text-[var(--muted)] truncate">
-                    {activeTripSummary}
-                  </div>
-                ) : (
-                  <div className="text-[10px] font-semibold text-[var(--muted)]">
-                    Pune Metro (Blue · Purple · Pink) &amp; PMPML
-                  </div>
-                )}
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                {activeTripSummary && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      touchActivity();
-                      endActiveTrip();
-                    }}
-                    className="px-2.5 py-1 rounded-full bg-[var(--red-soft)] text-[var(--red)] text-[10px] font-extrabold inline-flex items-center gap-1 hover:opacity-90"
-                  >
-                    <CircleStop className="w-3.5 h-3.5" />
-                    <span>{lang === 'mr' ? 'प्रवास संपवा' : lang === 'hi' ? 'यात्रा समाप्त' : 'End Trip'}</span>
-                  </button>
-                )}
-                {!liveConnected && !liveConnecting && (
-                  <button
-                    type="button"
-                    onClick={() => void startLiveVoice('plan')}
-                    className="px-2.5 py-1 rounded-full bg-[var(--pink-soft)] text-[var(--pink)] text-[10px] font-extrabold inline-flex items-center gap-1"
-                  >
-                    <Mic className="w-3 h-3" />
-                    <span>Speak</span>
-                  </button>
-                )}
-                {metroAiHistory.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      touchActivity();
-                      clearMetroAiHistory();
-                      setInputTranscript('');
-                      setAssistantReply('');
-                    }}
-                    aria-label="Clear session chat"
-                    className="w-7 h-7 rounded-full text-[var(--muted)] hover:text-[var(--red)] hover:bg-[var(--red-soft)] flex items-center justify-center"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div
-              ref={historyScrollRef}
-              className="px-3 py-2.5 flex flex-col gap-2 max-h-[210px] overflow-y-auto bg-[var(--white)]"
-            >
-              {metroAiHistory.length === 0 && !inputTranscript.trim() && !assistantReply.trim() ? (
-                <p className="text-xs font-semibold text-[var(--muted)] text-center py-3 m-0">
-                  Ask Metro AI about any Pune Metro line, station interchange, PMPML bus, or destination.
-                </p>
-              ) : (
-                <>
-                  {metroAiHistory.map((item) => (
-                    <div
-                      key={item.id}
-                      className={`flex ${item.role === 'user' ? 'justify-end' : 'justify-start'}`}
-                    >
-                      <div
-                        className={`max-w-[85%] rounded-[14px] px-3 py-2 text-xs leading-snug ${
-                          item.role === 'user'
-                            ? 'bg-[var(--pink)] text-[var(--white)] font-bold rounded-br-[4px]'
-                            : 'bg-[var(--cream)] text-[var(--ink)] border border-[var(--line)] font-semibold rounded-bl-[4px]'
-                        }`}
-                      >
-                        <div className="flex items-start gap-2">
-                          <span className="break-words">{item.text}</span>
-                          {item.role === 'assistant' && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                touchActivity();
-                                void speakWithGeminiOrBrowser({ text: item.text, lang });
-                              }}
-                              aria-label={t.speakAloudBtn}
-                              className="w-6 h-6 rounded-full bg-[var(--pink-soft)] text-[var(--pink)] flex items-center justify-center shrink-0 mt-0.5"
-                            >
-                              <Volume2 className="w-3 h-3" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                  {inputTranscript.trim() && (
-                    <div className="flex justify-end">
-                      <div className="max-w-[85%] rounded-[14px] rounded-br-[4px] px-3 py-2 text-xs leading-snug bg-[var(--pink)]/90 text-[var(--white)] font-bold flex items-center gap-1.5">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--white)] animate-pulse shrink-0" />
-                        <span className="break-words">{inputTranscript.trim()}</span>
-                      </div>
-                    </div>
-                  )}
-                  {assistantReply.trim() && (
-                    <div className="flex justify-start">
-                      <div className="max-w-[85%] rounded-[14px] rounded-bl-[4px] px-3 py-2 text-xs leading-snug bg-[var(--cream)] text-[var(--ink)] border border-[var(--pink)]/35 font-semibold flex items-start gap-2">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--pink)] animate-pulse shrink-0 mt-1.5" />
-                        <span className="break-words">{assistantReply.trim()}</span>
-                      </div>
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void runTextCommand(promptText);
-              }}
-              className="p-2 bg-[var(--cream)] border-t border-[var(--line)] flex items-center gap-1.5"
-            >
-              <input
-                type="text"
-                value={promptText}
-                onChange={(e) => {
-                  touchActivity();
-                  setPromptText(e.target.value);
-                }}
-                placeholder={t.takuOrbPlaceholder}
-                aria-label={t.takuOrbLabel}
-                className="gt-input flex-1 !min-h-[40px] !py-1.5 text-xs bg-[var(--white)]"
-              />
-              <button
-                type="submit"
-                disabled={busy || promptText.trim().length < 2}
-                aria-label="Send to Metro AI"
-                className="min-h-[40px] px-3.5 rounded-[12px] bg-[var(--pink)] text-[var(--white)] inline-flex items-center justify-center disabled:opacity-50"
-              >
-                {busy ? (
-                  <span className="w-4 h-4 rounded-full border-2 border-[var(--white)] border-t-transparent animate-spin" />
-                ) : (
-                  <Send className="w-4 h-4" />
-                )}
-              </button>
-            </form>
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  // 2) CLEAN MINIMAL LIGHT METRO AI CHAT ROOM — Home / Plan / Trips / Support / Report
+  // CLEAN MINIMAL LIGHT METRO AI CHAT ROOM
   return (
     <div
       role="dialog"
@@ -1264,7 +992,7 @@ export const MetroAiOverlay: React.FC = () => {
               }
             }}
             aria-label={liveConnected ? t.liveVoiceStop : t.liveVoiceStart}
-            className="gt-float-slow w-10 h-10 rounded-full bg-[var(--cream)] border border-[var(--line)] flex items-center justify-center shrink-0 focus-visible:outline-none hover:border-[var(--pink)]/50 transition-colors"
+            className="gt-float-slow w-10 h-10 rounded-full bg-gradient-to-b from-[var(--white)] to-[var(--pink-soft)] border border-[var(--pink)]/35 flex items-center justify-center shrink-0 overflow-hidden shadow-sm focus-visible:outline-none hover:border-[var(--pink)] transition-colors"
           >
             <TakuMascot variant={takuVariant} size="xs" className="w-7 h-7" />
           </button>
@@ -1275,25 +1003,30 @@ export const MetroAiOverlay: React.FC = () => {
                 {t.metroAiBtn}
               </h2>
               <span
-                className={`text-[11px] font-bold ${
-                  liveConnected || metroAiSpeaking
+                className={`text-[11px] font-bold inline-flex items-center gap-1.5 ${
+                  liveConnected || metroAiSpeaking || isThinking
                     ? 'text-[var(--pink)]'
                     : liveConnecting
                       ? 'text-[var(--orange-ink)]'
                       : 'text-[var(--muted)]'
                 }`}
               >
-                · {statusBadgeText}
+                <span>· {statusBadgeText}</span>
+                {isThinking && (
+                  <span className="inline-flex items-center gap-1" aria-hidden="true">
+                    {[0, 1, 2].map((dotIdx) => (
+                      <span
+                        key={dotIdx}
+                        className="w-1.5 h-1.5 rounded-full bg-[var(--pink)] gt-dot-wave"
+                        style={{ animationDelay: `${dotIdx * 160}ms` }}
+                      />
+                    ))}
+                  </span>
+                )}
               </span>
             </div>
             <p className="text-[11px] font-medium text-[var(--muted)] truncate m-0 mt-0.5">
-              {liveConnecting
-                ? 'Connecting voice…'
-                : metroAiSpeaking
-                  ? 'Speaking…'
-                  : liveConnected
-                    ? t.listeningLive
-                    : 'Pune Metro & PMPML'}
+              Pune Metro &amp; PMPML
             </p>
           </div>
         </div>
@@ -1320,7 +1053,7 @@ export const MetroAiOverlay: React.FC = () => {
               touchActivity();
               setMetroAiMinimized(true);
             }}
-            aria-label="Minimize Metro AI to top capsule"
+            aria-label="Run Metro AI in background"
             className="w-9 h-9 rounded-full bg-[var(--cream)] text-[var(--ink)] hover:bg-[var(--track)] flex items-center justify-center transition-colors"
           >
             <Minimize2 className="w-4 h-4" />
@@ -1353,10 +1086,9 @@ export const MetroAiOverlay: React.FC = () => {
                 touchActivity();
                 endActiveTrip();
               }}
-              className="min-h-[30px] px-2.5 py-1 rounded-full bg-[var(--red-soft)] text-[var(--red)] text-[11px] font-extrabold shrink-0 inline-flex items-center gap-1 hover:opacity-90 active:scale-95 transition-all"
+              className="gt-btn-end-trip min-h-[32px] px-3.5 py-1 rounded-[10px] text-[11px] shrink-0 inline-flex items-center justify-center"
             >
-              <CircleStop className="w-3.5 h-3.5" />
-              <span>{lang === 'mr' ? 'प्रवास संपवा' : lang === 'hi' ? 'यात्रा समाप्त' : 'End Trip'}</span>
+              {lang === 'mr' ? 'प्रवास संपवा' : lang === 'hi' ? 'यात्रा समाप्त' : 'End Trip'}
             </button>
           </div>
         )}
@@ -1453,99 +1185,85 @@ export const MetroAiOverlay: React.FC = () => {
           </>
         )}
 
-        {/* Live In-Progress Bubble */}
-        {busy && (
-          <div className="flex items-center gap-2 justify-start">
-            <div className="rounded-[18px] rounded-bl-[6px] bg-[var(--white)] border border-[var(--line)] px-3.5 py-2.5 inline-flex items-center gap-2 text-xs font-semibold text-[var(--muted)]">
-              <span className="w-3.5 h-3.5 rounded-full border-2 border-[var(--pink)] border-t-transparent animate-spin" />
+        {/* Right-Side 3-Dot Floating Wave Thinking Indicator */}
+        {isThinking && (
+          <div className="flex items-center justify-end" role="status" aria-live="polite">
+            <div className="rounded-[18px] rounded-br-[6px] bg-[var(--white)] border border-[var(--pink)]/25 shadow-[var(--shadow-hard-small)] px-4 py-2.5 inline-flex items-center gap-3 text-xs font-semibold text-[var(--muted)]">
               <span>
-                {lang === 'mr'
-                  ? 'मार्ग तयार करत आहे…'
-                  : lang === 'hi'
-                    ? 'रूट तैयार हो रहा है…'
-                    : 'Planning your route…'}
+                {busy
+                  ? lang === 'mr'
+                    ? 'मार्ग तयार करत आहे'
+                    : lang === 'hi'
+                      ? 'रूट तैयार हो रहा है'
+                      : 'Thinking'
+                  : lang === 'mr'
+                    ? 'विचार करत आहे'
+                    : lang === 'hi'
+                      ? 'सोच रहा है'
+                      : 'Thinking'}
+              </span>
+              <span className="inline-flex items-center gap-1.5 pt-0.5" aria-hidden="true">
+                {[0, 1, 2].map((dotIdx) => (
+                  <span
+                    key={dotIdx}
+                    className="w-2 h-2 rounded-full bg-[var(--pink)] gt-dot-wave"
+                    style={{ animationDelay: `${dotIdx * 160}ms` }}
+                  />
+                ))}
               </span>
             </div>
           </div>
         )}
       </div>
 
-      {/* Clean Minimal Bottom Composer with Animated Zigzag Listening Strip + Live Mic + Input */}
-      <footer className="shrink-0 bg-[var(--white)] border-t border-[var(--line)] px-3.5 py-2.5 flex flex-col gap-2">
-        {(liveConnected || metroAiSpeaking) && (
-          <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-full bg-[var(--pink-soft)]/70 border border-[var(--pink)]/20">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="w-2 h-2 rounded-full bg-[var(--pink)] animate-pulse shrink-0" />
-              <span className="text-[11px] font-extrabold text-[var(--pink)] truncate">
-                {metroAiSpeaking
-                  ? lang === 'mr'
-                    ? 'मेट्रो AI बोलत आहे…'
-                    : lang === 'hi'
-                      ? 'मेट्रो AI बोल रहा है…'
-                      : 'Metro AI speaking…'
-                  : t.listeningLive}
-              </span>
-            </div>
-            <ListeningZigzagWave
-              active={liveConnected || metroAiSpeaking}
-              level={metroAiSpeaking ? 0.72 : micLevel}
-            />
-          </div>
-        )}
-
-        <div className="flex items-center gap-2">
-          <div className="relative flex items-center justify-center shrink-0">
-            {(liveConnected || metroAiSpeaking) && (
-              <>
-                <span
-                  className="absolute inset-0 rounded-full bg-[var(--pink)]/28 gt-pulse-ring pointer-events-none"
-                  aria-hidden="true"
-                />
-                <span
-                  className="absolute -inset-1 rounded-full bg-[var(--pink)]/18 pointer-events-none transition-transform duration-75"
-                  style={{
-                    transform: `scale(${(1 + Math.min(0.45, (metroAiSpeaking ? 0.6 : micLevel) * 0.55)).toFixed(2)})`,
-                  }}
-                  aria-hidden="true"
-                />
-              </>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                touchActivity();
-                if (liveConnected || liveConnecting) {
-                  stopLiveVoice();
-                } else {
-                  void startLiveVoice('plan');
-                }
+      {/* Clean Minimal Bottom Composer (No Waveform Strip, Subtle Low-Intensity Mic Pulse) */}
+      <footer className="shrink-0 bg-[var(--white)] border-t border-[var(--line)] px-3.5 py-2.5 flex items-center gap-2">
+        <div className="relative flex items-center justify-center shrink-0">
+          {(liveConnected || metroAiSpeaking) && (
+            <span
+              className="absolute -inset-0.5 rounded-full bg-[var(--pink)]/20 pointer-events-none transition-transform duration-150"
+              style={{
+                transform: `scale(${(1 + Math.min(0.14, (metroAiSpeaking ? 0.35 : micLevel) * 0.16)).toFixed(2)})`,
               }}
-              aria-label={liveConnected ? t.liveVoiceStop : t.liveVoiceStart}
-              className={`relative z-10 w-11 h-11 rounded-full flex items-center justify-center shrink-0 active:scale-95 transition-all ${
-                liveConnected || metroAiSpeaking
-                  ? 'bg-[var(--pink)] text-[var(--white)] shadow-[var(--shadow-hard-pink)]'
-                  : liveConnecting
-                    ? 'bg-[var(--yellow)] text-[var(--ink)]'
-                    : 'bg-[var(--cream)] text-[var(--ink)] border border-[var(--line)] hover:border-[var(--pink)]'
-              }`}
-            >
-              {liveConnected ? (
-                <Mic className="w-4.5 h-4.5" />
-              ) : liveConnecting ? (
-                <span className="w-4 h-4 rounded-full border-2 border-[var(--ink)] border-t-transparent animate-spin" />
-              ) : (
-                <MicOff className="w-4.5 h-4.5" />
-              )}
-            </button>
-          </div>
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void runTextCommand(promptText);
+              aria-hidden="true"
+            />
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              touchActivity();
+              if (liveConnected || liveConnecting) {
+                stopLiveVoice();
+              } else {
+                void startLiveVoice('plan');
+              }
             }}
-            className="flex-1 flex items-center gap-2 min-w-0"
+            aria-label={liveConnected ? t.liveVoiceStop : t.liveVoiceStart}
+            className={`relative z-10 w-11 h-11 rounded-full flex items-center justify-center shrink-0 active:scale-95 transition-all ${
+              liveConnected || metroAiSpeaking
+                ? 'bg-[var(--pink)] text-[var(--white)]'
+                : liveConnecting
+                  ? 'bg-[var(--yellow)] text-[var(--ink)]'
+                  : 'bg-[var(--cream)] text-[var(--ink)] border border-[var(--line)] hover:border-[var(--pink)]'
+            }`}
           >
+            {liveConnected ? (
+              <Mic className="w-4.5 h-4.5" />
+            ) : liveConnecting ? (
+              <span className="w-4 h-4 rounded-full border-2 border-[var(--ink)] border-t-transparent animate-spin" />
+            ) : (
+              <MicOff className="w-4.5 h-4.5" />
+            )}
+          </button>
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void runTextCommand(promptText);
+          }}
+          className="flex-1 flex items-center gap-2 min-w-0"
+        >
             <input
               type="text"
               value={promptText}
@@ -1570,7 +1288,6 @@ export const MetroAiOverlay: React.FC = () => {
               )}
             </button>
           </form>
-        </div>
       </footer>
     </div>
   );

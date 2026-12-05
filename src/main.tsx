@@ -4,14 +4,15 @@ import App from './App.tsx';
 import './index.css';
 
 // Prevent Chromium's benign ResizeObserver loop notification when third-party
-// map canvases (Google Maps / Leaflet) or preview iframes resize mid-frame.
-if (typeof window !== 'undefined') {
+// map canvases (Google Maps / Leaflet) or camera/preview containers resize mid-frame.
+if (typeof window !== 'undefined' && !(window as unknown as { __gtRoPatched?: boolean }).__gtRoPatched) {
+  (window as unknown as { __gtRoPatched?: boolean }).__gtRoPatched = true;
   window.addEventListener(
     'error',
     (event) => {
       if (
-        event.message === 'ResizeObserver loop completed with undelivered notifications.' ||
-        event.message === 'ResizeObserver loop limit exceeded'
+        event.message?.includes('ResizeObserver loop completed with undelivered notifications') ||
+        event.message?.includes('ResizeObserver loop limit exceeded')
       ) {
         event.stopImmediatePropagation();
         event.preventDefault();
@@ -24,20 +25,20 @@ if (typeof window !== 'undefined') {
   if (typeof NativeResizeObserver === 'function') {
     window.ResizeObserver = class DeferredResizeObserver extends NativeResizeObserver {
       constructor(callback: ResizeObserverCallback) {
-        let rafId = 0;
+        let timerId: number | null = null;
         const pendingByTarget = new Map<Element, ResizeObserverEntry>();
         super((entries, observer) => {
           for (const entry of entries) {
             pendingByTarget.set(entry.target, entry);
           }
-          if (rafId) cancelAnimationFrame(rafId);
-          rafId = window.requestAnimationFrame(() => {
-            rafId = 0;
+          if (timerId !== null) window.clearTimeout(timerId);
+          timerId = window.setTimeout(() => {
+            timerId = null;
             if (pendingByTarget.size === 0) return;
             const batch = Array.from(pendingByTarget.values());
             pendingByTarget.clear();
             callback(batch, observer);
-          });
+          }, 0);
         });
         const origUnobserve = this.unobserve.bind(this);
         this.unobserve = (target: Element) => {
@@ -46,9 +47,9 @@ if (typeof window !== 'undefined') {
         };
         const origDisconnect = this.disconnect.bind(this);
         this.disconnect = () => {
-          if (rafId) {
-            cancelAnimationFrame(rafId);
-            rafId = 0;
+          if (timerId !== null) {
+            window.clearTimeout(timerId);
+            timerId = null;
           }
           pendingByTarget.clear();
           origDisconnect();

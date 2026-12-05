@@ -6,16 +6,12 @@ import {
   ShieldCheck,
   Volume2,
   AlertTriangle,
-  Keyboard,
-  Mic,
-  ScanEye,
-  Loader2,
-  PhoneOff,
-  CircleStop,
+  Play,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { TakuMascot } from '../components/TakuMascot';
 import { blurFacesOnDevice } from '../lib/privacyBlur';
-import { speakWithGeminiOrBrowser } from '../lib/audio';
+import { speakWithGeminiOrBrowser, stopActiveSpeech } from '../lib/audio';
 
 interface SignGuideResult {
   sign_text: string;
@@ -46,8 +42,11 @@ export const GuideCamera: React.FC = () => {
     setMetroAiOpen,
     metroAiLiveActive,
     metroAiSpeaking,
+    metroAiThinking,
     metroAiCaption,
     metroAiUserTranscript,
+    metroAiHistory,
+    appendMetroAiMessage,
     sendLiveVisionFrame,
     showToast,
   } = useApp();
@@ -56,8 +55,7 @@ export const GuideCamera: React.FC = () => {
   const [cameraDenied, setCameraDenied] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [speakingFallback, setSpeakingFallback] = useState(false);
-  const [typeModalOpen, setTypeModalOpen] = useState(false);
-  const [manualText, setManualText] = useState('');
+  const [aiPaused, setAiPaused] = useState(false);
   const [guideResult, setGuideResult] = useState<SignGuideResult | null>(null);
   const [facesBlurredCount, setFacesBlurredCount] = useState(0);
 
@@ -65,6 +63,7 @@ export const GuideCamera: React.FC = () => {
   const streamRef = useRef<MediaStream | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const lastAutoScanMsRef = useRef<number>(0);
   const processingFrameRef = useRef<boolean>(false);
 
@@ -113,10 +112,23 @@ export const GuideCamera: React.FC = () => {
   }, []);
 
   const handleCutCamera = useCallback(() => {
+    stopActiveSpeech();
     stopCameraTracks();
     setMetroAiOpen(false);
     navigate('/');
   }, [navigate, setMetroAiOpen, stopCameraTracks]);
+
+  const handleToggleAiPause = useCallback(() => {
+    if (aiPaused) {
+      setAiPaused(false);
+      openMetroAiSession({ autoMic: true, mode: 'guide' });
+    } else {
+      setAiPaused(true);
+      setSpeakingFallback(false);
+      stopActiveSpeech();
+      setMetroAiOpen(false);
+    }
+  }, [aiPaused, openMetroAiSession, setMetroAiOpen]);
 
   const startCamera = useCallback(async () => {
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -141,7 +153,7 @@ export const GuideCamera: React.FC = () => {
       setCameraActive(true);
     } catch {
       setCameraDenied(true);
-      showToast('Camera unavailable — upload a photo, type what you see, or talk to Metro AI.');
+      showToast('Camera unavailable — upload a sign photo or speak to Metro AI.');
     }
   }, [showToast]);
 
@@ -167,6 +179,18 @@ export const GuideCamera: React.FC = () => {
     // Run once when entering Camera Guide
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Auto-scroll floating Metro AI chat window to latest reply (deferred via rAF)
+  const isThinking = analyzing || metroAiThinking;
+  useEffect(() => {
+    const rafId = window.requestAnimationFrame(() => {
+      const el = chatScrollRef.current;
+      if (el) {
+        el.scrollTop = el.scrollHeight;
+      }
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [metroAiHistory.length, metroAiCaption, metroAiUserTranscript, guideResult, isThinking]);
 
   // Capture & blur faces on-device before transmitting frame
   const captureBlurredFrame = useCallback(async (): Promise<{
@@ -203,9 +227,9 @@ export const GuideCamera: React.FC = () => {
     return { blob: blurred.blob, base64Jpeg, facesBlurred: blurred.facesBlurred };
   }, []);
 
-  // Live background vision loop: blurs faces on-device, streams <= 1 FPS JPEG to Metro AI
+  // Live background vision loop: blurs faces on-device, streams <= 1 FPS JPEG to Metro AI (halted while paused)
   useEffect(() => {
-    if (!cameraActive) return;
+    if (!cameraActive || aiPaused) return;
 
     const timer = window.setInterval(async () => {
       if (processingFrameRef.current) return;
@@ -240,6 +264,7 @@ export const GuideCamera: React.FC = () => {
     return () => window.clearInterval(timer);
   }, [
     cameraActive,
+    aiPaused,
     metroAiLiveActive,
     metroAiSpeaking,
     sendLiveVisionFrame,
@@ -247,7 +272,7 @@ export const GuideCamera: React.FC = () => {
     activeTripSummary,
   ]);
 
-  // One-shot sign/scene analysis via Metro AI (/api/sign)
+  // One-shot sign analysis via Metro AI (/api/sign) for uploaded photos
   const runMetroAiSignRead = async (payload: { blob?: Blob; signText?: string }) => {
     if (!payload.blob && !payload.signText?.trim()) return;
     setAnalyzing(true);
@@ -271,34 +296,21 @@ export const GuideCamera: React.FC = () => {
         throw new Error(data.error || 'Could not read sign right now.');
       }
       setGuideResult(data.guide);
-      if (data.guide.spoken_guidance && !metroAiSpeaking) {
-        setSpeakingFallback(true);
-        void speakWithGeminiOrBrowser({
-          text: data.guide.spoken_guidance,
-          lang,
-        }).finally(() => setSpeakingFallback(false));
+      if (data.guide.spoken_guidance) {
+        appendMetroAiMessage('assistant', data.guide.spoken_guidance);
+        if (!metroAiSpeaking) {
+          setSpeakingFallback(true);
+          void speakWithGeminiOrBrowser({
+            text: data.guide.spoken_guidance,
+            lang,
+          }).finally(() => setSpeakingFallback(false));
+        }
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Could not guide right now.');
     } finally {
       setAnalyzing(false);
     }
-  };
-
-  const handleScanAroundMe = async () => {
-    if (analyzing) return;
-    const captured = await captureBlurredFrame();
-    if (!captured) {
-      showToast(
-        lang === 'mr'
-          ? 'कॅमेरा तयार होत आहे… पुन्हा प्रयत्न करा'
-          : lang === 'hi'
-            ? 'कैमरा तैयार हो रहा है… फिर कोशिश करें'
-            : 'Camera warming up — tap again in a second'
-      );
-      return;
-    }
-    await runMetroAiSignRead({ blob: captured.blob });
   };
 
   const handleUploadFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -322,15 +334,247 @@ export const GuideCamera: React.FC = () => {
     }
   };
 
-  const activeCaption = metroAiCaption || guideResult?.spoken_guidance || '';
-  const isSpeaking = metroAiSpeaking || speakingFallback;
+  const isSpeaking = !aiPaused && (metroAiSpeaking || speakingFallback);
+  const recentMessages = metroAiHistory.slice(-2);
+  const takuVariant = isSpeaking
+    ? 'pink-happy'
+    : !aiPaused && metroAiLiveActive
+      ? 'listening'
+      : 'pink-happy';
 
   const endTripLabel =
     lang === 'mr' ? 'प्रवास संपवा' : lang === 'hi' ? 'यात्रा समाप्त' : 'End Trip';
-  const cutLabel = lang === 'mr' ? 'कट करा' : lang === 'hi' ? 'कट करें' : 'Cut';
+
+  const topStatusText = aiPaused
+    ? lang === 'mr'
+      ? 'थांबवले · सुरू करा'
+      : lang === 'hi'
+        ? 'रुका हुआ · शुरू करें'
+        : 'Paused · Tap to talk'
+    : isThinking
+      ? lang === 'mr'
+        ? 'विचार करत आहे'
+        : lang === 'hi'
+          ? 'सोच रहा है'
+          : 'Thinking'
+      : isSpeaking
+        ? lang === 'mr'
+          ? 'बोलत आहे · थांबवा'
+          : lang === 'hi'
+            ? 'बोल रहा है · रोकें'
+            : 'Speaking · Tap to pause'
+        : metroAiLiveActive
+          ? lang === 'mr'
+            ? 'ऐकत आहे · थांबवा'
+            : lang === 'hi'
+              ? 'सुन रहा है · रोकें'
+              : 'Hearing · Tap to pause'
+          : lang === 'mr'
+            ? 'सुरू होत आहे…'
+            : lang === 'hi'
+              ? 'शुरू हो रहा है…'
+              : 'Connecting…';
+
+  // Top Metro AI Hearing Pill (Tap to Pause / Tap Again to Resume Talking)
+  const renderMetroAiTopPill = () => (
+    <button
+      type="button"
+      onClick={handleToggleAiPause}
+      aria-pressed={!aiPaused}
+      aria-live="polite"
+      aria-label={`${t.metroAiBtn} — ${topStatusText}`}
+      className="pl-1.5 pr-3.5 py-1.5 rounded-full bg-[var(--navy-deep)]/88 text-[var(--white)] border border-[var(--white)]/22 backdrop-blur-md inline-flex items-center gap-2.5 shadow-[var(--shadow-hard)] min-w-0 text-left active:scale-95 transition-transform [contain:layout_style]"
+    >
+      {/* Animated Metro AI Logo with Speaking/Hearing Pulse Halo */}
+      <div className="relative w-8 h-8 flex items-center justify-center shrink-0">
+        {!aiPaused && (isSpeaking || metroAiLiveActive) && (
+          <span
+            aria-hidden="true"
+            className={`absolute inset-0 rounded-full gt-pulse-ring pointer-events-none ${
+              isSpeaking ? 'bg-[var(--pink-mid)]/55' : 'bg-[var(--green-halo)]/40'
+            }`}
+          />
+        )}
+        <span className="relative z-10 w-8 h-8 rounded-full bg-gradient-to-b from-[var(--white)] to-[var(--pink-soft)] border-[1.5px] border-[var(--pink-mid)]/80 flex items-center justify-center shadow-sm overflow-hidden">
+          <TakuMascot variant={takuVariant} size="xs" className="w-6 h-6" />
+        </span>
+      </div>
+
+      {/* Label + Live Status */}
+      <div className="min-w-0 leading-tight">
+        <div className="text-[11.5px] font-extrabold text-[var(--white)] truncate">
+          {t.metroAiBtn}
+        </div>
+        <div className="text-[10px] font-semibold text-[var(--pink-cheek)] truncate">
+          {topStatusText}
+        </div>
+      </div>
+
+      {/* Paused Play Indicator OR Speaking/Hearing Wave Bars OR 3-Dot Floating Thinking Wave */}
+      <div className="flex items-center shrink-0 pl-0.5" aria-hidden="true">
+        {aiPaused ? (
+          <span className="w-5 h-5 rounded-full bg-[var(--pink)] text-[var(--white)] inline-flex items-center justify-center">
+            <Play className="w-2.5 h-2.5 fill-current ml-0.5" />
+          </span>
+        ) : isThinking ? (
+          <div className="inline-flex items-center gap-1">
+            {[0, 1, 2].map((dotIdx) => (
+              <span
+                key={dotIdx}
+                className="w-1.5 h-1.5 rounded-full bg-[var(--pink-cheek)] gt-dot-wave"
+                style={{ animationDelay: `${dotIdx * 160}ms` }}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="flex items-center gap-[2.5px] h-4">
+            {[0, 1, 2, 3].map((i) => (
+              <span
+                key={i}
+                className={`w-[2.5px] rounded-full ${
+                  isSpeaking
+                    ? 'bg-[var(--pink-cheek)] gt-eq-bar h-4'
+                    : metroAiLiveActive
+                      ? 'bg-[var(--green-halo)] gt-eq-bar h-3'
+                      : 'bg-[var(--yellow)] h-1.5'
+                }`}
+                style={{ animationDelay: `${i * 95}ms` }}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    </button>
+  );
+
+  // Small Auto-Sizing Floating Metro AI Chat Window (Zero Mic/Text Controls — Pure Live AI Chat UI)
+  const renderFloatingAiChatWindow = () => {
+    const hasConversation =
+      recentMessages.length > 0 ||
+      Boolean(metroAiUserTranscript.trim()) ||
+      Boolean(metroAiCaption.trim()) ||
+      Boolean(guideResult?.active_warning) ||
+      isThinking;
+
+    return (
+      <section
+        aria-label="Metro AI Live Camera Replies"
+        className="relative z-20 mx-3 mb-3 shrink-0 rounded-[18px] bg-[var(--cream)]/92 backdrop-blur-md border border-[var(--line)] shadow-[0_10px_26px_rgba(22,22,34,0.22)] overflow-hidden transition-all duration-200 [contain:layout_style]"
+      >
+        <div
+          ref={chatScrollRef}
+          aria-live="polite"
+          className="max-h-[126px] overflow-y-auto gt-no-scrollbar px-2.5 py-2 flex flex-col gap-1.5"
+        >
+          {!hasConversation ? (
+            <div className="flex items-end justify-start">
+              <div className="rounded-[14px] rounded-bl-[5px] bg-[var(--white)] border border-[var(--line)] px-3 py-1.5 text-[11.5px] font-medium text-[var(--muted)] leading-snug">
+                {lang === 'mr'
+                  ? 'पाटीकडे कॅमेरा धरा — Metro AI पाहून आणि ऐकून इथे उत्तर देईल.'
+                  : lang === 'hi'
+                    ? 'साइन की ओर कैमरा दिखाएं — Metro AI देखकर और सुनकर यहाँ जवाब देगा।'
+                    : 'Point at any sign — Metro AI watches, listens, and replies here.'}
+              </div>
+            </div>
+          ) : (
+            <>
+              {recentMessages.map((item) => (
+                <div
+                  key={item.id}
+                  className={`flex items-end gap-1.5 ${
+                    item.role === 'user' ? 'justify-end' : 'justify-start'
+                  }`}
+                >
+                  <div
+                    className={`max-w-[88%] rounded-[15px] px-3 py-1.5 text-[12px] leading-snug ${
+                      item.role === 'user'
+                        ? 'bg-[var(--pink)] text-[var(--white)] font-semibold rounded-br-[5px]'
+                        : 'bg-[var(--white)] text-[var(--ink)] border border-[var(--line)] font-medium rounded-bl-[5px]'
+                    }`}
+                  >
+                    <div className="flex items-start gap-1.5">
+                      <span className="break-words">{item.text}</span>
+                      {item.role === 'assistant' && (
+                        <button
+                          type="button"
+                          onClick={() => void speakWithGeminiOrBrowser({ text: item.text, lang })}
+                          aria-label={t.speakAloudBtn}
+                          className="w-5 h-5 rounded-full bg-[var(--cream)] text-[var(--muted)] hover:bg-[var(--pink-soft)] hover:text-[var(--pink)] flex items-center justify-center shrink-0 mt-0.5 transition-colors"
+                        >
+                          <Volume2 className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+
+              {/* Live Streaming User Voice Bubble */}
+              {metroAiUserTranscript.trim() && (
+                <div className="flex items-end justify-end">
+                  <div className="max-w-[88%] rounded-[15px] rounded-br-[5px] px-3 py-1.5 text-[12px] leading-snug bg-[var(--pink)] text-[var(--white)] font-semibold flex items-start gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--yellow)] animate-pulse shrink-0 mt-1.5" />
+                    <span className="break-words">{metroAiUserTranscript.trim()}</span>
+                  </div>
+                </div>
+              )}
+
+              {/* Live Streaming Metro AI Vision & Voice Reply Bubble */}
+              {metroAiCaption.trim() && (
+                <div className="flex items-end justify-start">
+                  <div className="max-w-[88%] rounded-[15px] rounded-bl-[5px] px-3 py-1.5 text-[12px] leading-snug bg-[var(--white)] text-[var(--ink)] border border-[var(--pink)]/35 font-medium flex items-start gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--pink)] animate-pulse shrink-0 mt-1.5" />
+                    <span className="break-words">{metroAiCaption.trim()}</span>
+                  </div>
+                </div>
+              )}
+
+              {/* Active Exit Warning Strip if Sign Read Found One */}
+              {guideResult?.active_warning && (
+                <div className="rounded-[10px] bg-[var(--yellow-soft)] border border-[var(--orange)]/35 px-2.5 py-1 text-[11px] font-bold text-[var(--ink)] flex items-center gap-1.5">
+                  <AlertTriangle className="w-3 h-3 text-[var(--orange-ink)] shrink-0" />
+                  <span className="truncate">{guideResult.active_warning}</span>
+                </div>
+              )}
+
+              {/* Right-Side 3-Dot Floating Wave Thinking Indicator */}
+              {isThinking && (
+                <div className="flex items-center justify-end" role="status" aria-live="polite">
+                  <div className="rounded-[15px] rounded-br-[5px] bg-[var(--white)] border border-[var(--pink)]/25 shadow-[var(--shadow-hard-small)] px-3 py-1.5 inline-flex items-center gap-2 text-[11px] font-semibold text-[var(--muted)]">
+                    <span>
+                      {analyzing
+                        ? lang === 'mr'
+                          ? 'पाटी वाचत आहे'
+                          : lang === 'hi'
+                            ? 'साइन पढ़ रहा है'
+                            : 'Reading sign'
+                        : lang === 'mr'
+                          ? 'विचार करत आहे'
+                          : lang === 'hi'
+                            ? 'सोच रहा है'
+                            : 'Thinking'}
+                    </span>
+                    <span className="inline-flex items-center gap-1 pt-0.5" aria-hidden="true">
+                      {[0, 1, 2].map((dotIdx) => (
+                        <span
+                          key={dotIdx}
+                          className="w-1.5 h-1.5 rounded-full bg-[var(--pink)] gt-dot-wave"
+                          style={{ animationDelay: `${dotIdx * 160}ms` }}
+                        />
+                      ))}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </section>
+    );
+  };
 
   return (
-    <div className="h-full min-h-0 relative bg-[var(--slate)] overflow-hidden">
+    <div className="h-full min-h-0 relative bg-[var(--slate)] overflow-hidden flex flex-col justify-between">
       {/* Always-mounted video element so rear camera stream renders instantly without re-mount delay */}
       <video
         ref={videoRef}
@@ -342,69 +586,27 @@ export const GuideCamera: React.FC = () => {
 
       {cameraActive ? (
         <>
-          {/* Minimal Floating Header: Close X + Metro AI Live Pill + End Trip & Privacy */}
-          <div className="relative z-10 px-3.5 pt-3.5 flex items-center justify-between gap-2">
+          {/* Minimal Floating Top Bar: Close X + Animated Metro AI Hearing Pill + Luxury End Trip */}
+          <div className="relative z-10 px-3 pt-3 flex items-center justify-between gap-2 shrink-0">
             <button
               type="button"
               onClick={handleCutCamera}
               aria-label={t.navHome}
-              className="gt-icon-btn !bg-[var(--ink)]/75 !text-[var(--white)] !border-[var(--white)]/20 backdrop-blur-md"
+              className="gt-icon-btn !w-10 !h-10 !bg-[var(--ink)]/75 !text-[var(--white)] !border-[var(--white)]/20 backdrop-blur-md"
             >
               <X className="w-5 h-5" />
             </button>
 
-            <div
-              role="status"
-              aria-live="polite"
-              className="px-3.5 py-2 rounded-full bg-[var(--navy)]/85 text-[var(--white)] border border-[var(--white)]/18 backdrop-blur-md inline-flex items-center gap-2 shadow-[var(--shadow-hard-small)] min-w-0"
-            >
-              <div className="flex items-center gap-[2.5px] h-3.5 shrink-0" aria-hidden="true">
-                {[0, 1, 2, 3].map((i) => (
-                  <span
-                    key={i}
-                    className={`w-[2.5px] rounded-full ${
-                      isSpeaking
-                        ? 'bg-[var(--pink-cheek)] gt-eq-bar h-3.5'
-                        : metroAiLiveActive
-                          ? 'bg-[var(--green-halo)] gt-eq-bar h-3'
-                          : 'bg-[var(--yellow)] h-2'
-                    }`}
-                    style={{ animationDelay: `${i * 80}ms` }}
-                  />
-                ))}
-              </div>
-              <span className="text-xs font-extrabold whitespace-nowrap truncate">
-                {analyzing
-                  ? lang === 'mr'
-                    ? 'पाटी वाचत आहे…'
-                    : lang === 'hi'
-                      ? 'साइन पढ़ रहा है…'
-                      : 'Reading sign…'
-                  : isSpeaking
-                    ? lang === 'mr'
-                      ? 'Metro AI बोलत आहे…'
-                      : lang === 'hi'
-                        ? 'Metro AI बोल रहा है…'
-                        : 'Metro AI speaking…'
-                    : metroAiLiveActive
-                      ? lang === 'mr'
-                        ? 'Metro AI · बोला'
-                        : lang === 'hi'
-                          ? 'Metro AI · बोलें'
-                          : 'Metro AI · Speak anytime'
-                      : 'Starting Metro AI…'}
-              </span>
-            </div>
+            {renderMetroAiTopPill()}
 
             <div className="flex items-center gap-1.5 shrink-0">
               {hasActiveTrip && (
                 <button
                   type="button"
                   onClick={() => endActiveTrip()}
-                  className="min-h-[38px] px-3 rounded-full bg-[var(--red)] text-[var(--white)] border border-[var(--white)]/25 text-xs font-extrabold inline-flex items-center gap-1 shadow-[var(--shadow-hard-small)]"
+                  className="gt-btn-end-trip-glass min-h-[38px] px-3 rounded-[12px] text-[11px] inline-flex items-center justify-center"
                 >
-                  <CircleStop className="w-3.5 h-3.5" />
-                  <span>{endTripLabel}</span>
+                  {endTripLabel}
                 </button>
               )}
               <div
@@ -417,116 +619,49 @@ export const GuideCamera: React.FC = () => {
             </div>
           </div>
 
-          {/* Bottom Dock: Live Metro AI Caption + Read Sign & Red Cut Controls */}
-          <div className="absolute left-3.5 right-3.5 bottom-4 z-10 flex flex-col gap-2">
-            {(metroAiUserTranscript || activeCaption || guideResult?.active_warning) && (
-              <div
-                aria-live="polite"
-                className="rounded-[18px] bg-[var(--navy-deep)]/90 backdrop-blur-md border border-[var(--white)]/15 px-4 py-3 text-[var(--white)] shadow-[var(--shadow-hard)] space-y-1.5"
-              >
-                {metroAiUserTranscript && (
-                  <div className="text-[11px] font-semibold text-[var(--pink-cheek)] truncate">
-                    &ldquo;{metroAiUserTranscript}&rdquo;
-                  </div>
-                )}
-                {activeCaption && (
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="text-sm font-bold leading-snug text-[var(--white)] m-0 line-clamp-3">
-                      {activeCaption}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => void speakWithGeminiOrBrowser({ text: activeCaption, lang })}
-                      aria-label={t.speakAloudBtn}
-                      className="w-9 h-9 rounded-full bg-[var(--white)]/15 text-[var(--white)] inline-flex items-center justify-center shrink-0"
-                    >
-                      <Volume2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                )}
-                {guideResult?.active_warning && (
-                  <div className="text-[11px] font-extrabold text-[var(--yellow)] flex items-center gap-1.5 pt-0.5">
-                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">{guideResult.active_warning}</span>
-                  </div>
-                )}
-              </div>
-            )}
+          {/* Open Live Rear Camera Viewfinder Center Spacer */}
+          <div className="flex-1 min-h-0 pointer-events-none" />
 
-            <div className="flex items-center justify-center gap-2">
-              <button
-                type="button"
-                onClick={() => void handleScanAroundMe()}
-                disabled={analyzing}
-                className="min-h-[48px] px-4 rounded-full bg-[var(--pink)] text-[var(--white)] border border-[var(--white)]/25 text-xs font-extrabold inline-flex items-center gap-2 shadow-[var(--shadow-hard-pink)] active:scale-95 transition-transform"
-              >
-                {analyzing ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <ScanEye className="w-4 h-4" />
-                )}
-                <span>
-                  {lang === 'mr'
-                    ? 'Metro AI पाटी वाचा'
-                    : lang === 'hi'
-                      ? 'Metro AI साइन पढ़ें'
-                      : 'Ask Metro AI to Read Sign'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleCutCamera}
-                aria-label={cutLabel}
-                className="min-h-[48px] px-4 rounded-full bg-[var(--red)] text-[var(--white)] border border-[var(--white)]/25 text-xs font-extrabold inline-flex items-center gap-1.5 shadow-[var(--shadow-hard-small)] active:scale-95 transition-transform shrink-0"
-              >
-                <PhoneOff className="w-4 h-4" />
-                <span>{cutLabel}</span>
-              </button>
-            </div>
-          </div>
+          {/* Auto-Adjusting Floating Metro AI Reply Window */}
+          {renderFloatingAiChatWindow()}
         </>
       ) : (
         /* FALLBACK VIEW (briefly while camera opens OR if camera permission denied) */
-        <div className="h-full min-h-0 gt-slate-camera-surface flex flex-col justify-between overflow-hidden px-4 py-4">
-          <header className="flex items-center justify-between gap-2 shrink-0">
+        <div className="h-full min-h-0 gt-slate-camera-surface flex flex-col justify-between overflow-hidden">
+          <header className="flex items-center justify-between gap-2 px-3 pt-3 shrink-0">
             <button
               type="button"
               onClick={handleCutCamera}
               aria-label={t.navHome}
-              className="gt-icon-btn"
+              className="gt-icon-btn !w-10 !h-10"
             >
               <X className="w-5 h-5" />
             </button>
 
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[var(--pink)] text-[var(--white)] text-xs font-extrabold">
-              <Mic className="w-3.5 h-3.5" />
-              <span>{metroAiLiveActive ? 'Metro AI Live' : t.guideTitle}</span>
-            </div>
+            {renderMetroAiTopPill()}
 
             <div className="flex items-center gap-1.5 shrink-0">
               {hasActiveTrip && (
                 <button
                   type="button"
                   onClick={() => endActiveTrip()}
-                  className="min-h-[38px] px-2.5 rounded-full bg-[var(--red)] text-[var(--white)] text-xs font-extrabold inline-flex items-center gap-1"
+                  className="gt-btn-end-trip-glass min-h-[38px] px-3 rounded-[12px] text-[11px] inline-flex items-center justify-center"
                 >
-                  <CircleStop className="w-3.5 h-3.5" />
-                  <span>{endTripLabel}</span>
+                  {endTripLabel}
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 aria-label={t.guideUploadBtn}
-                className="gt-icon-btn"
+                className="gt-icon-btn !w-10 !h-10"
               >
                 <Upload className="w-4 h-4" />
               </button>
             </div>
           </header>
 
-          <div className="flex-1 min-h-0 flex flex-col items-center justify-center text-center gap-4 px-3">
+          <div className="flex-1 min-h-0 flex flex-col items-center justify-center text-center gap-3.5 px-5">
             <div className="w-16 h-16 rounded-full bg-[var(--navy-surface)] border border-[var(--white)]/20 flex items-center justify-center text-[var(--pink-cheek)]">
               <Camera className="w-7 h-7" />
             </div>
@@ -546,8 +681,8 @@ export const GuideCamera: React.FC = () => {
               </h1>
               <p className="text-xs font-medium text-[var(--navy-muted)] mt-1.5 max-w-[290px] mx-auto leading-relaxed">
                 {cameraDenied
-                  ? 'Upload a station sign photo, type text, or speak — Metro AI will read it aloud and guide your next step.'
-                  : 'Point at any station board or exit sign — Metro AI guides you by voice.'}
+                  ? 'Upload a station sign photo or speak — Metro AI will guide your next step.'
+                  : 'Point at any station board or exit sign — Metro AI watches and guides you by voice.'}
               </p>
             </div>
 
@@ -568,78 +703,16 @@ export const GuideCamera: React.FC = () => {
                 <Upload className="w-4 h-4" />
                 <span>{t.guideUploadBtn}</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setTypeModalOpen((v) => !v)}
-                className="gt-btn gt-btn-secondary text-xs"
-              >
-                <Keyboard className="w-4 h-4" />
-                <span>Type</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleCutCamera}
-                className="gt-btn gt-btn-danger text-xs"
-              >
-                <PhoneOff className="w-4 h-4" />
-                <span>{cutLabel}</span>
-              </button>
             </div>
 
-            {typeModalOpen && (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (manualText.trim()) {
-                    void runMetroAiSignRead({ signText: manualText.trim() });
-                    setTypeModalOpen(false);
-                  }
-                }}
-                className="w-full max-w-[340px] flex gap-2"
-              >
-                <input
-                  type="text"
-                  value={manualText}
-                  onChange={(e) => setManualText(e.target.value)}
-                  placeholder={t.guideTextPlaceholder}
-                  autoFocus
-                  className="gt-input flex-1 !min-h-[44px] text-xs"
-                />
-                <button
-                  type="submit"
-                  disabled={analyzing}
-                  className="min-h-[44px] px-4 rounded-[14px] bg-[var(--pink)] text-[var(--white)] text-xs font-extrabold"
-                >
-                  {analyzing ? '…' : t.guideReadBtn}
-                </button>
-              </form>
-            )}
-
-            {activeCaption && (
-              <div className="w-full max-w-[340px] rounded-[16px] bg-[var(--white)] text-[var(--ink)] p-3.5 text-left space-y-2">
-                <p className="text-xs font-bold leading-snug m-0">{activeCaption}</p>
-                {guideResult?.active_warning && (
-                  <div className="text-xs font-extrabold text-[var(--red)] flex items-center gap-1.5">
-                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                    <span>{guideResult.active_warning}</span>
-                  </div>
-                )}
-                <button
-                  type="button"
-                  onClick={() => void speakWithGeminiOrBrowser({ text: activeCaption, lang })}
-                  className="text-xs font-extrabold text-[var(--pink)] inline-flex items-center gap-1"
-                >
-                  <Volume2 className="w-3.5 h-3.5" />
-                  <span>{t.speakAloudBtn}</span>
-                </button>
-              </div>
-            )}
+            <div className="flex items-center justify-center gap-1.5 text-[11px] font-bold text-[var(--navy-muted)]">
+              <ShieldCheck className="w-3.5 h-3.5 text-[var(--green-halo)]" />
+              <span>{t.guidePrivacyBadge}</span>
+            </div>
           </div>
 
-          <div className="flex items-center justify-center gap-1.5 text-[11px] font-bold text-[var(--navy-muted)] shrink-0">
-            <ShieldCheck className="w-3.5 h-3.5 text-[var(--green-halo)]" />
-            <span>{t.guidePrivacyBadge}</span>
-          </div>
+          {/* Same Floating Auto-Sizing Metro AI Reply Window in Fallback View */}
+          {renderFloatingAiChatWindow()}
 
           <input
             ref={fileInputRef}

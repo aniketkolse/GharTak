@@ -63,8 +63,6 @@ export const TripPlanResult: React.FC = () => {
     setSelectedStationId,
     liveReports,
     startActiveTrip,
-    metroAiOpen,
-    metroAiMinimized,
     showToast,
   } = useApp();
 
@@ -249,11 +247,7 @@ export const TripPlanResult: React.FC = () => {
       </header>
 
       {/* Scrollable Symmetrical Luxury Journey Report */}
-      <div
-        className={`gt-scroll-body gt-no-scrollbar px-4 pb-3.5 flex flex-col gap-3.5 ${
-          metroAiOpen && metroAiMinimized ? 'pt-12' : 'pt-3.5'
-        }`}
-      >
+      <div className="gt-scroll-body gt-no-scrollbar px-4 py-3.5 flex flex-col gap-3.5">
         {/* Closed Station Warning Banner */}
         {isClosedRedirect && (
           <div className="rounded-[16px] bg-[var(--yellow-soft)] text-[var(--ink)] border border-[var(--orange)] px-3.5 py-2.5 flex items-center gap-2.5">

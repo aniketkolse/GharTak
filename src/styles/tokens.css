@@ -58,6 +58,15 @@
   --teal: #0F766E;
   --teal-soft: #E6F7F5;
 
+  /* Luxury End-Trip Satin Obsidian Surface & Warm Onboarding Sheet */
+  --onboard-cream: #FFFBF4;
+  --luxury-end-top: #262536;
+  --luxury-end-bottom: #161622;
+  --luxury-end-hover: #331C2A;
+  --luxury-end-border: rgba(255, 255, 255, 0.16);
+  --luxury-end-glass: rgba(22, 22, 34, 0.82);
+  --luxury-end-glass-border: rgba(255, 255, 255, 0.28);
+
   /* Typography — Crisp Geometric Sans + Devanagari + Tabular Mono */
   --font-ui: 'Plus Jakarta Sans', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif;
   --font-devanagari: 'Noto Sans Devanagari', 'Plus Jakarta Sans', system-ui, sans-serif;

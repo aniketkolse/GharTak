@@ -13,7 +13,6 @@ import {
   ArrowLeftRight,
   DoorOpen,
   Volume2,
-  CircleStop,
   CheckCircle2,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -76,20 +75,20 @@ function getStepCardTheme(step: NavStepItem) {
   }
   if (step.kind === 'exit') {
     return {
-      surface: 'bg-[var(--green-soft)]/75 border-[var(--green)]/35',
+      surface: 'bg-[var(--green-soft)]/70 border-[var(--green)]/30',
       badge: 'bg-[var(--green)] text-[var(--white)]',
       accentText: 'text-[var(--green)]',
     };
   }
   if (step.kind === 'final') {
     return {
-      surface: 'bg-[var(--pink-soft)]/75 border-[var(--pink)]/35',
+      surface: 'bg-[var(--pink-soft)]/70 border-[var(--pink)]/30',
       badge: 'bg-[var(--pink)] text-[var(--white)]',
       accentText: 'text-[var(--pink)]',
     };
   }
   return {
-    surface: 'bg-[var(--blue-soft)]/65 border-[var(--nav-blue)]/30',
+    surface: 'bg-[var(--blue-soft)]/60 border-[var(--nav-blue)]/25',
     badge: 'bg-[var(--nav-blue)] text-[var(--white)]',
     accentText: 'text-[var(--nav-blue)]',
   };
@@ -131,15 +130,15 @@ export const ActiveTripDrawer: React.FC = () => {
     if (plan.skipMetro || !metro) {
       const directSubtitle =
         preferredLastMile === 'walk'
-          ? `Walk ${formatDistance(plan.autoOption.distanceKm, { lang })} (~${Math.max(3, Math.round(plan.autoOption.distanceKm * 12))} min)`
+          ? `Walk ${formatDistance(plan.autoOption.distanceKm, { lang })}`
           : preferredLastMile === 'bus' && topLastBus
-            ? `PMPML ${topLastBus.routeNumber} → ${plan.destination.name} (~₹${topLastBus.estimatedFareInr})`
-            : `${formatDistance(plan.autoOption.distanceKm, { lang })} · Fair Auto ~₹${plan.autoOption.finalFareInr}`;
+            ? `PMPML ${topLastBus.routeNumber} (~₹${topLastBus.estimatedFareInr})`
+            : `${formatDistance(plan.autoOption.distanceKm, { lang })} · Auto ~₹${plan.autoOption.finalFareInr}`;
       list.push({
         id: 'direct',
         kind: 'final',
-        badge: lang === 'mr' ? 'थेट प्रवास' : lang === 'hi' ? 'सीधा रास्ता' : 'Direct Route',
-        title: `Arrive at ${plan.destination.name}`,
+        badge: lang === 'mr' ? 'थेट मार्ग' : lang === 'hi' ? 'सीधा मार्ग' : 'Direct',
+        title: plan.destination.name,
         subtitle: directSubtitle,
         targetCoords: plan.destination.coords,
         busNumbers: allLastBuses,
@@ -153,15 +152,15 @@ export const ActiveTripDrawer: React.FC = () => {
     list.push({
       id: 'first-mile',
       kind: 'first-mile',
-      badge: lang === 'mr' ? 'पायरी १ · सुरुवात' : lang === 'hi' ? 'चरण 1 · शुरुआत' : 'Step 1 · Reach Metro',
+      badge: lang === 'mr' ? 'पायरी १' : lang === 'hi' ? 'चरण 1' : 'Step 1',
       title: nearBoardingStation
-        ? `At ${metro.boardingStation.name} Metro`
+        ? `${metro.boardingStation.name} Metro`
         : `Reach ${metro.boardingStation.name} Metro`,
       subtitle: nearBoardingStation
-        ? `Enter station gate (~${firstMile?.walkMin ?? 2} min walk)`
+        ? `Walk ~${firstMile?.walkMin ?? 2} min to gate`
         : firstMile
-          ? `${formatDistance(firstMile.distanceKm, { lang })} · Walk ~${firstMile.walkMin}m or Auto ~₹${firstMile.estimatedAutoInr}`
-          : `Head towards ${metro.boardingStation.name} Metro`,
+          ? `${formatDistance(firstMile.distanceKm, { lang })} · Walk ~${firstMile.walkMin}m`
+          : `Head to ${metro.boardingStation.name}`,
       targetCoords: { lat: metro.boardingStation.lat, lng: metro.boardingStation.lng },
       busNumbers: firstBuses,
       autoFareInr: nearBoardingStation ? undefined : firstMile?.estimatedAutoInr,
@@ -174,12 +173,12 @@ export const ActiveTripDrawer: React.FC = () => {
       kind: 'metro',
       badge:
         primaryLine === 'aqua'
-          ? 'Blue Line Metro'
+          ? 'Blue Line'
           : primaryLine === 'purple'
-            ? 'Purple Line Metro'
-            : 'Pink Line Metro',
-      title: `Board Platform ${metro.boardingPlatform?.platformNumber ?? 1} · Towards ${metro.boardingPlatform?.towards || metro.alightingStation.name}`,
-      subtitle: `${metro.boardingPlatform?.floorLabel || 'Station Platform'} · ${metro.stopsCount} stops (~${metro.estimatedRideMin} min · ₹${metro.estimatedMetroFareInr})`,
+            ? 'Purple Line'
+            : 'Pink Line',
+      title: `Platform ${metro.boardingPlatform?.platformNumber ?? 1} · ${metro.boardingPlatform?.towards || metro.alightingStation.name}`,
+      subtitle: `${metro.stopsCount} stops · ~${metro.estimatedRideMin} min · ₹${metro.estimatedMetroFareInr}`,
       targetCoords: metro.interchangeTransfer
         ? { lat: 18.5269, lng: 73.858 }
         : { lat: metro.alightingStation.lat, lng: metro.alightingStation.lng },
@@ -193,13 +192,13 @@ export const ActiveTripDrawer: React.FC = () => {
       list.push({
         id: 'transfer',
         kind: 'transfer',
-        badge: 'Change Metro · District Court',
+        badge: 'District Court Switch',
         title: tr
           ? `${tr.fromFloorLabel} → ${tr.toFloorLabel}`
-          : 'Switch lines at District Court',
+          : 'Switch line at District Court',
         subtitle: tr
-          ? `Board Platform ${tr.nextPlatform.platformNumber} towards ${tr.nextPlatform.towards}`
-          : metro.interchangeNote || 'Follow station signs to connecting line',
+          ? `Platform ${tr.nextPlatform.platformNumber} · ${tr.nextPlatform.towards}`
+          : metro.interchangeNote || 'Follow interchange signs',
         targetCoords: { lat: 18.5269, lng: 73.858 },
         lineId: nextLine,
         bullets: tr?.stepByStep,
@@ -210,25 +209,25 @@ export const ActiveTripDrawer: React.FC = () => {
     list.push({
       id: 'exit',
       kind: 'exit',
-      badge: 'Alight & Exit',
-      title: `Get off at ${metro.alightingStation.name} · ${metro.recommendedExit.label}`,
-      subtitle: `${metro.recommendedExit.side}${metro.alightingFloorLabel ? ` · ${metro.alightingFloorLabel}` : ''}`,
+      badge: 'Exit Station',
+      title: `${metro.alightingStation.name} · ${metro.recommendedExit.label}`,
+      subtitle: metro.recommendedExit.side,
       targetCoords: metro.recommendedExit.coords,
     });
 
-    // 5. Final destination (no duplicate station header)
+    // 5. Final destination
     const finalSubtitle =
       preferredLastMile === 'walk'
-        ? `Walk ${formatDistance(plan.autoOption.distanceKm, { lang })} (~${Math.max(3, Math.round(plan.autoOption.distanceKm * 12))} min)`
+        ? `Walk ${formatDistance(plan.autoOption.distanceKm, { lang })}`
         : preferredLastMile === 'bus' && topLastBus
-          ? `Take PMPML ${topLastBus.routeNumber} (~₹${topLastBus.estimatedFareInr}) · ${formatDistance(topLastBus.walkToDestinationKm, { lang })} walk`
-          : `${formatDistance(plan.autoOption.distanceKm, { lang })} · Fair Auto ~₹${plan.autoOption.finalFareInr}`;
+          ? `Bus ${topLastBus.routeNumber} (~₹${topLastBus.estimatedFareInr})`
+          : `${formatDistance(plan.autoOption.distanceKm, { lang })}`;
 
     list.push({
       id: 'final',
       kind: 'final',
-      badge: lang === 'mr' ? 'अंतिम टप्पा' : lang === 'hi' ? 'अंतिम चरण' : 'Final Stretch',
-      title: `Arrive at ${plan.destination.name}`,
+      badge: lang === 'mr' ? 'शेवटचा टप्पा' : lang === 'hi' ? 'अंतिम चरण' : 'Arrive',
+      title: plan.destination.name,
       subtitle: finalSubtitle,
       targetCoords: plan.destination.coords,
       busNumbers: allLastBuses,
@@ -276,12 +275,14 @@ export const ActiveTripDrawer: React.FC = () => {
       ? manualStepIdx
       : liveProgress.autoIdx;
   const activeStep = steps[activeIdx];
-  const nextStep = activeIdx < steps.length - 1 ? steps[activeIdx + 1] : null;
   const activeTheme = getStepCardTheme(activeStep);
 
   const distToActiveKm = userLocation
     ? haversineKm(userLocation, activeStep.targetCoords)
     : null;
+
+  const endTripLabel =
+    lang === 'mr' ? 'प्रवास संपवा' : lang === 'hi' ? 'यात्रा समाप्त' : 'End Trip';
 
   const handleSpeakCurrentStep = async () => {
     if (speaking) return;
@@ -297,179 +298,151 @@ export const ActiveTripDrawer: React.FC = () => {
   return (
     <section
       aria-label="Live trip navigation drawer"
-      className={`shrink-0 bg-[var(--white)] border-t border-[var(--line)] rounded-t-[22px] shadow-[0_-8px_28px_rgba(22,22,34,0.12)] flex flex-col transition-all duration-300 z-30 ${
-        expanded ? 'h-[62%]' : 'max-h-[37%]'
+      className={`shrink-0 bg-[var(--white)] border-t border-[var(--line)] rounded-t-[20px] shadow-[0_-8px_24px_rgba(22,22,34,0.1)] flex flex-col overflow-hidden transition-all duration-300 z-30 ${
+        expanded ? 'h-[60%]' : 'max-h-[38%]'
       }`}
     >
-      {/* Top 3-Line Accent & Drag/Toggle Handle */}
-      <div className="shrink-0">
-        <div className="grid grid-cols-3 h-1 w-full rounded-t-[22px] overflow-hidden" aria-hidden="true">
-          <span className="bg-[var(--violet)]" />
-          <span className="bg-[var(--aqua-line)]" />
-          <span className="bg-[var(--pink)]" />
-        </div>
-        <button
-          type="button"
-          onClick={() => setExpanded((prev) => !prev)}
-          aria-expanded={expanded}
-          aria-label={expanded ? 'Collapse trip steps' : 'Expand all door-to-door steps'}
-          className="w-full min-h-[40px] px-3.5 py-1.5 flex items-center justify-between gap-2 text-left"
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="w-7 h-7 rounded-full bg-[var(--nav-blue)] text-[var(--white)] flex items-center justify-center shrink-0">
-              {liveProgress.arrived ? (
-                <CheckCircle2 className="w-4 h-4" />
-              ) : (
-                <Navigation className="w-3.5 h-3.5" />
-              )}
-            </span>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--nav-blue)]">
-                  {liveProgress.arrived
-                    ? lang === 'mr'
-                      ? 'तुम्ही पोहोचलात'
-                      : lang === 'hi'
-                        ? 'आप पहुँच गए'
-                        : 'Arrived'
-                    : lang === 'mr'
-                      ? 'लाइव्ह नेव्हिगेशन'
-                      : lang === 'hi'
-                        ? 'लाइव नेविगेशन'
-                        : 'Live Navigation'}
-                </span>
-                {liveProgress.distToDestKm !== null && (
-                  <span className="text-[10.5px] font-extrabold text-[var(--muted)] gt-num">
-                    · {formatDistance(liveProgress.distToDestKm, { lang, compact: true })} left
-                  </span>
-                )}
-              </div>
-              <div className="text-xs font-extrabold text-[var(--ink)] truncate">
-                {plan.destination.name}
-              </div>
-            </div>
-          </div>
-
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[var(--cream)] border border-[var(--line)] text-[11px] font-extrabold text-[var(--ink)] shrink-0">
-            <span>{expanded ? 'Hide steps' : `All ${steps.length} steps`}</span>
-            {expanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
+      {/* Slim Top Handle Bar */}
+      <button
+        type="button"
+        onClick={() => setExpanded((prev) => !prev)}
+        aria-expanded={expanded}
+        aria-label={expanded ? 'Collapse trip steps' : 'Expand all steps'}
+        className="shrink-0 w-full min-h-[42px] px-3.5 py-2 border-b border-[var(--line)] flex items-center justify-between gap-2 text-left"
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="w-6 h-6 rounded-full bg-[var(--nav-blue)] text-[var(--white)] flex items-center justify-center shrink-0">
+            {liveProgress.arrived ? (
+              <CheckCircle2 className="w-3.5 h-3.5" />
+            ) : (
+              <Navigation className="w-3 h-3" />
+            )}
           </span>
-        </button>
-      </div>
+          <div className="min-w-0 flex items-baseline gap-1.5">
+            <span className="text-xs font-extrabold text-[var(--ink)] truncate">
+              {plan.destination.name}
+            </span>
+            {liveProgress.distToDestKm !== null && (
+              <span className="text-[11px] font-semibold text-[var(--muted)] gt-num shrink-0">
+                · {formatDistance(liveProgress.distToDestKm, { lang, compact: true })}
+              </span>
+            )}
+          </div>
+        </div>
 
-      {/* Collapsed Active Step View OR Expanded Full Timeline */}
+        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--ink)] shrink-0">
+          <span>{expanded ? 'Hide' : `Steps (${steps.length})`}</span>
+          {expanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
+        </span>
+      </button>
+
+      {/* Scrollable Body (Active Step OR Full Timeline) + Always-Visible Pinned Footer */}
       {!expanded ? (
-        <div className="px-3.5 pb-2.5 flex flex-col gap-2">
-          <div className={`rounded-[16px] border px-3 py-2.5 flex items-start justify-between gap-2 ${activeTheme.surface}`}>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${activeTheme.badge}`}>
-                  {activeStep.badge}
-                </span>
-                <span className="px-1.5 py-0.5 rounded-full bg-[var(--white)]/90 border border-[var(--line)] text-[10px] font-extrabold text-[var(--ink)] gt-num">
-                  {activeIdx + 1}/{steps.length}
-                </span>
-                {distToActiveKm !== null && (
-                  <span className={`text-[10.5px] font-extrabold gt-num ${activeTheme.accentText}`}>
-                    {formatDistance(distToActiveKm, { lang, compact: true })}
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          <div className="flex-1 min-h-0 overflow-y-auto gt-no-scrollbar px-3.5 py-2">
+            <div className={`rounded-[14px] border px-3 py-2 flex items-start justify-between gap-2 ${activeTheme.surface}`}>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 text-[11px] font-bold">
+                  <span className={activeTheme.accentText}>{activeStep.badge}</span>
+                  <span className="text-[var(--muted)] gt-num">
+                    · {activeIdx + 1}/{steps.length}
                   </span>
-                )}
-              </div>
-
-              <div className="text-[13.5px] font-extrabold text-[var(--ink)] mt-1 leading-snug">
-                {activeStep.title}
-              </div>
-              <div className="text-[11.5px] font-semibold text-[var(--muted)] mt-0.5 leading-snug">
-                {activeStep.subtitle}
-              </div>
-
-              {(typeof activeStep.autoFareInr === 'number' ||
-                (activeStep.busNumbers && activeStep.busNumbers.length > 0)) && (
-                <div className="flex flex-wrap items-center gap-1 mt-1.5">
-                  {typeof activeStep.autoFareInr === 'number' && (
-                    <span className="px-2 py-0.5 rounded-md bg-[var(--yellow-soft)] border border-[var(--yellow)] text-[var(--ink)] text-[10px] font-extrabold inline-flex items-center gap-1 gt-num">
-                      <CarFront className="w-3 h-3" />
-                      <span>Auto ~₹{activeStep.autoFareInr}</span>
+                  {distToActiveKm !== null && (
+                    <span className="text-[var(--muted)] gt-num">
+                      · {formatDistance(distToActiveKm, { lang, compact: true })}
                     </span>
                   )}
-                  {activeStep.busNumbers && activeStep.busNumbers.length > 0 && (
-                    <>
-                      <BusFront className="w-3 h-3 text-[var(--green)] ml-0.5" />
-                      {activeStep.busNumbers.map((num) => (
-                        <span
-                          key={num}
-                          className="px-1.5 py-0.5 rounded bg-[var(--white)] text-[var(--green)] border border-[var(--green)]/30 text-[10px] font-extrabold gt-num"
-                        >
-                          {num}
-                        </span>
-                      ))}
-                    </>
-                  )}
                 </div>
-              )}
 
-              {nextStep && (
-                <div className="text-[11px] font-bold text-[var(--pink)] mt-1 truncate">
-                  Next: {nextStep.title}
+                <div className="text-[13px] font-extrabold text-[var(--ink)] mt-0.5 leading-snug">
+                  {activeStep.title}
                 </div>
-              )}
-            </div>
+                <div className="text-[11.5px] font-medium text-[var(--muted)] leading-snug">
+                  {activeStep.subtitle}
+                </div>
 
-            <div className="flex flex-col items-end gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => void handleSpeakCurrentStep()}
-                aria-label="Speak current step"
-                className="gt-icon-btn !w-9 !h-9 !bg-[var(--pink)] !text-[var(--white)] !border-[var(--pink)]"
-              >
-                <Volume2 className={`w-4 h-4 ${speaking ? 'animate-pulse' : ''}`} />
-              </button>
-              {steps.length > 1 && (
-                <div className="inline-flex items-center gap-1">
-                  <button
-                    type="button"
-                    disabled={activeIdx === 0}
-                    onClick={() => setManualStepIdx(Math.max(0, activeIdx - 1))}
-                    aria-label="Previous step"
-                    className="w-7 h-7 rounded-full bg-[var(--white)] border border-[var(--line)] text-[var(--ink)] inline-flex items-center justify-center disabled:opacity-35"
-                  >
-                    <ChevronLeft className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={activeIdx >= steps.length - 1}
-                    onClick={() => setManualStepIdx(Math.min(steps.length - 1, activeIdx + 1))}
-                    aria-label="Next step"
-                    className="w-7 h-7 rounded-full bg-[var(--white)] border border-[var(--line)] text-[var(--ink)] inline-flex items-center justify-center disabled:opacity-35"
-                  >
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
+                {(typeof activeStep.autoFareInr === 'number' ||
+                  (activeStep.busNumbers && activeStep.busNumbers.length > 0)) && (
+                  <div className="flex flex-wrap items-center gap-1 mt-1.5">
+                    {typeof activeStep.autoFareInr === 'number' && (
+                      <span className="px-2 py-0.5 rounded bg-[var(--yellow-soft)] border border-[var(--yellow)] text-[var(--ink)] text-[10px] font-extrabold inline-flex items-center gap-1 gt-num">
+                        <CarFront className="w-3 h-3" />
+                        <span>₹{activeStep.autoFareInr}</span>
+                      </span>
+                    )}
+                    {activeStep.busNumbers && activeStep.busNumbers.length > 0 && (
+                      <>
+                        <BusFront className="w-3 h-3 text-[var(--green)] ml-0.5 shrink-0" />
+                        {activeStep.busNumbers.map((num) => (
+                          <span
+                            key={num}
+                            className="px-1.5 py-0.5 rounded bg-[var(--white)] text-[var(--green)] border border-[var(--green)]/30 text-[10px] font-extrabold gt-num"
+                          >
+                            {num}
+                          </span>
+                        ))}
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-col items-end gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleSpeakCurrentStep()}
+                  aria-label="Speak current step"
+                  className="gt-icon-btn !w-9 !h-9 !bg-[var(--pink)] !text-[var(--white)] !border-[var(--pink)]"
+                >
+                  <Volume2 className={`w-4 h-4 ${speaking ? 'animate-pulse' : ''}`} />
+                </button>
+                {steps.length > 1 && (
+                  <div className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={activeIdx === 0}
+                      onClick={() => setManualStepIdx(Math.max(0, activeIdx - 1))}
+                      aria-label="Previous step"
+                      className="w-7 h-7 rounded-full bg-[var(--white)] border border-[var(--line)] text-[var(--ink)] inline-flex items-center justify-center disabled:opacity-35"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={activeIdx >= steps.length - 1}
+                      onClick={() => setManualStepIdx(Math.min(steps.length - 1, activeIdx + 1))}
+                      aria-label="Next step"
+                      className="w-7 h-7 rounded-full bg-[var(--white)] border border-[var(--line)] text-[var(--ink)] inline-flex items-center justify-center disabled:opacity-35"
+                    >
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          {/* Always-Visible Pinned Bottom Action Bar */}
+          <div className="shrink-0 px-3.5 py-2 border-t border-[var(--line)] bg-[var(--white)] grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={() => navigate('/plan/result')}
-              className="min-h-[40px] rounded-[13px] bg-[var(--cream)] border border-[var(--line)] text-xs font-extrabold text-[var(--ink)] inline-flex items-center justify-center gap-1.5"
+              className="min-h-[42px] rounded-[12px] bg-[var(--cream)] border border-[var(--line)] text-xs font-bold text-[var(--ink)] inline-flex items-center justify-center active:scale-[0.98] transition-transform"
             >
-              <span>{latestTripResult ? 'Full Plan' : 'View Details'}</span>
+              {latestTripResult ? 'Full Plan' : 'Details'}
             </button>
             <button
               type="button"
               onClick={() => endActiveTrip()}
-              className="min-h-[40px] rounded-[13px] bg-[var(--red-soft)] border border-[var(--red)]/30 text-xs font-extrabold text-[var(--red)] inline-flex items-center justify-center gap-1.5"
+              className="gt-btn-end-trip min-h-[42px] rounded-[12px] text-xs inline-flex items-center justify-center"
             >
-              <CircleStop className="w-4 h-4" />
-              <span>{lang === 'mr' ? 'प्रवास संपवा' : lang === 'hi' ? 'यात्रा समाप्त' : 'End Trip'}</span>
+              {endTripLabel}
             </button>
           </div>
         </div>
       ) : (
-        <div className="flex-1 min-h-0 flex flex-col">
-          <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-2 space-y-2.5 gt-no-scrollbar">
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-2 space-y-2 gt-no-scrollbar">
             {steps.map((step, idx) => {
               const isCurrent = idx === activeIdx;
               const lineColors = getLineClasses(step.lineId);
@@ -480,14 +453,14 @@ export const ActiveTripDrawer: React.FC = () => {
                   key={step.id}
                   type="button"
                   onClick={() => setManualStepIdx(idx)}
-                  className={`w-full text-left rounded-[16px] border p-3 transition-all flex items-start gap-2.5 ${
+                  className={`w-full text-left rounded-[14px] border p-2.5 transition-all flex items-start gap-2.5 ${
                     isCurrent
-                      ? `${theme.surface} ring-1 ring-[var(--ink)]/25`
+                      ? `${theme.surface} ring-1 ring-[var(--ink)]/20`
                       : 'bg-[var(--cream)] border-[var(--line)]'
                   }`}
                 >
                   <span
-                    className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${
+                    className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${
                       step.kind === 'final'
                         ? 'bg-[var(--pink)] text-[var(--white)]'
                         : step.kind === 'metro' || step.kind === 'transfer'
@@ -498,22 +471,22 @@ export const ActiveTripDrawer: React.FC = () => {
                     }`}
                   >
                     {step.kind === 'first-mile' ? (
-                      <Footprints className="w-3.5 h-3.5" />
+                      <Footprints className="w-3 h-3" />
                     ) : step.kind === 'metro' ? (
-                      <TrainFront className="w-3.5 h-3.5" />
+                      <TrainFront className="w-3 h-3" />
                     ) : step.kind === 'transfer' ? (
-                      <ArrowLeftRight className="w-3.5 h-3.5" />
+                      <ArrowLeftRight className="w-3 h-3" />
                     ) : step.kind === 'exit' ? (
-                      <DoorOpen className="w-3.5 h-3.5" />
+                      <DoorOpen className="w-3 h-3" />
                     ) : (
-                      <Flag className="w-3.5 h-3.5" />
+                      <Flag className="w-3 h-3" />
                     )}
                   </span>
 
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="flex items-center justify-between gap-2 text-[10.5px] font-bold">
                       <span
-                        className={`text-[10px] font-extrabold uppercase tracking-wider ${
+                        className={
                           step.kind === 'final'
                             ? 'text-[var(--pink)]'
                             : step.kind === 'metro' || step.kind === 'transfer'
@@ -521,45 +494,42 @@ export const ActiveTripDrawer: React.FC = () => {
                               : step.kind === 'exit'
                                 ? 'text-[var(--green)]'
                                 : 'text-[var(--nav-blue)]'
-                        }`}
+                        }
                       >
                         {step.badge}
                       </span>
                       {isCurrent && (
-                        <span className="px-2 py-0.5 rounded-full bg-[var(--nav-blue)] text-[var(--white)] text-[9.5px] font-extrabold">
-                          Now
-                        </span>
+                        <span className="text-[var(--nav-blue)] font-extrabold">Now</span>
                       )}
                     </div>
 
                     <div className="text-xs font-extrabold text-[var(--ink)] leading-snug">
                       {step.title}
                     </div>
-                    <div className="text-[11px] font-semibold text-[var(--muted)] leading-snug">
+                    <div className="text-[11px] font-medium text-[var(--muted)] leading-snug">
                       {step.subtitle}
                     </div>
 
                     {step.bullets && step.bullets.length > 0 && (
-                      <ol className="m-0 pl-4 space-y-0.5 text-[11px] font-semibold text-[var(--ink)]">
+                      <ol className="m-0 pl-4 space-y-0.5 text-[11px] font-medium text-[var(--ink)] pt-0.5">
                         {step.bullets.map((b, bIdx) => (
                           <li key={bIdx}>{b}</li>
                         ))}
                       </ol>
                     )}
 
-                    {(step.autoFareInr || (step.busNumbers && step.busNumbers.length > 0)) && (
-                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    {(typeof step.autoFareInr === 'number' ||
+                      (step.busNumbers && step.busNumbers.length > 0)) && (
+                      <div className="flex flex-wrap items-center gap-1 pt-1">
                         {typeof step.autoFareInr === 'number' && (
-                          <span className="px-2 py-0.5 rounded-md bg-[var(--yellow-soft)] border border-[var(--yellow)] text-[var(--ink)] text-[10px] font-extrabold inline-flex items-center gap-1 gt-num">
+                          <span className="px-2 py-0.5 rounded bg-[var(--yellow-soft)] border border-[var(--yellow)] text-[var(--ink)] text-[10px] font-extrabold inline-flex items-center gap-1 gt-num">
                             <CarFront className="w-3 h-3" />
-                            <span>Auto ~₹{step.autoFareInr}</span>
+                            <span>₹{step.autoFareInr}</span>
                           </span>
                         )}
                         {step.busNumbers && step.busNumbers.length > 0 && (
                           <>
-                            <span className="text-[10px] font-extrabold text-[var(--green)] inline-flex items-center gap-0.5">
-                              <BusFront className="w-3 h-3" />
-                            </span>
+                            <BusFront className="w-3 h-3 text-[var(--green)] shrink-0" />
                             {step.busNumbers.map((num) => (
                               <span
                                 key={num}
@@ -582,7 +552,7 @@ export const ActiveTripDrawer: React.FC = () => {
             <button
               type="button"
               onClick={() => void handleSpeakCurrentStep()}
-              className="min-h-[42px] rounded-[13px] bg-[var(--pink-soft)] border border-[var(--pink)]/25 text-xs font-extrabold text-[var(--pink)] inline-flex items-center justify-center gap-1.5"
+              className="min-h-[42px] rounded-[12px] bg-[var(--pink-soft)] border border-[var(--pink)]/25 text-xs font-bold text-[var(--pink)] inline-flex items-center justify-center gap-1.5"
             >
               <Volume2 className={`w-4 h-4 ${speaking ? 'animate-pulse' : ''}`} />
               <span>Speak Step</span>
@@ -590,10 +560,9 @@ export const ActiveTripDrawer: React.FC = () => {
             <button
               type="button"
               onClick={() => endActiveTrip()}
-              className="min-h-[42px] rounded-[13px] bg-[var(--red-soft)] border border-[var(--red)]/30 text-xs font-extrabold text-[var(--red)] inline-flex items-center justify-center gap-1.5"
+              className="gt-btn-end-trip min-h-[42px] rounded-[12px] text-xs inline-flex items-center justify-center"
             >
-              <CircleStop className="w-4 h-4" />
-              <span>{lang === 'mr' ? 'प्रवास संपवा' : lang === 'hi' ? 'यात्रा समाप्त' : 'End Trip'}</span>
+              {endTripLabel}
             </button>
           </div>
         </div>

@@ -3,6 +3,66 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <script>
+      (function () {
+        if (typeof window === 'undefined' || window.__gtRoPatched) return;
+        window.__gtRoPatched = true;
+        window.addEventListener(
+          'error',
+          function (e) {
+            var msg = (e && e.message) || '';
+            if (
+              msg.indexOf('ResizeObserver loop completed with undelivered notifications') !== -1 ||
+              msg.indexOf('ResizeObserver loop limit exceeded') !== -1
+            ) {
+              e.stopImmediatePropagation();
+              e.preventDefault();
+            }
+          },
+          true
+        );
+        var NativeRO = window.ResizeObserver;
+        if (typeof NativeRO === 'function') {
+          window.ResizeObserver = function DeferredResizeObserver(cb) {
+            var timer = null;
+            var pending = new Map();
+            var ro = new NativeRO(function (entries, observer) {
+              for (var i = 0; i < entries.length; i++) {
+                pending.set(entries[i].target, entries[i]);
+              }
+              if (timer !== null) clearTimeout(timer);
+              timer = setTimeout(function () {
+                timer = null;
+                if (!pending.size) return;
+                var batch = Array.from(pending.values());
+                pending.clear();
+                try {
+                  cb(batch, observer);
+                } catch (_) {
+                  // Ignore observer callback errors after unmount
+                }
+              }, 0);
+            });
+            var origUnobserve = ro.unobserve.bind(ro);
+            ro.unobserve = function (target) {
+              pending.delete(target);
+              return origUnobserve(target);
+            };
+            var origDisconnect = ro.disconnect.bind(ro);
+            ro.disconnect = function () {
+              if (timer !== null) {
+                clearTimeout(timer);
+                timer = null;
+              }
+              pending.clear();
+              return origDisconnect();
+            };
+            return ro;
+          };
+          window.ResizeObserver.prototype = NativeRO.prototype;
+        }
+      })();
+    </script>
     <title>GharTak — Pune Metro Line 3 Assistant</title>
     <meta
       name="description"

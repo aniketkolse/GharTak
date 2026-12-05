@@ -12,7 +12,6 @@ import {
   Megaphone,
   Layers,
   MapPin,
-  CircleStop,
 } from 'lucide-react';
 import { useApp, type LiveTrainVehicleItem } from '../context/AppContext';
 import { TransitMap, type MapAlertPin } from '../features/map/TransitMap';
@@ -385,10 +384,9 @@ export const LiveMap: React.FC = () => {
             <button
               type="button"
               onClick={() => endActiveTrip()}
-              className="min-h-[30px] text-[11px] font-extrabold px-2.5 rounded-full bg-[var(--red-soft)] text-[var(--red)] border border-[var(--red)]/25 inline-flex items-center gap-1 shrink-0"
+              className="gt-btn-end-trip min-h-[32px] text-[11px] px-3.5 rounded-[10px] inline-flex items-center justify-center shrink-0"
             >
-              <CircleStop className="w-3.5 h-3.5" />
-              <span>{lang === 'mr' ? 'प्रवास संपवा' : lang === 'hi' ? 'यात्रा समाप्त' : 'End Trip'}</span>
+              {lang === 'mr' ? 'प्रवास संपवा' : lang === 'hi' ? 'यात्रा समाप्त' : 'End Trip'}
             </button>
           </div>
         ) : !isTripNavigating && focusedStreetPoint ? (
@@ -503,79 +501,43 @@ export const LiveMap: React.FC = () => {
         {showDetailCard && (
           <div className="rounded-[16px] bg-[var(--cream)] border border-[var(--line)] p-3 flex flex-col gap-2">
             {selectedLiveBus ? (
-              <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-xs font-extrabold gt-num border ${
-                        selectedLiveBus.isAc
-                          ? 'bg-[var(--white)] text-[var(--ink)] border-[var(--green)]'
-                          : 'bg-[var(--green)] text-[var(--white)] border-[var(--green)]'
-                      }`}
-                    >
-                      PMPML {selectedLiveBus.routeNumber}
-                    </span>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${
-                        selectedLiveBus.isAc
-                          ? 'bg-[var(--aqua-line-soft)] text-[var(--aqua-line-ink)]'
-                          : 'bg-[var(--green-soft)] text-[var(--green)]'
-                      }`}
-                    >
-                      {selectedLiveBus.isAc ? 'AC e-Bus · White' : 'Normal Bus · Green'}
-                    </span>
-                    <span className="text-xs font-bold text-[var(--muted)] gt-mono">
-                      {selectedLiveBus.vehicleNumber}
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] text-[11px] font-extrabold">
-                      {selectedLiveBus.source === 'reclaim_live' || livePmpmlSource === 'reclaim_live'
-                        ? 'Live GPS'
-                        : 'GTFS Schedule'}
+                  <div className="text-xs font-extrabold text-[var(--ink)] truncate gt-num">
+                    PMPML {selectedLiveBus.routeNumber} · {selectedLiveBus.isAc ? 'AC' : 'Normal'}
+                    <span className="font-semibold text-[var(--muted)]">
+                      {' '}· {selectedLiveBus.nextStopName || selectedLiveBus.destinationName}
                     </span>
                   </div>
-                  <div className="text-xs font-extrabold text-[var(--ink)] mt-1 truncate">
-                    Next: {selectedLiveBus.nextStopName || 'En route'} → {selectedLiveBus.destinationName}
-                  </div>
-                  <div className="text-[11px] font-semibold text-[var(--muted)] truncate gt-num">
+                  <div className="text-[11px] font-medium text-[var(--muted)] truncate gt-num mt-0.5">
+                    → {selectedLiveBus.destinationName} ·{' '}
                     {selectedBusRoute
-                      ? `${selectedBusRoute.stops.length} stops · ${selectedBusRoute.frequencyText || 'Active route'}`
-                      : `${Math.round(selectedLiveBus.speedKmh)} km/h · ${selectedLiveBus.routeName}`}
+                      ? `${selectedBusRoute.stops.length} stops`
+                      : `${Math.round(selectedLiveBus.speedKmh)} km/h`}
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => void selectBusForRouteTrace(null)}
                   aria-label="Close bus details"
-                  className="gt-icon-btn !w-9 !h-9"
+                  className="gt-icon-btn !w-8 !h-8"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
             ) : selectedTrain ? (
-              <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-[var(--white)] text-xs font-extrabold ${
-                        selectedTrain.lineId === 'purple'
-                          ? 'bg-[var(--violet)]'
-                          : selectedTrain.lineId === 'aqua'
-                            ? 'bg-[var(--aqua-line-active)]'
-                            : 'bg-[var(--pink)]'
-                      }`}
-                    >
-                      {selectedTrain.lineLabel ||
-                        (selectedTrain.lineId === 'purple'
-                          ? t.mapPurpleLine
-                          : selectedTrain.lineId === 'aqua'
-                            ? t.mapAquaLine
-                            : t.mapPinkLine)}
-                    </span>
-                    <span className="text-xs font-extrabold text-[var(--ink)] truncate">
-                      {selectedTrain.directionLabel}
-                    </span>
+                  <div className="text-xs font-extrabold text-[var(--ink)] truncate">
+                    {selectedTrain.lineLabel ||
+                      (selectedTrain.lineId === 'purple'
+                        ? t.mapPurpleLine
+                        : selectedTrain.lineId === 'aqua'
+                          ? t.mapAquaLine
+                          : t.mapPinkLine)}{' '}
+                    · {selectedTrain.directionLabel}
                   </div>
-                  <div className="text-xs font-extrabold text-[var(--ink)] mt-1 gt-num">
+                  <div className="text-[11px] font-medium text-[var(--muted)] truncate gt-num mt-0.5">
                     Next: {selectedTrain.nextStationName} (
                     {formatDistance(
                       typeof selectedTrain.distanceToNextKm === 'number'
@@ -585,40 +547,35 @@ export const LiveMap: React.FC = () => {
                     )}
                     )
                   </div>
-                  <div className="text-[11px] font-semibold text-[var(--muted)] gt-num">
-                    Traveled: {formatDistance(selectedTrain.distanceTraveledKm ?? 4.2, { lang })} · Remaining:{' '}
-                    {formatDistance(selectedTrain.remainingRouteKm ?? 8.4, { lang })} (of{' '}
-                    {formatDistance(selectedTrain.totalRouteKm ?? 16.0, { lang })} corridor)
-                  </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setSelectedTrain(null)}
                   aria-label="Close train details"
-                  className="gt-icon-btn !w-9 !h-9"
+                  className="gt-icon-btn !w-8 !h-8"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
             ) : activeStation ? (
-              <div className="flex flex-col gap-2">
-                <div className="flex items-start justify-between gap-2">
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-sm font-extrabold text-[var(--ink)] truncate">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-xs font-extrabold text-[var(--ink)] truncate">
                         {activeStation.name[lang] || activeStation.name.en}
                       </span>
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                        className={`text-[10.5px] font-bold shrink-0 ${
                           activeStation.status === 'OPEN'
-                            ? 'bg-[var(--green-soft)] text-[var(--green)]'
-                            : 'bg-[var(--red-soft)] text-[var(--red)]'
+                            ? 'text-[var(--green)]'
+                            : 'text-[var(--red)]'
                         }`}
                       >
                         {activeStation.status}
                       </span>
                     </div>
-                    <div className="text-[11px] font-semibold text-[var(--muted)] truncate gt-num mt-0.5">
+                    <div className="text-[11px] font-medium text-[var(--muted)] truncate gt-num">
                       {activeStation.lineId === 'aqua'
                         ? t.mapAquaLine
                         : activeStation.lineId === 'purple'

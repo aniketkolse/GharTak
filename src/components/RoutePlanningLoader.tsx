@@ -253,7 +253,7 @@ export const RoutePlanningLoader: React.FC<RoutePlanningLoaderProps> = ({
           className="relative h-2.5 w-full rounded-full bg-[var(--track)] overflow-hidden"
         >
           <div
-            className="h-full rounded-full bg-gradient-to-r from-[var(--violet)] via-[var(--aqua-line)] to-[var(--pink)] transition-[width] duration-75 ease-linear"
+            className="h-full rounded-full bg-[var(--pink)] transition-[width] duration-75 ease-linear"
             style={{ width: `${progressPct.toFixed(1)}%` }}
           />
         </div>
