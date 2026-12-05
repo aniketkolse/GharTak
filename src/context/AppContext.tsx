@@ -260,7 +260,30 @@ const HELPER_COUNT_STORAGE_KEY = 'ghartak_helper_count_v1';
 const DEMO_OFFICIAL_STORAGE_KEY = 'ghartak_demo_official_v1';
 const PUSH_PREF_STORAGE_KEY = 'ghartak_push_enabled_v1';
 const METRO_AI_SESSION_HISTORY_KEY = 'ghartak_metro_ai_session_history_v1';
+const MANUAL_ORIGIN_STORAGE_KEY = 'ghartak_manual_origin_v1';
 const TEAM_ADMIN_EMAIL = 'aniketkolse07@gmail.com';
+
+function loadSavedManualOrigin(): { text: string; coords: { lat: number; lng: number } | null } {
+  if (typeof window === 'undefined') return { text: '', coords: null };
+  try {
+    const raw = window.localStorage.getItem(MANUAL_ORIGIN_STORAGE_KEY);
+    if (!raw) return { text: '', coords: null };
+    const parsed = JSON.parse(raw) as {
+      text?: string;
+      coords?: { lat?: number; lng?: number } | null;
+    };
+    const text = typeof parsed.text === 'string' ? parsed.text.trim() : '';
+    const coords =
+      parsed.coords &&
+      Number.isFinite(parsed.coords.lat) &&
+      Number.isFinite(parsed.coords.lng)
+        ? { lat: Number(parsed.coords.lat), lng: Number(parsed.coords.lng) }
+        : null;
+    return { text, coords };
+  } catch {
+    return { text: '', coords: null };
+  }
+}
 
 function loadMetroAiSessionHistory(): MetroAiChatMessage[] {
   if (typeof window === 'undefined') return [];
@@ -541,6 +564,8 @@ interface AppContextValue {
   setFocusedStreetPoint: (pt: { lat: number; lng: number; label: string } | null) => void;
   metroAiOpen: boolean;
   setMetroAiOpen: (open: boolean) => void;
+  metroAiMinimized: boolean;
+  setMetroAiMinimized: (minimized: boolean) => void;
   metroAiLiveActive: boolean;
   setMetroAiLiveActive: (active: boolean) => void;
   metroAiSpeaking: boolean;
@@ -622,8 +647,51 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const [savedRoutes, setSavedRoutes] = useState<SavedRouteItem[]>([]);
   const [prefillPlanQuery, setPrefillPlanQuery] = useState<string>('');
-  const [manualOriginText, setManualOriginText] = useState<string>('');
-  const [manualOriginCoords, setManualOriginCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [manualOriginText, setManualOriginTextState] = useState<string>(
+    () => loadSavedManualOrigin().text
+  );
+  const [manualOriginCoords, setManualOriginCoordsState] = useState<{
+    lat: number;
+    lng: number;
+  } | null>(() => loadSavedManualOrigin().coords);
+
+  const persistManualOrigin = useCallback(
+    (text: string, coords: { lat: number; lng: number } | null) => {
+      try {
+        if (!text && !coords) {
+          window.localStorage.removeItem(MANUAL_ORIGIN_STORAGE_KEY);
+        } else {
+          window.localStorage.setItem(MANUAL_ORIGIN_STORAGE_KEY, JSON.stringify({ text, coords }));
+        }
+      } catch {
+        // ignore storage limits
+      }
+    },
+    []
+  );
+
+  const manualOriginRef = useRef<{ text: string; coords: { lat: number; lng: number } | null }>({
+    text: manualOriginText,
+    coords: manualOriginCoords,
+  });
+  manualOriginRef.current = { text: manualOriginText, coords: manualOriginCoords };
+
+  const setManualOriginText = useCallback(
+    (text: string) => {
+      const clean = text.trim();
+      setManualOriginTextState(clean);
+      persistManualOrigin(clean, clean ? manualOriginRef.current.coords : null);
+    },
+    [persistManualOrigin]
+  );
+
+  const setManualOriginCoords = useCallback(
+    (coords: { lat: number; lng: number } | null) => {
+      setManualOriginCoordsState(coords);
+      persistManualOrigin(manualOriginRef.current.text, coords);
+    },
+    [persistManualOrigin]
+  );
   const [latestTripResult, setLatestTripResult] = useState<LatestTripResultState | null>(null);
   const [lastSubmittedReport, setLastSubmittedReport] = useState<LiveReport | null>(null);
 
@@ -659,6 +727,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     label: string;
   } | null>(null);
   const [metroAiOpen, setMetroAiOpen] = useState<boolean>(false);
+  const [metroAiMinimized, setMetroAiMinimized] = useState<boolean>(false);
   const [metroAiLiveActive, setMetroAiLiveActive] = useState<boolean>(false);
   const [metroAiSpeaking, setMetroAiSpeaking] = useState<boolean>(false);
   const [metroAiCaption, setMetroAiCaption] = useState<string>('');
@@ -668,7 +737,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
   const [metroAiAutoStartMode, setMetroAiAutoStartMode] = useState<'plan' | 'guide' | null>(null);
   const metroAiAutoStartRef = useRef<'plan' | 'guide' | null>(null);
-  const lastAccurateGeoRef = useRef<{ accuracy: number; ts: number } | null>(null);
+  const bestGeoLockRef = useRef<{
+    lat: number;
+    lng: number;
+    accuracy: number;
+    ts: number;
+  } | null>(null);
+  const reverseGeocodeSeqRef = useRef<number>(0);
 
   const appendMetroAiMessage = useCallback(
     (role: 'user' | 'assistant', rawText: string, routeSummary?: string) => {
@@ -804,6 +879,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const mode = opts?.autoMic ? opts.mode || 'plan' : null;
       metroAiAutoStartRef.current = mode;
       setMetroAiAutoStartMode(mode);
+      setMetroAiMinimized(false);
       setMetroAiOpen(true);
     },
     []
@@ -962,38 +1038,62 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [user, officialAllowlistEntry, demoOfficialSignedIn]);
 
   const applyHighAccuracyFix = useCallback((pos: GeolocationPosition, force = false) => {
-    const { latitude, longitude, accuracy } = pos.coords;
+    const { latitude, longitude, accuracy: rawAcc } = pos.coords;
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
+    const accuracy = Number.isFinite(rawAcc) && rawAcc > 0 ? rawAcc : 9999;
     const now = Date.now();
-    const prev = lastAccurateGeoRef.current;
-    // Reject degraded coarse cell/IP jumps (> 160m) if we already have a fresh precise GPS lock (< 65m)
-    if (
-      !force &&
-      prev &&
-      prev.accuracy <= 65 &&
-      accuracy > 160 &&
-      now - prev.ts < 30_000
-    ) {
-      return;
-    }
-    if (!prev || accuracy <= prev.accuracy || now - prev.ts >= 15_000 || force) {
-      lastAccurateGeoRef.current = { accuracy, ts: now };
-    }
-    setUserLocation((existing) => {
-      // Avoid unnecessary re-renders for sub-2-meter jitter
+    const prev = bestGeoLockRef.current;
+
+    if (prev) {
+      const distKm = haversineKm(prev.lat, prev.lng, latitude, longitude);
+      const dtSec = Math.max(1, (now - prev.ts) / 1000);
+      const impliedKmh = (distKm / dtSec) * 3600;
+
+      // 1. NEVER degrade a precise GPS/Wi-Fi lock (<= 250m) to a coarse ISP/cell-tower reading
+      //    (e.g., Pune ISP centroid at Mangaldas Road/Bund Garden with 800m-5000m accuracy),
+      //    even if the user sits indoors for minutes!
+      if (prev.accuracy <= 250 && accuracy > Math.max(220, prev.accuracy * 2.2)) {
+        return;
+      }
+
+      // 2. Reject unphysical cell-tower/IP teleports (> 350m jump with worse accuracy or > 140 km/h)
       if (
         !force &&
-        existing &&
-        haversineKm(existing.lat, existing.lng, latitude, longitude) < 0.002 &&
-        accuracy >= (existing.accuracy ?? 999)
+        distKm > 0.35 &&
+        accuracy > prev.accuracy * 1.15 &&
+        (impliedKmh > 140 || accuracy > 250)
       ) {
-        return existing;
+        return;
       }
-      return {
-        lat: latitude,
-        lng: longitude,
-        accuracy,
-      };
+
+      // 3. Even between two coarse network fixes (> 250m), never flip to a strictly WORSE-accuracy tower
+      if (
+        !force &&
+        prev.accuracy > 250 &&
+        accuracy > prev.accuracy * 1.25 &&
+        distKm > 0.4
+      ) {
+        return;
+      }
+
+      // 4. Ignore sub-8m stationary micro-jitter unless accuracy noticeably improved
+      if (!force && distKm < 0.008 && accuracy >= prev.accuracy * 0.9) {
+        return;
+      }
+    }
+
+    // Update best lock reference whenever fix is accepted
+    bestGeoLockRef.current = {
+      lat: latitude,
+      lng: longitude,
+      accuracy,
+      ts: now,
+    };
+
+    setUserLocation({
+      lat: latitude,
+      lng: longitude,
+      accuracy,
     });
     setGeoStatus('active');
   }, []);
@@ -1019,12 +1119,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     setGeoStatus('locating');
-    // Immediate fresh fix + continuous high-accuracy watcher refining location in real time
-    navigator.geolocation.getCurrentPosition(
-      (pos) => applyHighAccuracyFix(pos, false),
-      () => undefined,
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-    );
+    // Continuous high-accuracy watcher (single stream avoids getCurrentPosition vs watchPosition races)
     const watchId = navigator.geolocation.watchPosition(
       (pos) => applyHighAccuracyFix(pos, false),
       (err) => {
@@ -1039,24 +1134,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [applyHighAccuracyFix]);
 
+  const effectiveOriginCoords = manualOriginCoords ?? userLocation;
+
   const { nearestStation, nearestDistanceKm } = useMemo(() => {
-    if (!stations.length || !userLocation) {
+    if (!stations.length || !effectiveOriginCoords) {
       return { nearestStation: null, nearestDistanceKm: null };
     }
     const openStations = stations.filter((s) => s.status === 'OPEN');
     const pool = openStations.length ? openStations : stations;
     let best = pool[0];
-    let bestDist = haversineKm(userLocation.lat, userLocation.lng, best.lat, best.lng);
+    let bestDist = haversineKm(effectiveOriginCoords.lat, effectiveOriginCoords.lng, best.lat, best.lng);
     for (let i = 1; i < pool.length; i += 1) {
       const candidate = pool[i];
-      const d = haversineKm(userLocation.lat, userLocation.lng, candidate.lat, candidate.lng);
+      const d = haversineKm(effectiveOriginCoords.lat, effectiveOriginCoords.lng, candidate.lat, candidate.lng);
       if (d < bestDist) {
         best = candidate;
         bestDist = d;
       }
     }
     return { nearestStation: best, nearestDistanceKm: bestDist };
-  }, [stations, userLocation]);
+  }, [stations, effectiveOriginCoords?.lat, effectiveOriginCoords?.lng]);
 
   const didAutoAlignNearestRef = useRef<boolean>(false);
   useEffect(() => {
@@ -1067,29 +1164,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [nearestStation]);
 
-  // Reverse-geocode live GPS into Pune street label whenever user coordinates shift meaningfully
+  // Reverse-geocode live GPS into Pune street label with monotonic sequence guard (zero stale flips)
   useEffect(() => {
     if (!userLocation) return;
     let active = true;
+    const seq = ++reverseGeocodeSeqRef.current;
     const timer = window.setTimeout(async () => {
       try {
-        const res = await safeFetchJson<{ streetLabel?: string }>('/api/reverse-geocode', {
+        const res = await safeFetchJson<{ streetLabel?: string; areaLabel?: string }>('/api/reverse-geocode', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ lat: userLocation.lat, lng: userLocation.lng }),
         });
-        if (active && res.ok && res.data.streetLabel) {
-          setNearestStreet(res.data.streetLabel);
+        if (!active || seq !== reverseGeocodeSeqRef.current) return;
+        if (res.ok && (res.data.streetLabel || res.data.areaLabel)) {
+          // If browser only gave a coarse network/IP estimate (> 450m radius), show broader area instead of misleading street
+          const isCoarseFix = typeof userLocation.accuracy === 'number' && userLocation.accuracy > 450;
+          const label = isCoarseFix
+            ? res.data.areaLabel || res.data.streetLabel || ''
+            : res.data.streetLabel || res.data.areaLabel || '';
+          if (label) setNearestStreet(label);
         }
       } catch {
         // Offline / fallback handled gracefully
       }
-    }, 250);
+    }, 220);
     return () => {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [userLocation?.lat, userLocation?.lng]);
+  }, [userLocation?.lat, userLocation?.lng, userLocation?.accuracy]);
 
   useEffect(() => {
     let active = true;
@@ -1621,6 +1725,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setSelectedStationId(payload.structuredPlan.metroLeg.alightingStation.id);
         setTargetStationId(payload.structuredPlan.metroLeg.alightingStation.id);
       }
+      setMetroAiMinimized(true);
       setActiveView('plan-result');
     },
     [setActiveView]
@@ -1781,6 +1886,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setFocusedStreetPoint,
     metroAiOpen,
     setMetroAiOpen,
+    metroAiMinimized,
+    setMetroAiMinimized,
     metroAiLiveActive,
     setMetroAiLiveActive,
     metroAiSpeaking,

@@ -21,6 +21,8 @@ export const BottomNav: React.FC = () => {
     navigate,
     metroAiOpen,
     setMetroAiOpen,
+    metroAiMinimized,
+    setMetroAiMinimized,
     metroAiLiveActive,
     openMetroAiSession,
   } = useApp();
@@ -83,7 +85,11 @@ export const BottomNav: React.FC = () => {
 
   const handleToggleMetroAi = () => {
     if (metroAiOpen) {
-      setMetroAiOpen(false);
+      if (metroAiMinimized && routePath !== '/map') {
+        setMetroAiMinimized(false);
+      } else {
+        setMetroAiOpen(false);
+      }
     } else {
       openMetroAiSession({
         autoMic: true,

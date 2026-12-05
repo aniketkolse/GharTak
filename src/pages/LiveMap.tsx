@@ -35,6 +35,7 @@ export const LiveMap: React.FC = () => {
     confirmReport,
     resolveReport,
     userLocation,
+    manualOriginCoords,
     geoStatus,
     requestLocation,
     activeDoorToDoorPlan,
@@ -98,9 +99,10 @@ export const LiveMap: React.FC = () => {
     let active = true;
     const timer = window.setTimeout(async () => {
       try {
+        const biasCoords = manualOriginCoords || userLocation;
         const res = await fetchPlacesAutocomplete(
           q,
-          userLocation ? { lat: userLocation.lat, lng: userLocation.lng } : null
+          biasCoords ? { lat: biasCoords.lat, lng: biasCoords.lng } : null
         );
         if (active && Array.isArray(res.suggestions)) {
           setSuggestions(res.suggestions);
@@ -423,7 +425,13 @@ export const LiveMap: React.FC = () => {
             setStationSheetOpen(true);
           }}
           doorToDoorPlan={activeDoorToDoorPlan}
-          userLocation={userLocation ? { lat: userLocation.lat, lng: userLocation.lng } : null}
+          userLocation={
+            manualOriginCoords
+              ? { lat: manualOriginCoords.lat, lng: manualOriginCoords.lng }
+              : userLocation
+                ? { lat: userLocation.lat, lng: userLocation.lng }
+                : null
+          }
           alertPins={alertPins}
           liveTrains={liveTrains}
           liveBuses={livePmpmlBuses}

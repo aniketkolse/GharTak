@@ -224,9 +224,11 @@ export const Home: React.FC = () => {
               </span>
               <span className="truncate gt-num text-[var(--white)] font-bold">
                 {currentLocationLabel}
-                {nearestDistanceKm !== null && !manualOriginText && nearestStation
-                  ? ` · ${formatDistance(nearestDistanceKm, { lang })}`
-                  : ''}
+                {!manualOriginText && userLocation?.accuracy && userLocation.accuracy > 450
+                  ? ` · Approx. ±${formatDistance(userLocation.accuracy / 1000, { lang, compact: true })}`
+                  : nearestDistanceKm !== null && nearestStation
+                    ? ` · ${formatDistance(nearestDistanceKm, { lang })}`
+                    : ''}
               </span>
               <ChevronRight className="w-3.5 h-3.5 text-[var(--navy-muted)] shrink-0" />
             </button>
@@ -523,9 +525,39 @@ export const Home: React.FC = () => {
               />
               <button
                 type="button"
-                onClick={() => {
-                  setManualOriginText(originDraft.trim());
-                  setManualOriginCoords(null);
+                onClick={async () => {
+                  const trimmed = originDraft.trim();
+                  setManualOriginText(trimmed);
+                  if (!trimmed) {
+                    setManualOriginCoords(null);
+                    setLocationSheetOpen(false);
+                    return;
+                  }
+                  try {
+                    const res = await safeFetchJson<{ location?: { lat?: number; lng?: number; label?: string } }>(
+                      '/api/geocode',
+                      {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ query: trimmed }),
+                      }
+                    );
+                    if (
+                      res.ok &&
+                      res.data.location &&
+                      typeof res.data.location.lat === 'number' &&
+                      typeof res.data.location.lng === 'number'
+                    ) {
+                      setManualOriginCoords({
+                        lat: res.data.location.lat,
+                        lng: res.data.location.lng,
+                      });
+                    } else {
+                      setManualOriginCoords(null);
+                    }
+                  } catch {
+                    setManualOriginCoords(null);
+                  }
                   setLocationSheetOpen(false);
                 }}
                 className="min-h-[44px] px-4 rounded-[14px] bg-[var(--pink)] text-[var(--white)] font-bold text-xs"
