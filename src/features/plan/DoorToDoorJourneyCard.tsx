@@ -16,6 +16,7 @@ import {
 import type { DoorToDoorPlan, MetroLineId } from '../../types/doorToDoor';
 import type { I18nStrings, Lang } from '../../data/i18n';
 import { speakWithGeminiTts } from '../../lib/audio';
+import { formatDistance } from '../../lib/distance';
 
 interface DoorToDoorJourneyCardProps {
   plan: DoorToDoorPlan;
@@ -135,7 +136,7 @@ export function DoorToDoorJourneyCard({
               <span>{t.d2dLeg1Label}</span>
             </span>
             <span className="text-xs font-bold gt-text-primary tabular-nums">
-              {plan.firstMile.distanceKm} km · ~{plan.firstMile.walkMin} min walk · Auto ~₹
+              {formatDistance(plan.firstMile.distanceKm, { lang })} · ~{plan.firstMile.walkMin} min walk · Auto ~₹
               {plan.firstMile.estimatedAutoInr}
             </span>
           </div>
@@ -334,7 +335,7 @@ export function DoorToDoorJourneyCard({
                           <span className="inline-flex items-center gap-1 font-bold gt-text-primary">
                             <Footprints className="w-3.5 h-3.5 gt-text-pink" aria-hidden="true" />
                             <span>
-                              {t.d2dWalkLabel}: {bus.walkToDestinationKm} km (~
+                              {t.d2dWalkLabel}: {formatDistance(bus.walkToDestinationKm, { lang })} (~
                               {bus.walkToDestinationMin} min)
                             </span>
                           </span>
@@ -372,7 +373,7 @@ export function DoorToDoorJourneyCard({
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold gt-text-primary tabular-nums">
                   <span>
-                    {plan.autoOption.distanceKm} km · ~{plan.autoOption.durationMin} min
+                    {formatDistance(plan.autoOption.distanceKm, { lang })} · ~{plan.autoOption.durationMin} min
                   </span>
                   <span className="text-[11px] font-semibold gt-text-secondary">
                     {plan.autoOption.distanceSource === 'google_routes'

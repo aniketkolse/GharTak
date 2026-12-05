@@ -68,7 +68,7 @@ import {
   placeDetailsPune,
 } from './server/services/geo';
 import { getLivePmpmlBuses, getPmpmlRouteDetail } from './server/services/pmpmlLive';
-import { getLiveMetroTrains } from './server/services/liveTrains';
+import { computeTimetableProjectedTrains, getLiveMetroTrains } from './server/services/liveTrains';
 import { executeVoiceToolCall, VOICE_FUNCTION_DECLARATIONS } from './server/services/voiceTools';
 
 // Read public Firebase Web API key from firebase-applet-config.json for server-side IdentityToolkit token verification
@@ -599,7 +599,9 @@ async function startServer() {
     const lat = Number(req.query.lat);
     const lng = Number(req.query.lng);
     const center = Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
-    const result = await placesAutocompletePune(q, center);
+    const sessionToken =
+      typeof req.query.sessionToken === 'string' ? req.query.sessionToken.trim() : null;
+    const result = await placesAutocompletePune(q, center, sessionToken);
     return res.json(result);
   });
 
@@ -884,6 +886,20 @@ async function startServer() {
           ? { lat: rawCoords.lat, lng: rawCoords.lng }
           : null;
       const streetLabel = typeof req.body?.streetLabel === 'string' ? req.body.streetLabel.trim() : undefined;
+      const rawHistory = Array.isArray(req.body?.history) ? req.body.history : [];
+      const history = rawHistory
+        .filter(
+          (item: unknown): item is { role: 'user' | 'assistant'; text: string } =>
+            Boolean(item) &&
+            typeof item === 'object' &&
+            ((item as { role?: string }).role === 'user' || (item as { role?: string }).role === 'assistant') &&
+            typeof (item as { text?: string }).text === 'string'
+        )
+        .slice(-12);
+      const activeTripSummary =
+        typeof req.body?.activeTripSummary === 'string'
+          ? req.body.activeTripSummary.trim().slice(0, 400)
+          : undefined;
 
       const result = await orchestrateAssistant({
         prompt,
@@ -897,6 +913,8 @@ async function startServer() {
         streetLabel,
         activeAlerts: mergedAlerts,
         officialRepliesCount: officialReplies.length,
+        history,
+        activeTripSummary,
       });
 
       return res.json(result);
@@ -1682,13 +1700,11 @@ async function startServer() {
     if (eventsWss.clients.size === 0) return;
     const trainsFeed = await getLiveMetroTrains();
     broadcastEvent({ type: 'trains:update', data: trainsFeed });
-  }, 5000);
+  }, 2500);
 
   wss.on('connection', async (clientWs: WebSocket, req) => {
     const url = new URL(req.url ?? '/ws/live', `http://${req.headers.host || 'localhost'}`);
     const lang = normalizeLang(url.searchParams.get('lang'));
-    const extraHelp = url.searchParams.get('extraHelp') === 'true';
-    const nightMode = url.searchParams.get('nightMode') === 'true';
     const mode = url.searchParams.get('mode') === 'guide' ? 'guide' : 'plan';
     const nearestStationParam = url.searchParams.get('nearestStation')?.trim() || '';
     const streetParam = url.searchParams.get('street')?.trim() || '';
@@ -1696,9 +1712,14 @@ async function startServer() {
     const lngParam = url.searchParams.get('lng')?.trim() || '';
     const sessionToken = url.searchParams.get('token');
 
+    let currentStreet = streetParam;
+    let currentNearestParam = nearestStationParam;
+    let currentActiveTrip = '';
+    let currentHistoryLines = '';
+
     const parsedLat = Number(latParam);
     const parsedLng = Number(lngParam);
-    const userCoords =
+    let userCoords: { lat: number; lng: number } | null =
       latParam && lngParam && Number.isFinite(parsedLat) && Number.isFinite(parsedLng)
         ? { lat: parsedLat, lng: parsedLng }
         : null;
@@ -1713,16 +1734,161 @@ async function startServer() {
       return;
     }
 
+    const resolveTrueNearestStation = (
+      coords: { lat: number; lng: number } | null,
+      hintId: string
+    ) => {
+      const allOpen = getAllLine3Stations().filter((s) => s.status === 'OPEN');
+      if (coords && allOpen.length > 0) {
+        let best = allOpen[0];
+        let bestKm = Number.POSITIVE_INFINITY;
+        for (const st of allOpen) {
+          const d = haversineKm(coords.lat, coords.lng, st.lat, st.lng);
+          if (d < bestKm) {
+            bestKm = d;
+            best = st;
+          }
+        }
+        return { station: best, distanceKm: bestKm };
+      }
+      const lookedUp = hintId ? stationLookup(hintId).station : null;
+      return { station: lookedUp, distanceKm: null as number | null };
+    };
+
+    const buildLiveSystemInstruction = () => {
+      const activeAlerts = getActiveSessionReports();
+      const alertsSummary = activeAlerts
+        .slice(0, 6)
+        .map((a) => `${a.stationName} ${a.exit}: ${a.problemType} (${a.summary})`)
+        .join('; ');
+
+      const nearest = resolveTrueNearestStation(userCoords, currentNearestParam);
+      const resolvedStation = nearest.station;
+      const lineDisplay =
+        resolvedStation?.lineId === 'aqua'
+          ? 'Blue Line (Aqua)'
+          : resolvedStation?.lineId === 'purple'
+            ? 'Purple Line'
+            : resolvedStation?.lineId === 'pink'
+              ? 'Pink Line'
+              : 'Pune Metro';
+      const distText =
+        typeof nearest.distanceKm === 'number'
+          ? nearest.distanceKm < 1
+            ? `${Math.round(nearest.distanceKm * 1000)} m`
+            : `${nearest.distanceKm.toFixed(1)} km`
+          : null;
+
+      const pmpmlLocal = resolvedStation
+        ? findPmpmlBuses({ stationId: resolvedStation.id, lang: lang as TransitLang })
+        : null;
+      const pmpmlText =
+        pmpmlLocal?.ok && pmpmlLocal.data.matches.length > 0
+          ? pmpmlLocal.data.matches
+              .slice(0, 8)
+              .map((b) => `${b.routeNumber} (${b.displayName}, ${b.frequency})`)
+              .join('; ')
+          : 'All citywide PMPML Normal (Green), AC (White), and Ring Road buses';
+
+      // Synchronous instant timetable projection (zero slow network wait before opening Live WS!)
+      const liveTrainsFeed = computeTimetableProjectedTrains({ lineId: null });
+      const trainsText = liveTrainsFeed.serviceActive
+        ? liveTrainsFeed.trains
+            .slice(0, 6)
+            .map((t) => `${t.lineLabel} ${t.directionLabel} near ${t.nextStationName} (${t.distanceToNextKm < 1 ? `${Math.round(t.distanceToNextKm * 1000)} m` : `${t.distanceToNextKm.toFixed(1)} km`})`)
+            .join('; ')
+        : 'Metro closed for the night (06:00–22:30 IST).';
+
+      const locationContext = userCoords
+        ? `ACCURATE RIDER LIVE GPS: ${currentStreet ? `${currentStreet} ` : ''}(${userCoords.lat.toFixed(5)}, ${userCoords.lng.toFixed(5)}). True closest open Metro station across ALL Pune lines: ${resolvedStation?.name.en ?? 'unknown'} on ${lineDisplay}${distText ? ` (${distText} away)` : ''}. NEVER assume District Court or Pink Line unless the rider is actually there.`
+        : resolvedStation
+          ? `Rider selected area: ${currentStreet ? `${currentStreet}, ` : ''}near ${resolvedStation.name.en} (${lineDisplay}).`
+          : 'Rider GPS not yet locked — serve complete Pune across Blue Line (Aqua), Purple Line, Pink Line, and all PMPML routes.';
+
+      const guideBehavior =
+        mode === 'guide'
+          ? `YOU ARE IN BACKGROUND HANDS-FREE CAMERA GUIDE MODE:
+- You continuously see rear camera video frames alongside live voice audio.
+- Read signs, stairs, escalators, lifts, AFC gates, ticket counters, platforms, bus bays, and auto stands immediately.
+- Guide warmly in 1–2 crisp sentences.`
+          : `YOU ARE METRO AI — SITE-WIDE VOICE CO-PILOT FOR ALL OF PUNE:
+- Always introduce yourself as "Metro AI" (NEVER say Taku or Taco AI).
+- You control GharTak via tool calls (navigate_screen, get_my_location_and_pmpml, lookup_pmpml_bus, plan_door_to_door_trip, get_live_trains_and_alerts, focus_map_or_street, prefill_or_submit_report, toggle_rider_mode).
+- Give full step-by-step multi-line guidance across Blue Line (Aqua), Purple Line, and Pink Line, including exact station switching at Civil Court (District Court) or Shivajinagar when crossing lines.
+- Always state distances under 1 km in meters (e.g. "450 meters") and distances >= 1 km in kilometers (e.g. "2.4 km").
+- Continue seamlessly from the ongoing session chat history and active trip plan below. If the rider says "I reached X station, what next?", tell them the exact next train/platform/interchange/exit/bus step without restarting.`;
+
+      return `You are Metro AI, GharTak's official Pune Metro & PMPML transit assistant for ALL of Pune.
+Speak concisely, clearly, and warmly in ${lang === 'mr' ? 'Marathi' : lang === 'hi' ? 'Hindi' : 'English'}.
+${locationContext}
+${guideBehavior}
+
+Complete Pune Metro Network (all 3 lines):
+- Blue Line (Aqua): Vanaz ↔ Anand Nagar ↔ Ideal Colony ↔ Nal Stop ↔ Garware College ↔ Deccan Gymkhana ↔ Chhatrapati Sambhaji Udyan ↔ PMC ↔ Civil Court (District Court) ↔ Mangalwar Peth ↔ Pune Railway Station ↔ Ruby Hall Clinic ↔ Bund Garden ↔ Yerawada ↔ Kalyani Nagar ↔ Ramwadi.
+- Purple Line: PCMC ↔ Sant Tukaram Nagar ↔ Bhosari (Nashik Phata) ↔ Kasarwadi ↔ Phugewadi ↔ Dapodi ↔ Bopodi ↔ Khadki ↔ Range Hill ↔ Shivajinagar ↔ Civil Court (District Court) ↔ Kasba Peth ↔ Mandai ↔ Swargate.
+- Pink Line: Megapolis Circle ↔ Quadron ↔ Infosys Ph2 ↔ Dohler ↔ Wipro ↔ Pall India ↔ Shivaji Chowk ↔ Hinjawadi Ph1 ↔ Wakad Chowk ↔ Balewadi Stadium ↔ NICMAR ↔ Ram Nagar ↔ Laxmi Nagar ↔ Balewadi Phata ↔ Baner Gaon (Closed) ↔ Baner ↔ Krushi Anusandhan ↔ Sakal Nagar ↔ Pune University ↔ RBI (Closed) ↔ Agriculture College ↔ Shivajinagar ↔ Civil Court (District Court).
+- Interchanges: Civil Court (District Court) links all 3 lines (Purple ↔ Blue Aqua underground same ticket; Pink Line elevated via ~150 m footbridge, separate ticket required).
+- Nearby PMPML routes at ${resolvedStation?.name.en ?? 'nearest hub'}: ${pmpmlText}
+- Live Metro snapshot: ${trainsText}
+- Pune RTA auto fare: ₹30 first 1.5 km, ₹20/km after, +25% night surcharge ONLY 12:00 AM–5:00 AM.
+- Active 30-min alerts: ${alertsSummary || 'All exits clear.'}
+${currentActiveTrip ? `- Active Trip Plan in progress: ${currentActiveTrip}` : ''}
+${currentHistoryLines ? `\nPrevious conversation in this app session (remember and continue from here):\n${currentHistoryLines}` : ''}`;
+    };
+
     let liveSession: Awaited<ReturnType<ReturnType<typeof getGeminiLiveClient>['live']['connect']>> | null =
       null;
     let clientClosed = false;
-    const pendingClientMessages: Array<{ audio?: string; video?: string; text?: string }> = [];
+    const pendingClientMessages: Array<{
+      audio?: string;
+      video?: string;
+      text?: string;
+      contextUpdate?: {
+        history?: Array<{ role: string; text: string }>;
+        activeTripSummary?: string;
+        street?: string;
+        lat?: number;
+        lng?: number;
+        nearestStation?: string;
+      };
+    }> = [];
+
+    const applyContextUpdate = (
+      session: NonNullable<typeof liveSession>,
+      ctx: NonNullable<(typeof pendingClientMessages)[number]['contextUpdate']>
+    ) => {
+      if (typeof ctx.street === 'string') currentStreet = ctx.street.trim();
+      if (typeof ctx.nearestStation === 'string') currentNearestParam = ctx.nearestStation.trim();
+      if (typeof ctx.lat === 'number' && typeof ctx.lng === 'number' && Number.isFinite(ctx.lat) && Number.isFinite(ctx.lng)) {
+        userCoords = { lat: ctx.lat, lng: ctx.lng };
+      }
+      if (typeof ctx.activeTripSummary === 'string') {
+        currentActiveTrip = ctx.activeTripSummary.trim().slice(0, 420);
+      }
+      if (Array.isArray(ctx.history)) {
+        currentHistoryLines = ctx.history
+          .slice(-10)
+          .map((m) => `${m.role === 'user' ? 'Rider' : 'Metro AI'}: ${String(m.text || '').slice(0, 200)}`)
+          .join('\n');
+      }
+      try {
+        if (typeof (session as unknown as { sendContextUpdate?: (arg: { systemInstruction: string }) => void }).sendContextUpdate === 'function') {
+          (session as unknown as { sendContextUpdate: (arg: { systemInstruction: string }) => void }).sendContextUpdate({
+            systemInstruction: buildLiveSystemInstruction(),
+          });
+        }
+      } catch {
+        // Ignore if session already closing
+      }
+    };
 
     const forwardToLive = (
       session: NonNullable<typeof liveSession>,
-      msg: { audio?: string; video?: string; text?: string }
+      msg: (typeof pendingClientMessages)[number]
     ) => {
-      if (msg.audio) {
+      if (msg.contextUpdate) {
+        applyContextUpdate(session, msg.contextUpdate);
+      } else if (msg.audio) {
         session.sendRealtimeInput({
           audio: { data: msg.audio, mimeType: 'audio/pcm;rate=16000' },
         });
@@ -1737,11 +1903,7 @@ async function startServer() {
 
     clientWs.on('message', (raw) => {
       try {
-        const msg = JSON.parse(raw.toString()) as {
-          audio?: string;
-          video?: string;
-          text?: string;
-        };
+        const msg = JSON.parse(raw.toString()) as (typeof pendingClientMessages)[number];
         if (liveSession) {
           forwardToLive(liveSession, msg);
         } else if (pendingClientMessages.length < 32) {
@@ -1767,80 +1929,12 @@ async function startServer() {
 
     try {
       const ai = getGeminiLiveClient();
-      const activeAlerts = getActiveSessionReports();
-      const alertsSummary = activeAlerts
-        .slice(0, 6)
-        .map((a) => `${a.stationName} ${a.exit}: ${a.problemType} (${a.summary})`)
-        .join('; ');
-
-      const resolvedStation = nearestStationParam
-        ? stationLookup(nearestStationParam).station
-        : getStationById('hinjawadi-ph1');
-      const pmpmlLocal = resolvedStation
-        ? findPmpmlBuses({ stationId: resolvedStation.id, lang: lang as TransitLang })
-        : null;
-      const pmpmlText =
-        pmpmlLocal?.ok && pmpmlLocal.data.matches.length > 0
-          ? pmpmlLocal.data.matches
-              .map((b) => `${b.routeNumber} (${b.displayName}, ${b.frequency})`)
-              .join('; ')
-          : 'PMPML Feeder H1-F1, W1-F1, MS-53';
-
-      const [liveTrainsFeed, nearbyBusesFeed] = await Promise.all([
-        getLiveMetroTrains({ lineId: null }),
-        getLivePmpmlBuses({
-          center: userCoords ?? (resolvedStation ? { lat: resolvedStation.lat, lng: resolvedStation.lng } : null),
-          limit: 16,
-        }),
-      ]);
-      const trainsText = liveTrainsFeed.serviceActive
-        ? liveTrainsFeed.trains
-            .slice(0, 6)
-            .map((t) => `${t.lineId.toUpperCase()} ${t.directionLabel} near ${t.nextStationName} (${t.etaMinutes} min)`)
-            .join('; ')
-        : 'Metro closed for the night (06:00–22:30 IST).';
-
-      const liveBusesNearbyText =
-        nearbyBusesFeed.buses.length > 0
-          ? nearbyBusesFeed.buses
-              .slice(0, 10)
-              .map((b) => `Bus ${b.routeNumber} (${b.headsign}, next ${b.nextStopName} in ~${Math.max(1, Math.round(b.etaNextStopSec / 60))} min)`)
-              .join('; ')
-          : 'Live PMPML fleet active across Pune.';
-
-      const locationContext = nearestStationParam
-        ? `Rider GPS location: ${streetParam ? `${streetParam}, ` : ''}nearest open Pink Line station ${nearestStationParam}${userCoords ? ` (${userCoords.lat.toFixed(4)}, ${userCoords.lng.toFixed(4)})` : ''}.`
-        : 'Rider location: along Pune Metro Line 3 (Pink Line).';
-
-      const guideBehavior =
-        mode === 'guide'
-          ? `YOU ARE IN BACKGROUND HANDS-FREE CAMERA GUIDE MODE:
-- You continuously see rear camera video frames alongside live voice audio.
-- Read EVERYTHING visible in the frame — not only printed signs: stairs, escalators, lifts, AFC gates, ticket machines, direction arrows, footbridges, platforms, bus stops, auto stands, and crowds.
-- Guide immediately like an attentive companion walking beside the rider: e.g., "Take these stairs down" or "Use the lift on the left".
-- DISTRICT COURT INTERCHANGE RULE: Pink Line 3 (Hinjawadi ↔ District Court) is ELEVATED (go UP stairs/escalator/lift across the ~0.15 km footbridge). Purple Line (PCMC ↔ Swargate) and Aqua Line (Vanaz ↔ Ramwadi) are UNDERGROUND (go DOWN stairs/escalator/lift). Remind about the separate ticket between Pink Line and Purple/Aqua Lines.
-- When you receive an [AUTO-SCAN] prompt, look closely at the latest frame and give a brief 1-2 sentence spoken orientation update ONLY if clear objects, signs, stairs, or turns need guidance; keep answers crisp and instant whenever the rider speaks.`
-          : `YOU ARE IN SITE-WIDE OMNIPRESENT METRO AI VOICE MODE:
-- You control the entire GharTak website via tool calls (navigate_screen, get_my_location_and_pmpml, lookup_pmpml_bus, plan_door_to_door_trip, get_live_trains_and_alerts, focus_map_or_street, prefill_or_submit_report, toggle_rider_mode).
-- Whenever the rider asks for PMPML buses, ALWAYS mention ALL matching bus numbers from tool results (never just 1-2) and live approaching bus positions.
-- Whenever the rider chooses transport, intelligently compare paying more for an auto vs waiting for a PMPML bus vs walking (in km), factoring in live NO_AUTOS exit alerts.
-- Whenever the rider asks to navigate, filter the map, inspect buses/trains/rickshaw alerts, open Camera Guide, or plan a trip, ALWAYS call the corresponding tool immediately while speaking concisely.`;
-
-      const liveInstruction = `You are Taku (GharTak Metro AI) for Pune Metro (Pink Line 3, Purple Line 1, Aqua Line 2) and ALL Pune PMPML buses.
-Speak concisely and warmly in ${lang === 'mr' ? 'Marathi' : lang === 'hi' ? 'Hindi' : 'English'}.
-${locationContext}
-${guideBehavior}
-Key verified facts & live feeds:
-- Nearby PMPML routes at ${resolvedStation?.name.en ?? 'Pink Line'}: ${pmpmlText}
-- Live approaching PMPML buses right now (${nearbyBusesFeed.source}): ${liveBusesNearbyText}
-- Live Metro tracker (${liveTrainsFeed.source}): ${trainsText}
-- Baner Gaon, Baner Pashan Link Road, Bhosalenagar-RBI are CLOSED until ~Jan 2027 (redirect to Balewadi Phata, Aundh, or Pune University).
-- Pune RTA auto fare: ₹30 for first 1.5 km, ₹20/km after, +25% night surcharge ONLY 12:00 AM–5:00 AM.
-- District Court interchange: Pink Line 3 is ELEVATED (UP) across ~0.15 km footbridge; Purple/Aqua Lines are UNDERGROUND (DOWN); separate ticket required.
-- Active 30-min alerts (autos/lifts/buses) right now: ${alertsSummary || 'All exits clear.'}`;
+      const liveInstruction = buildLiveSystemInstruction();
+      const nearestInitial = resolveTrueNearestStation(userCoords, currentNearestParam);
+      const resolvedStation = nearestInitial.station;
 
       liveSession = await ai.live.connect({
-        model: 'gemini-3.8-live',
+        model: 'gemini-4-live',
         config: {
           responseModalities: [Modality.AUDIO],
           inputAudioTranscription: {},

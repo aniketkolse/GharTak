@@ -18,6 +18,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { safeFetchJson } from '../lib/api';
 import { fetchPlaceDetails, fetchPlacesAutocomplete, type PlaceSuggestion } from '../lib/transitApi';
+import { formatDistance } from '../lib/distance';
 import { Lang } from '../data/i18n';
 import type { DoorToDoorPlan } from '../types/doorToDoor';
 
@@ -188,32 +189,20 @@ export const Home: React.FC = () => {
 
   return (
     <div className="h-full min-h-0 flex flex-col bg-[var(--cream)] overflow-hidden">
-      {/* Executive Dark Tri-Line Banner: Purple · Pink · Blue (Aqua) Circular Motif */}
+      {/* Minimal Dark Tri-Line Banner: Clean Purple · Pink · Blue (Aqua) Circles */}
       <header className="gt-navy-header px-5 pt-5 pb-5 shrink-0 relative overflow-hidden">
-        {/* Subtle Interlocking 3-Line Circular Orbital Accent Motif (Purple · Pink · Blue Aqua) */}
+        {/* Three Minimal Soft Circular Accents (Purple, Blue Aqua, Pink) — zero busy lines */}
         <div
           aria-hidden="true"
-          className="absolute -right-12 -top-14 w-44 h-44 rounded-full bg-[var(--violet)] opacity-22 pointer-events-none"
+          className="absolute -right-8 -top-10 w-32 h-32 rounded-full bg-[var(--violet)] opacity-20 pointer-events-none"
         />
         <div
           aria-hidden="true"
-          className="absolute right-12 -bottom-16 w-36 h-36 rounded-full bg-[var(--pink)] opacity-18 pointer-events-none"
+          className="absolute right-10 -bottom-10 w-24 h-24 rounded-full bg-[var(--pink)] opacity-18 pointer-events-none"
         />
         <div
           aria-hidden="true"
-          className="absolute -right-6 -bottom-12 w-32 h-32 rounded-full bg-[var(--aqua-line)] opacity-24 pointer-events-none"
-        />
-        <div
-          aria-hidden="true"
-          className="absolute -right-8 -top-10 w-36 h-36 rounded-full border border-[var(--violet)]/35 pointer-events-none"
-        />
-        <div
-          aria-hidden="true"
-          className="absolute right-8 -bottom-12 w-28 h-28 rounded-full border border-[var(--pink)]/35 pointer-events-none"
-        />
-        <div
-          aria-hidden="true"
-          className="absolute right-24 -top-12 w-24 h-24 rounded-full border border-[var(--aqua-line)]/30 pointer-events-none"
+          className="absolute -right-2 -bottom-8 w-20 h-20 rounded-full bg-[var(--aqua-line)] opacity-22 pointer-events-none"
         />
 
         <div className="relative z-10 flex items-start justify-between gap-3">
@@ -236,7 +225,7 @@ export const Home: React.FC = () => {
               <span className="truncate gt-num text-[var(--white)] font-bold">
                 {currentLocationLabel}
                 {nearestDistanceKm !== null && !manualOriginText && nearestStation
-                  ? ` · ${nearestDistanceKm.toFixed(1)} km`
+                  ? ` · ${formatDistance(nearestDistanceKm, { lang })}`
                   : ''}
               </span>
               <ChevronRight className="w-3.5 h-3.5 text-[var(--navy-muted)] shrink-0" />
@@ -312,7 +301,7 @@ export const Home: React.FC = () => {
                 : 'Pune Metro · Blue, Purple & Pink + PMPML'}
             </span>
             <span className="font-extrabold text-[var(--teal)] shrink-0">
-              {nearestDistanceKm !== null ? `${nearestDistanceKm.toFixed(1)} km` : 'All Pune'}
+              {nearestDistanceKm !== null ? formatDistance(nearestDistanceKm, { lang }) : 'All Pune'}
             </span>
           </div>
         </section>

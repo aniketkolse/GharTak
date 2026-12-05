@@ -292,22 +292,166 @@ export function fetchPmpmlRouteDetail(routeNumber: string): Promise<PmpmlRouteDe
   return getJson<PmpmlRouteDetail>(`/api/pmpml/route/${encodeURIComponent(routeNumber)}`);
 }
 
-export function fetchPlacesAutocomplete(
+let activePlacesSessionToken: unknown = null;
+let activePlacesSessionUuid: string | null = null;
+
+function getOrCreatePlacesSessionUuid(): string {
+  if (!activePlacesSessionUuid) {
+    activePlacesSessionUuid =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `gt-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+  return activePlacesSessionUuid;
+}
+
+function resetPlacesSession(): void {
+  activePlacesSessionToken = null;
+  activePlacesSessionUuid = null;
+}
+
+export async function fetchPlacesAutocomplete(
   query: string,
   center?: { lat: number; lng: number } | null
 ): Promise<PlacesAutocompleteResponse> {
-  const qs = new URLSearchParams({ q: query });
+  const trimmed = query.trim();
+  if (trimmed.length < 2) return { suggestions: [], quotaExceeded: false };
+
+  const sessionUuid = getOrCreatePlacesSessionUuid();
+  const qs = new URLSearchParams({ q: trimmed, sessionToken: sessionUuid });
   if (center) {
     qs.set('lat', String(center.lat));
     qs.set('lng', String(center.lng));
   }
-  return getJson<PlacesAutocompleteResponse>(`/api/places/autocomplete?${qs.toString()}`);
+
+  // Parallel: Client-side Google Maps JS Places API (New) AutocompleteSuggestion (when loaded) + server hybrid Places/OSM
+  const clientJsPlacesPromise = (async (): Promise<PlaceSuggestion[]> => {
+    try {
+      if (typeof google === 'undefined' || !google.maps?.importLibrary) return [];
+      const placesLib = (await google.maps.importLibrary('places')) as unknown as {
+        AutocompleteSessionToken?: new () => unknown;
+        AutocompleteSuggestion?: {
+          fetchAutocompleteSuggestions?: (req: Record<string, unknown>) => Promise<{
+            suggestions?: Array<{
+              placePrediction?: {
+                placeId?: string;
+                text?: { text?: string };
+                mainText?: { text?: string };
+                secondaryText?: { text?: string };
+              };
+            }>;
+          }>;
+        };
+      };
+      if (!placesLib?.AutocompleteSuggestion?.fetchAutocompleteSuggestions) return [];
+      if (!activePlacesSessionToken && placesLib.AutocompleteSessionToken) {
+        activePlacesSessionToken = new placesLib.AutocompleteSessionToken();
+      }
+      const biasCenter =
+        center && Number.isFinite(center.lat) && Number.isFinite(center.lng)
+          ? { lat: center.lat, lng: center.lng }
+          : { lat: 18.528, lng: 73.856 };
+
+      const resp = await placesLib.AutocompleteSuggestion.fetchAutocompleteSuggestions({
+        input: trimmed,
+        includedRegionCodes: ['in'],
+        locationBias: {
+          west: 73.55,
+          south: 18.28,
+          east: 74.22,
+          north: 18.85,
+        },
+        origin: biasCenter,
+        sessionToken: activePlacesSessionToken || undefined,
+      });
+
+      const items: PlaceSuggestion[] = [];
+      for (const s of resp.suggestions ?? []) {
+        const p = s.placePrediction;
+        if (!p?.placeId) continue;
+        const mainText = p.mainText?.text || p.text?.text || trimmed;
+        const secondaryText = p.secondaryText?.text || '';
+        const fullText = p.text?.text || `${mainText}${secondaryText ? `, ${secondaryText}` : ''}`;
+        items.push({
+          placeId: p.placeId,
+          mainText,
+          secondaryText,
+          fullText,
+        });
+      }
+      return items;
+    } catch {
+      return [];
+    }
+  })();
+
+  const serverPromise = getJson<PlacesAutocompleteResponse>(
+    `/api/places/autocomplete?${qs.toString()}`
+  ).catch(() => ({ suggestions: [] as PlaceSuggestion[], quotaExceeded: false }));
+
+  const [jsItems, serverRes] = await Promise.all([clientJsPlacesPromise, serverPromise]);
+
+  const merged: PlaceSuggestion[] = [];
+  const seen = new Set<string>();
+  const add = (item: PlaceSuggestion) => {
+    const key = `${(item.mainText || '').toLowerCase().trim()}|${(item.secondaryText || '')
+      .toLowerCase()
+      .slice(0, 18)}`;
+    if (!item.mainText || seen.has(key)) return;
+    seen.add(key);
+    merged.push(item);
+  };
+
+  for (const item of jsItems) add(item);
+  for (const item of serverRes.suggestions ?? []) add(item);
+
+  return {
+    suggestions: merged.slice(0, 10),
+    quotaExceeded: serverRes.quotaExceeded,
+  };
 }
 
-export function fetchPlaceDetails(
+export async function fetchPlaceDetails(
   placeId: string,
   fallbackText?: string
 ): Promise<{ name: string; formattedAddress: string; lat: number; lng: number }> {
+  // Prefer client-side Places API (New) Place.fetchFields when loaded (bundles cleanly with sessionToken)
+  if (
+    placeId &&
+    !placeId.startsWith('photon:') &&
+    typeof google !== 'undefined' &&
+    google.maps?.importLibrary
+  ) {
+    try {
+      const placesLib = (await google.maps.importLibrary('places')) as unknown as {
+        Place?: new (opts: { id: string }) => {
+          displayName?: string;
+          formattedAddress?: string;
+          location?: { lat: () => number; lng: () => number };
+          fetchFields: (opts: { fields: string[] }) => Promise<void>;
+        };
+      };
+      if (placesLib?.Place) {
+        const place = new placesLib.Place({ id: placeId });
+        await place.fetchFields({ fields: ['displayName', 'formattedAddress', 'location'] });
+        const lat = place.location?.lat();
+        const lng = place.location?.lng();
+        if (typeof lat === 'number' && typeof lng === 'number' && Number.isFinite(lat) && Number.isFinite(lng)) {
+          resetPlacesSession();
+          return {
+            name: place.displayName || fallbackText || 'Selected Pune Location',
+            formattedAddress: place.formattedAddress || fallbackText || 'Pune, Maharashtra',
+            lat,
+            lng,
+          };
+        }
+      }
+    } catch {
+      // Fall through to server details proxy
+    }
+  }
+
+  resetPlacesSession();
   const qs = new URLSearchParams({ placeId });
   if (fallbackText) qs.set('text', fallbackText);
   return getJson<{ name: string; formattedAddress: string; lat: number; lng: number }>(

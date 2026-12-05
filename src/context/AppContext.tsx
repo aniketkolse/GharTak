@@ -244,6 +244,14 @@ function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): nu
   return R * c;
 }
 
+export interface MetroAiChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  timestampMs: number;
+  routeSummary?: string;
+}
+
 const DAILY_TRIP_STORAGE_KEY = 'ghartak_my_trip_v1';
 const SAVED_TRIPS_LIST_KEY = 'ghartak_saved_trips';
 const ONBOARDED_STORAGE_KEY = 'ghartak_onboarded_v2';
@@ -251,7 +259,29 @@ const LANG_STORAGE_KEY = 'ghartak_lang_v1';
 const HELPER_COUNT_STORAGE_KEY = 'ghartak_helper_count_v1';
 const DEMO_OFFICIAL_STORAGE_KEY = 'ghartak_demo_official_v1';
 const PUSH_PREF_STORAGE_KEY = 'ghartak_push_enabled_v1';
+const METRO_AI_SESSION_HISTORY_KEY = 'ghartak_metro_ai_session_history_v1';
 const TEAM_ADMIN_EMAIL = 'aniketkolse07@gmail.com';
+
+function loadMetroAiSessionHistory(): MetroAiChatMessage[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.sessionStorage.getItem(METRO_AI_SESSION_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (m): m is MetroAiChatMessage =>
+          Boolean(m) &&
+          typeof m.id === 'string' &&
+          (m.role === 'user' || m.role === 'assistant') &&
+          typeof m.text === 'string'
+      )
+      .slice(-30);
+  } catch {
+    return [];
+  }
+}
 
 function loadInitialLang(): Lang {
   if (typeof window === 'undefined') return 'en';
@@ -519,6 +549,9 @@ interface AppContextValue {
   setMetroAiCaption: (caption: string) => void;
   metroAiUserTranscript: string;
   setMetroAiUserTranscript: (text: string) => void;
+  metroAiHistory: MetroAiChatMessage[];
+  appendMetroAiMessage: (role: 'user' | 'assistant', text: string, routeSummary?: string) => void;
+  clearMetroAiHistory: () => void;
   metroAiAutoStartMode: 'plan' | 'guide' | null;
   consumeMetroAiAutoStart: () => 'plan' | 'guide' | null;
   openMetroAiSession: (opts?: { autoMic?: boolean; mode?: 'plan' | 'guide' }) => void;
@@ -630,8 +663,52 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [metroAiSpeaking, setMetroAiSpeaking] = useState<boolean>(false);
   const [metroAiCaption, setMetroAiCaption] = useState<string>('');
   const [metroAiUserTranscript, setMetroAiUserTranscript] = useState<string>('');
+  const [metroAiHistory, setMetroAiHistory] = useState<MetroAiChatMessage[]>(() =>
+    loadMetroAiSessionHistory()
+  );
   const [metroAiAutoStartMode, setMetroAiAutoStartMode] = useState<'plan' | 'guide' | null>(null);
   const metroAiAutoStartRef = useRef<'plan' | 'guide' | null>(null);
+  const lastAccurateGeoRef = useRef<{ accuracy: number; ts: number } | null>(null);
+
+  const appendMetroAiMessage = useCallback(
+    (role: 'user' | 'assistant', rawText: string, routeSummary?: string) => {
+      const text = rawText.trim();
+      if (!text) return;
+      setMetroAiHistory((prev) => {
+        const last = prev[prev.length - 1];
+        // Deduplicate rapid identical consecutive turns
+        if (last && last.role === role && last.text === text && Date.now() - last.timestampMs < 3500) {
+          return prev;
+        }
+        const next: MetroAiChatMessage[] = [
+          ...prev,
+          {
+            id: `mai-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            role,
+            text,
+            timestampMs: Date.now(),
+            routeSummary,
+          },
+        ].slice(-30);
+        try {
+          window.sessionStorage.setItem(METRO_AI_SESSION_HISTORY_KEY, JSON.stringify(next));
+        } catch {
+          // ignore storage limits
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const clearMetroAiHistory = useCallback(() => {
+    setMetroAiHistory([]);
+    try {
+      window.sessionStorage.removeItem(METRO_AI_SESSION_HISTORY_KEY);
+    } catch {
+      // ignore
+    }
+  }, []);
   const mapViewportBoundsRef = useRef<MapViewportBounds | null>(null);
   const liveVisionSenderRef = useRef<
     ((base64Jpeg: string, cueText?: string) => boolean) | null
@@ -884,6 +961,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     );
   }, [user, officialAllowlistEntry, demoOfficialSignedIn]);
 
+  const applyHighAccuracyFix = useCallback((pos: GeolocationPosition, force = false) => {
+    const { latitude, longitude, accuracy } = pos.coords;
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
+    const now = Date.now();
+    const prev = lastAccurateGeoRef.current;
+    // Reject degraded coarse cell/IP jumps (> 160m) if we already have a fresh precise GPS lock (< 65m)
+    if (
+      !force &&
+      prev &&
+      prev.accuracy <= 65 &&
+      accuracy > 160 &&
+      now - prev.ts < 30_000
+    ) {
+      return;
+    }
+    if (!prev || accuracy <= prev.accuracy || now - prev.ts >= 15_000 || force) {
+      lastAccurateGeoRef.current = { accuracy, ts: now };
+    }
+    setUserLocation((existing) => {
+      // Avoid unnecessary re-renders for sub-2-meter jitter
+      if (
+        !force &&
+        existing &&
+        haversineKm(existing.lat, existing.lng, latitude, longitude) < 0.002 &&
+        accuracy >= (existing.accuracy ?? 999)
+      ) {
+        return existing;
+      }
+      return {
+        lat: latitude,
+        lng: longitude,
+        accuracy,
+      };
+    });
+    setGeoStatus('active');
+  }, []);
+
   const requestLocation = useCallback(() => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       setGeoStatus('unavailable');
@@ -891,20 +1005,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     setGeoStatus('locating');
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setUserLocation({
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          accuracy: pos.coords.accuracy,
-        });
-        setGeoStatus('active');
-      },
+      (pos) => applyHighAccuracyFix(pos, true),
       (err) => {
         setGeoStatus(err.code === err.PERMISSION_DENIED ? 'denied' : 'unavailable');
       },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
     );
-  }, []);
+  }, [applyHighAccuracyFix]);
 
   useEffect(() => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
@@ -912,24 +1019,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     setGeoStatus('locating');
+    // Immediate fresh fix + continuous high-accuracy watcher refining location in real time
+    navigator.geolocation.getCurrentPosition(
+      (pos) => applyHighAccuracyFix(pos, false),
+      () => undefined,
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
     const watchId = navigator.geolocation.watchPosition(
-      (pos) => {
-        setUserLocation({
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          accuracy: pos.coords.accuracy,
-        });
-        setGeoStatus('active');
-      },
+      (pos) => applyHighAccuracyFix(pos, false),
       (err) => {
-        setGeoStatus(err.code === err.PERMISSION_DENIED ? 'denied' : 'unavailable');
+        if (err.code === err.PERMISSION_DENIED) {
+          setGeoStatus('denied');
+        }
       },
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 20000 }
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
     );
     return () => {
       navigator.geolocation.clearWatch(watchId);
     };
-  }, []);
+  }, [applyHighAccuracyFix]);
 
   const { nearestStation, nearestDistanceKm } = useMemo(() => {
     if (!stations.length || !userLocation) {
@@ -1079,7 +1187,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (document.visibilityState === 'visible') {
         void refreshLiveBuses();
       }
-    }, 8_000);
+    }, 4_500);
     return () => window.clearInterval(id);
   }, [routePath, refreshLiveBuses]);
 
@@ -1681,6 +1789,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setMetroAiCaption,
     metroAiUserTranscript,
     setMetroAiUserTranscript,
+    metroAiHistory,
+    appendMetroAiMessage,
+    clearMetroAiHistory,
     metroAiAutoStartMode,
     consumeMetroAiAutoStart,
     openMetroAiSession,

@@ -1,11 +1,19 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Mic, Send, Square, Volume2, X, Keyboard } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Mic,
+  MicOff,
+  Send,
+  Volume2,
+  X,
+  MessageSquare,
+  Trash2,
+  ChevronUp,
+} from 'lucide-react';
 import {
   useApp,
   type AssistantAction,
   type TripPlanResponsePayload,
 } from '../context/AppContext';
-import { TakuMascot } from './TakuMascot';
 import { safeFetchJson } from '../lib/api';
 import {
   createSafeAudioContext,
@@ -14,9 +22,10 @@ import {
   speakWithGeminiOrBrowser,
   stopActiveSpeech,
 } from '../lib/audio';
+import { formatDistance } from '../lib/distance';
 import type { DoorToDoorPlan } from '../types/doorToDoor';
 
-const INACTIVITY_TIMEOUT_MS = 60_000;
+const INACTIVITY_TIMEOUT_MS = 120_000; // 2 minutes persistent stay-open timeout
 const MIC_ACTIVITY_RMS_THRESHOLD = 0.025;
 
 export const MetroAiOverlay: React.FC = () => {
@@ -31,6 +40,8 @@ export const MetroAiOverlay: React.FC = () => {
     selectedStationId,
     targetStationId,
     liveReports,
+    latestTripResult,
+    activeDoorToDoorPlan,
     metroAiOpen,
     setMetroAiOpen,
     setMetroAiLiveActive,
@@ -38,6 +49,9 @@ export const MetroAiOverlay: React.FC = () => {
     setMetroAiSpeaking,
     setMetroAiCaption,
     setMetroAiUserTranscript,
+    metroAiHistory,
+    appendMetroAiMessage,
+    clearMetroAiHistory,
     metroAiAutoStartMode,
     consumeMetroAiAutoStart,
     registerLiveVisionSender,
@@ -52,7 +66,7 @@ export const MetroAiOverlay: React.FC = () => {
   const [liveConnecting, setLiveConnecting] = useState(false);
   const [inputTranscript, setInputTranscript] = useState('');
   const [assistantReply, setAssistantReply] = useState('');
-  const [mapInputOpen, setMapInputOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
   const captureCtxRef = useRef<AudioContext | null>(null);
@@ -67,14 +81,91 @@ export const MetroAiOverlay: React.FC = () => {
   const routePathRef = useRef<string>(routePath);
   routePathRef.current = routePath;
 
+  // Refs for flushing finalized voice turns into session history safely
+  const pendingUserTurnRef = useRef<string>('');
+  const pendingAssistantTurnRef = useRef<string>('');
+  const historyScrollRef = useRef<HTMLDivElement | null>(null);
+
   const hideOnScreen =
     routePath.startsWith('/onboarding') ||
     routePath.startsWith('/desk') ||
     routePath.startsWith('/team');
 
+  // Compact active trip summary so Metro AI always knows where the rider is heading & how to switch lines
+  const activeTripSummary = useMemo(() => {
+    const d =
+      latestTripResult?.structuredPlan?.status === 'ok'
+        ? latestTripResult.structuredPlan
+        : activeDoorToDoorPlan?.status === 'ok'
+          ? activeDoorToDoorPlan
+          : null;
+
+    if (d) {
+      const m = d.metroLeg;
+      const busRoutes = Array.from(new Set((d.pmpmlOption?.matches ?? []).map((b) => b.routeNumber)));
+      const busInfo = busRoutes.length > 0 ? ` | PMPML Bus: ${busRoutes.join(', ')}` : '';
+      const autoFare = ` | Fair Auto: Rs ${d.autoOption.finalFareInr} (${formatDistance(d.autoOption.distanceKm)})`;
+      if (m) {
+        const linesText = m.linesUsed.length > 0 ? m.linesUsed.join(' -> ') : 'Pune Metro';
+        const interchange = m.interchangeNote ? ` | Interchange: ${m.interchangeNote}` : '';
+        return `Active Trip to ${d.destination.name}: Board ${m.boardingStation.name} -> Alight ${m.alightingStation.name} (${m.stopsCount} stops, ${linesText}, Exit: ${m.recommendedExit.label})${interchange}${autoFare}${busInfo}`;
+      }
+      return `Direct Trip to ${d.destination.name}: ${formatDistance(d.autoOption.distanceKm)}${autoFare}${busInfo}`;
+    }
+
+    if (latestTripResult?.plan) {
+      const p = latestTripResult.plan;
+      const interchange = p.interchange_note ? ` | Interchange: ${p.interchange_note}` : '';
+      return `Active Trip: ${p.origin_station.name} -> ${p.destination_station.name} (Exit: ${p.destination_station.recommended_exit})${interchange} | Fair Auto: Rs ${p.fair_fare.estimated_inr}`;
+    }
+
+    return '';
+  }, [activeDoorToDoorPlan, latestTripResult]);
+
+  const activeTripSummaryRef = useRef(activeTripSummary);
+  activeTripSummaryRef.current = activeTripSummary;
+  const metroAiHistoryRef = useRef(metroAiHistory);
+  metroAiHistoryRef.current = metroAiHistory;
+
   const touchActivity = useCallback(() => {
     lastActivityMsRef.current = Date.now();
   }, []);
+
+  const flushPendingVoiceTurn = useCallback(() => {
+    const uText = pendingUserTurnRef.current.trim();
+    const aText = pendingAssistantTurnRef.current.trim();
+    if (uText) {
+      pendingUserTurnRef.current = '';
+      appendMetroAiMessage('user', uText);
+    }
+    if (aText) {
+      pendingAssistantTurnRef.current = '';
+      appendMetroAiMessage('assistant', aText);
+    }
+  }, [appendMetroAiMessage]);
+
+  const sendLiveContextUpdate = useCallback(() => {
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    try {
+      ws.send(
+        JSON.stringify({
+          type: 'contextUpdate',
+          history: metroAiHistoryRef.current.slice(-12).map((m) => ({
+            role: m.role,
+            text: m.text,
+          })),
+          activeTripSummary: activeTripSummaryRef.current || undefined,
+          street: nearestStreet || undefined,
+          nearestStationId: nearestStation?.id || selectedStationId || undefined,
+          lat: userLocation?.lat,
+          lng: userLocation?.lng,
+        })
+      );
+    } catch {
+      // ignore closed socket race
+    }
+  }, [nearestStation?.id, nearestStreet, selectedStationId, userLocation?.lat, userLocation?.lng]);
 
   const clearPlaybackQueue = useCallback(() => {
     activeSourcesRef.current.forEach((src) => {
@@ -94,6 +185,7 @@ export const MetroAiOverlay: React.FC = () => {
   }, [setMetroAiSpeaking]);
 
   const stopLiveVoice = useCallback(() => {
+    flushPendingVoiceTurn();
     setLiveConnected(false);
     setLiveConnecting(false);
     setMetroAiLiveActive(false);
@@ -127,18 +219,32 @@ export const MetroAiOverlay: React.FC = () => {
       }
       wsRef.current = null;
     }
-  }, [clearPlaybackQueue, setMetroAiLiveActive, setMetroAiSpeaking]);
+  }, [clearPlaybackQueue, flushPendingVoiceTurn, setMetroAiLiveActive, setMetroAiSpeaking]);
 
   useEffect(() => {
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       setMetroAiLiveActive(liveConnected);
     }, 0);
-    return () => clearTimeout(t);
+    return () => clearTimeout(timer);
   }, [liveConnected, setMetroAiLiveActive]);
 
   useEffect(() => {
     setMetroAiCaption(assistantReply);
   }, [assistantReply, setMetroAiCaption]);
+
+  // Push live context updates to active Gemini Live session whenever trip/location changes
+  useEffect(() => {
+    if (liveConnected) {
+      sendLiveContextUpdate();
+    }
+  }, [liveConnected, activeTripSummary, nearestStation?.id, nearestStreet, sendLiveContextUpdate]);
+
+  // Auto-scroll history drawer to newest message
+  useEffect(() => {
+    if (drawerOpen && historyScrollRef.current) {
+      historyScrollRef.current.scrollTop = historyScrollRef.current.scrollHeight;
+    }
+  }, [drawerOpen, metroAiHistory.length, assistantReply]);
 
   // Register headless JPEG vision frame sender for hands-free Camera Guide
   useEffect(() => {
@@ -190,7 +296,7 @@ export const MetroAiOverlay: React.FC = () => {
         source.connect(ctx.destination);
 
         const now = ctx.currentTime;
-        const startAt = Math.max(now + 0.02, nextStartTimeRef.current);
+        const startAt = Math.max(now + 0.015, nextStartTimeRef.current);
         source.start(startAt);
         nextStartTimeRef.current = startAt + buffer.duration;
 
@@ -228,37 +334,10 @@ export const MetroAiOverlay: React.FC = () => {
       sessionModeRef.current = modeToUse;
 
       setLiveConnecting(true);
-      setAssistantReply('');
-      setInputTranscript('');
-      setMetroAiCaption('');
-      setMetroAiUserTranscript('');
       stopActiveSpeech();
 
       try {
-        const tokenRes = await safeFetchJson<{ token?: string }>('/api/live-token', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ lang }),
-        });
-
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
-          },
-        });
-        streamRef.current = stream;
-
-        const captureCtx = createSafeAudioContext(16000);
-        captureCtxRef.current = captureCtx;
-        if (captureCtx.state === 'suspended') {
-          await captureCtx.resume();
-        }
-
-        playCtxRef.current = createSafeAudioContext(24000);
-        nextStartTimeRef.current = playCtxRef.current.currentTime;
-
+        // PARALLEL FAST CONNECT: open WebSocket AND request microphone concurrently (zero blocking token roundtrip!)
         const params = new URLSearchParams({
           lang,
           mode: modeToUse,
@@ -270,9 +349,6 @@ export const MetroAiOverlay: React.FC = () => {
         if (userLocation) {
           params.set('lat', String(userLocation.lat));
           params.set('lng', String(userLocation.lng));
-        }
-        if (tokenRes.ok && tokenRes.data.token) {
-          params.set('token', tokenRes.data.token);
         }
 
         const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -298,41 +374,52 @@ export const MetroAiOverlay: React.FC = () => {
               touchActivity();
               setLiveConnecting(false);
               setLiveConnected(true);
+              // Hydrate Gemini Live immediately with session history & active trip context
+              sendLiveContextUpdate();
             } else if (msg.type === 'audio' && msg.audio) {
               touchActivity();
               schedulePcm24kAudio(msg.audio);
             } else if (msg.type === 'interrupted') {
               clearPlaybackQueue();
+              flushPendingVoiceTurn();
             } else if (msg.type === 'inputTranscript' && msg.text) {
               touchActivity();
+              // Flush any prior completed assistant reply before recording new user turn
+              if (pendingAssistantTurnRef.current.trim()) {
+                const prevReply = pendingAssistantTurnRef.current.trim();
+                pendingAssistantTurnRef.current = '';
+                appendMetroAiMessage('assistant', prevReply);
+              }
+              pendingUserTurnRef.current = msg.text;
               setInputTranscript(msg.text);
               setMetroAiUserTranscript(msg.text);
               setAssistantReply('');
-              setMetroAiCaption('');
             } else if (msg.type === 'outputTranscript' && msg.text) {
               touchActivity();
+              if (pendingUserTurnRef.current.trim()) {
+                const uText = pendingUserTurnRef.current.trim();
+                pendingUserTurnRef.current = '';
+                appendMetroAiMessage('user', uText);
+              }
               const chunk = msg.text;
-              setAssistantReply((prev) => `${prev}${prev ? ' ' : ''}${chunk}`.trim());
+              pendingAssistantTurnRef.current = `${pendingAssistantTurnRef.current}${
+                pendingAssistantTurnRef.current ? ' ' : ''
+              }${chunk}`.trim();
+              setAssistantReply(pendingAssistantTurnRef.current);
+            } else if (msg.type === 'turnComplete') {
+              flushPendingVoiceTurn();
             } else if (msg.type === 'action') {
               touchActivity();
               if (Array.isArray(msg.actions) && msg.actions.length > 0) {
                 dispatchAppActions(msg.actions);
-                const navigatedOffMap = msg.actions.some((a) => {
-                  if (a.type === 'NAVIGATE' && a.view && a.view !== 'map') return true;
-                  return (
-                    a.type === 'OPEN_CAMERA' ||
-                    a.type === 'OPEN_COMPLAINT' ||
-                    a.type === 'PREFILL_REPORT' ||
-                    a.type === 'PLAN_ROUTE'
-                  );
-                });
-                if (navigatedOffMap) {
-                  setMetroAiOpen(false);
-                }
               }
               if (msg.planPayload) {
                 applyVoicePlanPayload(msg.planPayload);
-                setMetroAiOpen(false);
+                // Keep Metro AI open & docked cleanly at the top while Trip Plan opens!
+                if (msg.planPayload.replyText) {
+                  setAssistantReply(msg.planPayload.replyText);
+                  appendMetroAiMessage('assistant', msg.planPayload.replyText);
+                }
               }
             } else if (msg.type === 'error' && msg.error) {
               showToast(msg.error);
@@ -346,19 +433,42 @@ export const MetroAiOverlay: React.FC = () => {
         };
 
         ws.onerror = () => {
-          showToast('Live voice temporarily unavailable — type below instead.');
+          showToast('Live voice paused — you can type to Metro AI below.');
           stopLiveVoice();
         };
 
         ws.onclose = () => {
+          flushPendingVoiceTurn();
           setLiveConnected(false);
           setLiveConnecting(false);
           setMetroAiLiveActive(false);
           setMetroAiSpeaking(false);
         };
 
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+        });
+        if (wsRef.current !== ws) {
+          stream.getTracks().forEach((tr) => tr.stop());
+          return;
+        }
+        streamRef.current = stream;
+
+        const captureCtx = createSafeAudioContext(16000);
+        captureCtxRef.current = captureCtx;
+        if (captureCtx.state === 'suspended') {
+          await captureCtx.resume();
+        }
+
+        playCtxRef.current = createSafeAudioContext(24000);
+        nextStartTimeRef.current = playCtxRef.current.currentTime;
+
         const sourceNode = captureCtx.createMediaStreamSource(stream);
-        const processor = captureCtx.createScriptProcessor(4096, 1, 1);
+        const processor = captureCtx.createScriptProcessor(2048, 1, 1);
         processorRef.current = processor;
 
         processor.onaudioprocess = (ev) => {
@@ -384,9 +494,11 @@ export const MetroAiOverlay: React.FC = () => {
       }
     },
     [
+      appendMetroAiMessage,
       applyVoicePlanPayload,
       clearPlaybackQueue,
       dispatchAppActions,
+      flushPendingVoiceTurn,
       lang,
       liveConnected,
       liveConnecting,
@@ -394,9 +506,8 @@ export const MetroAiOverlay: React.FC = () => {
       nearestStreet,
       schedulePcm24kAudio,
       selectedStationId,
-      setMetroAiCaption,
+      sendLiveContextUpdate,
       setMetroAiLiveActive,
-      setMetroAiOpen,
       setMetroAiSpeaking,
       setMetroAiUserTranscript,
       showToast,
@@ -407,11 +518,11 @@ export const MetroAiOverlay: React.FC = () => {
     ]
   );
 
-  // Auto-start Live Voice session immediately whenever Metro AI opens (zero extra "Start" tap)
+  // Auto-start Live Voice session immediately whenever Metro AI opens
   useEffect(() => {
     if (!metroAiOpen) {
       autoStartedOnOpenRef.current = false;
-      setMapInputOpen(false);
+      setDrawerOpen(false);
       if (liveConnected || liveConnecting) {
         stopLiveVoice();
       }
@@ -438,7 +549,7 @@ export const MetroAiOverlay: React.FC = () => {
     touchActivity,
   ]);
 
-  // 60-second SILENT inactivity auto-stop (no popup, no toast)
+  // 2-minute (120s) inactivity auto-stop (preserves session chat history for reopen)
   useEffect(() => {
     if (!metroAiOpen && !liveConnected && !liveConnecting) return;
 
@@ -454,6 +565,7 @@ export const MetroAiOverlay: React.FC = () => {
 
   const handleCloseOverlay = () => {
     stopLiveVoice();
+    setDrawerOpen(false);
     setMetroAiOpen(false);
   };
 
@@ -465,8 +577,14 @@ export const MetroAiOverlay: React.FC = () => {
     setInputTranscript(trimmed);
     setMetroAiUserTranscript(trimmed);
     setPromptText('');
+    appendMetroAiMessage('user', trimmed);
 
     try {
+      const recentHistory = [
+        ...metroAiHistoryRef.current.slice(-10).map((m) => ({ role: m.role, text: m.text })),
+        { role: 'user' as const, text: trimmed },
+      ];
+
       const res = await safeFetchJson<{
         spoken_reply?: string;
         actions?: AssistantAction[];
@@ -483,6 +601,8 @@ export const MetroAiOverlay: React.FC = () => {
           userCoords: userLocation ? { lat: userLocation.lat, lng: userLocation.lng } : null,
           streetLabel: nearestStreet || undefined,
           activeAlerts: liveReports,
+          history: recentHistory,
+          activeTripSummary: activeTripSummaryRef.current || undefined,
         }),
       });
 
@@ -492,23 +612,13 @@ export const MetroAiOverlay: React.FC = () => {
 
       const reply = res.data.spoken_reply || '';
       setAssistantReply(reply);
-      setMetroAiCaption(reply);
+      if (reply) {
+        appendMetroAiMessage('assistant', reply);
+      }
 
       const acts = res.data.actions ?? [];
       if (acts.length > 0) {
         dispatchAppActions(acts);
-        const navigatedOffMap = acts.some((a) => {
-          if (a.type === 'NAVIGATE' && a.view && a.view !== 'map') return true;
-          return (
-            a.type === 'OPEN_CAMERA' ||
-            a.type === 'OPEN_COMPLAINT' ||
-            a.type === 'PREFILL_REPORT' ||
-            a.type === 'PLAN_ROUTE'
-          );
-        });
-        if (navigatedOffMap) {
-          setMetroAiOpen(false);
-        }
       }
 
       if (reply) {
@@ -517,6 +627,7 @@ export const MetroAiOverlay: React.FC = () => {
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Metro AI could not complete request.';
       setAssistantReply(msg);
+      appendMetroAiMessage('assistant', msg);
       showToast(msg);
     } finally {
       setBusy(false);
@@ -525,101 +636,237 @@ export const MetroAiOverlay: React.FC = () => {
 
   if (hideOnScreen || !metroAiOpen) return null;
 
-  // MODE 1: Hands-Free Camera Guide (/guide) — completely headless background voice & vision (zero chat dialog)
+  // Hands-Free Camera Guide (/guide) stays headless in the background
   if (routePath === '/guide') {
     return null;
   }
 
-  // MODE 2: Live Map (/map) — compact floating voice waveform pill over the live map (zero chat box/modal)
-  if (routePath === '/map') {
-    const statusLine = liveConnecting
-      ? 'Connecting Metro AI…'
-      : metroAiSpeaking
-        ? assistantReply || 'Metro AI speaking…'
-        : inputTranscript
-          ? `"${inputTranscript}"`
-          : assistantReply || (liveConnected ? t.listeningLive : 'Metro AI ready');
+  // Dock cleanly right below the Search Bar on /map, or right below the Top Header on all other screens
+  const topOffsetClass =
+    routePath === '/map'
+      ? 'top-[68px]'
+      : routePath === '/'
+        ? 'top-[12px]'
+        : 'top-[60px]';
 
-    return (
-      <div
-        role="region"
-        aria-label={t.metroAiBtn}
-        onPointerDown={touchActivity}
-        className="absolute left-3 right-3 top-[118px] z-40 pointer-events-none flex flex-col items-center gap-2"
-      >
-        <div className="pointer-events-auto max-w-[390px] w-full rounded-full bg-[var(--navy)]/95 backdrop-blur-md text-[var(--white)] border border-[var(--navy-line)] shadow-[var(--shadow-hard)] px-3 py-2 flex items-center gap-2.5 gt-sheet-rise">
-          <button
-            type="button"
-            onClick={() => void startLiveVoice('plan')}
-            aria-label={liveConnected ? t.liveVoiceStop : t.liveVoiceStart}
-            className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-colors ${
-              liveConnected
-                ? 'bg-[var(--pink)] text-[var(--white)]'
+  const latestSaved = metroAiHistory.length > 0 ? metroAiHistory[metroAiHistory.length - 1] : null;
+  const statusLine = liveConnecting
+    ? 'Connecting Metro AI…'
+    : metroAiSpeaking
+      ? assistantReply || 'Metro AI speaking…'
+      : inputTranscript
+        ? `"${inputTranscript}"`
+        : assistantReply ||
+          (latestSaved ? latestSaved.text : liveConnected ? t.listeningLive : 'Metro AI ready');
+
+  return (
+    <div
+      role="region"
+      aria-label="Metro AI Assistant"
+      onPointerDown={touchActivity}
+      onKeyDown={touchActivity}
+      className={`absolute left-3 right-3 ${topOffsetClass} z-50 pointer-events-none flex flex-col items-center gap-2`}
+    >
+      {/* Slim Persistent Top Bar */}
+      <div className="pointer-events-auto max-w-[404px] w-full rounded-full bg-[var(--navy)]/96 backdrop-blur-md text-[var(--white)] border border-[var(--navy-line)] shadow-[var(--shadow-hard)] px-2.5 py-1.5 flex items-center gap-2 gt-sheet-rise">
+        {/* Mic / Live Waveform Toggle */}
+        <button
+          type="button"
+          onClick={() => {
+            touchActivity();
+            if (liveConnected || liveConnecting) {
+              stopLiveVoice();
+            } else {
+              void startLiveVoice('plan');
+            }
+          }}
+          aria-label={liveConnected ? t.liveVoiceStop : t.liveVoiceStart}
+          className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+            liveConnected
+              ? 'bg-[var(--pink)] text-[var(--white)]'
+              : liveConnecting
+                ? 'bg-[var(--yellow)] text-[var(--ink)]'
                 : 'bg-[var(--navy-surface)] text-[var(--pink-cheek)]'
-            }`}
-          >
-            {liveConnected ? (
-              <div className="flex items-center gap-[2.5px] h-4" aria-hidden="true">
-                {[0, 1, 2, 3].map((i) => (
-                  <span
-                    key={i}
-                    className={`w-[3px] rounded-full bg-[var(--white)] ${
-                      metroAiSpeaking || liveConnected ? 'gt-eq-bar h-4' : 'h-2 opacity-60'
-                    }`}
-                    style={{ animationDelay: `${i * 85}ms` }}
-                  />
-                ))}
-              </div>
-            ) : (
-              <Mic className="w-4 h-4" />
-            )}
-          </button>
-
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5">
-              <span className="text-[11px] font-extrabold text-[var(--pink-cheek)] uppercase tracking-wider">
-                {liveConnecting
-                  ? 'Starting'
-                  : metroAiSpeaking
-                    ? 'Speaking'
-                    : liveConnected
-                      ? 'AI Live'
-                      : 'Paused'}
-              </span>
-              <span className="w-1.5 h-1.5 rounded-full bg-[var(--green-halo)] animate-pulse" />
+          }`}
+        >
+          {liveConnected ? (
+            <div className="flex items-center gap-[2.5px] h-4" aria-hidden="true">
+              {[0, 1, 2, 3].map((i) => (
+                <span
+                  key={i}
+                  className={`w-[2.5px] rounded-full bg-[var(--white)] ${
+                    metroAiSpeaking || liveConnected ? 'gt-eq-bar h-4' : 'h-2 opacity-60'
+                  }`}
+                  style={{ animationDelay: `${i * 80}ms` }}
+                />
+              ))}
             </div>
-            <p className="text-xs font-semibold text-[var(--white)] truncate m-0">
-              {statusLine}
-            </p>
+          ) : liveConnecting ? (
+            <span className="w-4 h-4 rounded-full border-2 border-[var(--ink)] border-t-transparent animate-spin" />
+          ) : (
+            <MicOff className="w-4 h-4" />
+          )}
+        </button>
+
+        {/* Live Status & Caption (Click to toggle history drawer) */}
+        <button
+          type="button"
+          onClick={() => {
+            touchActivity();
+            setDrawerOpen((v) => !v);
+          }}
+          className="min-w-0 flex-1 text-left py-0.5 focus-visible:outline-none"
+        >
+          <div className="flex items-center gap-1.5">
+            <span className="text-[10px] font-extrabold text-[var(--pink-cheek)] uppercase tracking-wider">
+              Metro AI ·{' '}
+              {liveConnecting
+                ? 'Starting'
+                : metroAiSpeaking
+                  ? 'Speaking'
+                  : liveConnected
+                    ? 'Listening'
+                    : 'Paused'}
+            </span>
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                liveConnected ? 'bg-[var(--green-halo)] animate-pulse' : 'bg-[var(--yellow)]'
+              }`}
+            />
+          </div>
+          <p className="text-xs font-semibold text-[var(--white)] truncate m-0 leading-snug">
+            {statusLine}
+          </p>
+        </button>
+
+        {/* Expandable Session History Drawer Toggle */}
+        <button
+          type="button"
+          onClick={() => {
+            touchActivity();
+            setDrawerOpen((v) => !v);
+          }}
+          aria-label={drawerOpen ? 'Hide Metro AI conversation' : 'Open Metro AI conversation'}
+          aria-expanded={drawerOpen}
+          className={`relative h-9 px-2.5 rounded-full flex items-center justify-center gap-1 shrink-0 transition-colors ${
+            drawerOpen
+              ? 'bg-[var(--white)] text-[var(--navy)]'
+              : 'bg-[var(--navy-surface)] text-[var(--white)] hover:bg-[var(--white)]/20'
+          }`}
+        >
+          {drawerOpen ? <ChevronUp className="w-4 h-4" /> : <MessageSquare className="w-3.5 h-3.5" />}
+          {metroAiHistory.length > 0 && !drawerOpen && (
+            <span className="text-[10px] font-extrabold gt-num">{metroAiHistory.length}</span>
+          )}
+        </button>
+
+        {/* Close Top Bar (keeps session history alive until app closes) */}
+        <button
+          type="button"
+          onClick={handleCloseOverlay}
+          aria-label="Close Metro AI"
+          className="w-9 h-9 rounded-full bg-[var(--white)]/12 text-[var(--white)] hover:bg-[var(--red)] flex items-center justify-center shrink-0 transition-colors"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Expandable Session History & Type Drawer */}
+      {drawerOpen && (
+        <div className="pointer-events-auto max-w-[404px] w-full rounded-[20px] bg-[var(--white)] border border-[var(--line)] shadow-[var(--shadow-hard)] overflow-hidden flex flex-col gt-sheet-rise">
+          <div className="px-3.5 py-2 bg-[var(--cream)] border-b border-[var(--line)] flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-[11px] font-extrabold text-[var(--ink)] uppercase tracking-wider">
+                Metro AI Session
+              </div>
+              {activeTripSummary ? (
+                <div className="text-[10px] font-semibold text-[var(--muted)] truncate">
+                  {activeTripSummary}
+                </div>
+              ) : (
+                <div className="text-[10px] font-semibold text-[var(--muted)]">
+                  Pune Metro (Blue · Purple · Pink) &amp; PMPML
+                </div>
+              )}
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              {!liveConnected && !liveConnecting && (
+                <button
+                  type="button"
+                  onClick={() => void startLiveVoice('plan')}
+                  className="px-2.5 py-1 rounded-full bg-[var(--pink-soft)] text-[var(--pink)] text-[10px] font-extrabold inline-flex items-center gap-1"
+                >
+                  <Mic className="w-3 h-3" />
+                  <span>Speak</span>
+                </button>
+              )}
+              {metroAiHistory.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    touchActivity();
+                    clearMetroAiHistory();
+                    setInputTranscript('');
+                    setAssistantReply('');
+                  }}
+                  aria-label="Clear session chat"
+                  className="w-7 h-7 rounded-full text-[var(--muted)] hover:text-[var(--red)] hover:bg-[var(--red-soft)] flex items-center justify-center"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setMapInputOpen((v) => !v)}
-            aria-label="Type to Metro AI"
-            className="w-9 h-9 rounded-full bg-[var(--navy-surface)] text-[var(--navy-muted)] hover:text-[var(--white)] flex items-center justify-center shrink-0"
+          <div
+            ref={historyScrollRef}
+            className="px-3 py-2.5 flex flex-col gap-2 max-h-[210px] overflow-y-auto bg-[var(--white)]"
           >
-            <Keyboard className="w-4 h-4" />
-          </button>
+            {metroAiHistory.length === 0 ? (
+              <p className="text-xs font-semibold text-[var(--muted)] text-center py-3 m-0">
+                Ask Metro AI about any Pune Metro line, station interchange, PMPML bus, or destination.
+              </p>
+            ) : (
+              metroAiHistory.map((item) => (
+                <div
+                  key={item.id}
+                  className={`flex ${item.role === 'user' ? 'justify-end' : 'justify-start'}`}
+                >
+                  <div
+                    className={`max-w-[85%] rounded-[14px] px-3 py-2 text-xs leading-snug ${
+                      item.role === 'user'
+                        ? 'bg-[var(--pink)] text-[var(--white)] font-bold rounded-br-[4px]'
+                        : 'bg-[var(--cream)] text-[var(--ink)] border border-[var(--line)] font-semibold rounded-bl-[4px]'
+                    }`}
+                  >
+                    <div className="flex items-start gap-2">
+                      <span className="break-words">{item.text}</span>
+                      {item.role === 'assistant' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            touchActivity();
+                            void speakWithGeminiOrBrowser({ text: item.text, lang });
+                          }}
+                          aria-label={t.speakAloudBtn}
+                          className="w-6 h-6 rounded-full bg-[var(--pink-soft)] text-[var(--pink)] flex items-center justify-center shrink-0 mt-0.5"
+                        >
+                          <Volume2 className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
 
-          <button
-            type="button"
-            onClick={handleCloseOverlay}
-            aria-label="Stop Metro AI"
-            className="w-9 h-9 rounded-full bg-[var(--white)]/12 text-[var(--white)] hover:bg-[var(--red)] flex items-center justify-center shrink-0 transition-colors"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {mapInputOpen && (
           <form
             onSubmit={(e) => {
               e.preventDefault();
               void runTextCommand(promptText);
-              setMapInputOpen(false);
             }}
-            className="pointer-events-auto max-w-[390px] w-full flex items-center gap-2 bg-[var(--white)] rounded-[16px] p-1.5 border border-[var(--line)] shadow-[var(--shadow-hard)]"
+            className="p-2 bg-[var(--cream)] border-t border-[var(--line)] flex items-center gap-1.5"
           >
             <input
               type="text"
@@ -629,203 +876,24 @@ export const MetroAiOverlay: React.FC = () => {
                 setPromptText(e.target.value);
               }}
               placeholder={t.takuOrbPlaceholder}
-              autoFocus
-              className="gt-input flex-1 !min-h-[40px] text-xs"
+              aria-label={t.takuOrbLabel}
+              className="gt-input flex-1 !min-h-[40px] !py-1.5 text-xs bg-[var(--white)]"
             />
             <button
               type="submit"
               disabled={busy || promptText.trim().length < 2}
-              aria-label="Send"
+              aria-label="Send to Metro AI"
               className="min-h-[40px] px-3.5 rounded-[12px] bg-[var(--pink)] text-[var(--white)] inline-flex items-center justify-center disabled:opacity-50"
             >
-              <Send className="w-4 h-4" />
+              {busy ? (
+                <span className="w-4 h-4 rounded-full border-2 border-[var(--white)] border-t-transparent animate-spin" />
+              ) : (
+                <Send className="w-4 h-4" />
+              )}
             </button>
           </form>
-        )}
-      </div>
-    );
-  }
-
-  // MODE 3: Minimal Auto-Starting Metro AI Voice Sheet (zero clutter, zero quick-chip bloat)
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={t.metroAiBtn}
-      onPointerDown={touchActivity}
-      onKeyDown={touchActivity}
-      className="absolute inset-0 z-50 bg-[var(--ink)]/50 backdrop-blur-[3px] flex items-end justify-center p-3"
-    >
-      <div className="gt-card gt-sheet-rise bg-[var(--white)] w-full p-5 flex flex-col gap-4 rounded-[26px]">
-        {/* Minimal Header */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <span
-              className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                liveConnected
-                  ? 'bg-[var(--green-halo)] animate-pulse'
-                  : liveConnecting
-                    ? 'bg-[var(--yellow)] animate-pulse'
-                    : 'bg-[var(--muted)]'
-              }`}
-            />
-            <span className="text-[15px] font-extrabold text-[var(--ink)] truncate">
-              {t.metroAiBtn}
-            </span>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleCloseOverlay}
-            aria-label="Close Metro AI"
-            className="gt-icon-btn !w-10 !h-10"
-          >
-            <X className="w-4 h-4" />
-          </button>
         </div>
-
-        {/* Animated Voice Orb + Waveform Centerpiece */}
-        <div className="flex flex-col items-center justify-center text-center py-2 gap-3">
-          <div className="relative flex items-center justify-center w-28 h-28">
-            {liveConnected && (
-              <>
-                <span
-                  aria-hidden="true"
-                  className="absolute inset-0 rounded-full bg-[var(--pink-soft)] gt-pulse-ring"
-                />
-                <span
-                  aria-hidden="true"
-                  className="absolute inset-3 rounded-full bg-[var(--pink)]/15 gt-pulse-ring"
-                  style={{ animationDelay: '-0.8s' }}
-                />
-              </>
-            )}
-
-            <button
-              type="button"
-              onClick={() => void startLiveVoice()}
-              disabled={liveConnecting}
-              aria-label={liveConnected ? t.liveVoiceStop : t.liveVoiceStart}
-              className={`relative z-10 w-20 h-20 rounded-full flex items-center justify-center shadow-[var(--shadow-hard-pink)] active:scale-95 transition-all ${
-                liveConnected
-                  ? 'bg-[var(--pink)] text-[var(--white)]'
-                  : 'bg-[var(--navy)] text-[var(--white)]'
-              }`}
-            >
-              <TakuMascot
-                variant={liveConnected || metroAiSpeaking ? 'listening' : 'mini-orb'}
-                size="sm"
-              />
-            </button>
-          </div>
-
-          {/* Animated Waveform Bars */}
-          <div className="flex items-center justify-center gap-1.5 h-5" aria-hidden="true">
-            {[0, 1, 2, 3, 4, 5, 6].map((i) => (
-              <span
-                key={i}
-                className={`w-1 rounded-full ${
-                  metroAiSpeaking
-                    ? 'bg-[var(--pink)] gt-eq-bar h-5'
-                    : liveConnected
-                      ? 'bg-[var(--navy)] gt-eq-bar h-4'
-                      : 'bg-[var(--line)] h-2'
-                }`}
-                style={
-                  liveConnected || metroAiSpeaking
-                    ? { animationDelay: `${i * 75}ms` }
-                    : undefined
-                }
-              />
-            ))}
-          </div>
-
-          <div className="flex items-center gap-2 text-xs font-extrabold text-[var(--muted)]">
-            <span>
-              {liveConnecting
-                ? 'Connecting voice…'
-                : metroAiSpeaking
-                  ? 'Speaking…'
-                  : liveConnected
-                    ? t.listeningLive
-                    : 'Voice paused — tap orb or type'}
-            </span>
-            {liveConnected && (
-              <button
-                type="button"
-                onClick={stopLiveVoice}
-                aria-label={t.liveVoiceStop}
-                className="px-2.5 py-1 rounded-full bg-[var(--red-soft)] text-[var(--red)] text-[11px] font-extrabold inline-flex items-center gap-1"
-              >
-                <Square className="w-2.5 h-2.5 fill-current" />
-                <span>Stop</span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Minimal Live Transcript & Reply (Only When Present) */}
-        {(inputTranscript || assistantReply) && (
-          <div className="rounded-[16px] bg-[var(--cream)] border border-[var(--line)] px-3.5 py-2.5 flex flex-col gap-1.5 max-h-[120px] overflow-y-auto">
-            {inputTranscript && (
-              <div className="text-xs font-semibold text-[var(--muted)]">
-                &ldquo;{inputTranscript}&rdquo;
-              </div>
-            )}
-            {assistantReply && (
-              <div className="flex items-start justify-between gap-2">
-                <p className="text-xs font-bold text-[var(--ink)] leading-snug m-0">
-                  {assistantReply}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    touchActivity();
-                    void speakWithGeminiOrBrowser({ text: assistantReply, lang });
-                  }}
-                  aria-label={t.speakAloudBtn}
-                  className="w-8 h-8 rounded-full bg-[var(--pink-soft)] text-[var(--pink)] flex items-center justify-center shrink-0"
-                >
-                  <Volume2 className="w-4 h-4" />
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Type Underneath Anytime */}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void runTextCommand(promptText);
-          }}
-          className="flex items-center gap-2"
-        >
-          <input
-            type="text"
-            value={promptText}
-            onChange={(e) => {
-              touchActivity();
-              setPromptText(e.target.value);
-            }}
-            placeholder={t.takuOrbPlaceholder}
-            aria-label={t.takuOrbLabel}
-            className="gt-input flex-1 text-xs"
-          />
-          <button
-            type="submit"
-            disabled={busy || promptText.trim().length < 2}
-            aria-label="Send command to Metro AI"
-            className="min-h-[46px] px-4 rounded-[14px] bg-[var(--pink)] text-[var(--white)] shadow-[var(--shadow-hard-pink)] inline-flex items-center justify-center disabled:opacity-50"
-          >
-            {busy ? (
-              <span className="w-4 h-4 rounded-full border-2 border-[var(--white)] border-t-transparent animate-spin" />
-            ) : (
-              <Send className="w-4 h-4" />
-            )}
-          </button>
-        </form>
-      </div>
+      )}
     </div>
   );
 };

@@ -22,6 +22,7 @@ import {
   type MapLinePayload,
   type PlaceSuggestion,
 } from '../lib/transitApi';
+import { formatDistance } from '../lib/distance';
 
 export const LiveMap: React.FC = () => {
   const {
@@ -107,7 +108,7 @@ export const LiveMap: React.FC = () => {
       } catch {
         if (active) setSuggestions([]);
       }
-    }, 280);
+    }, 180);
     return () => {
       active = false;
       window.clearTimeout(timer);
@@ -268,7 +269,11 @@ export const LiveMap: React.FC = () => {
         }
         showToast(
           res.data.nearestStation?.name
-            ? `${label} · Near ${res.data.nearestStation.name} (${res.data.nearestStation.distanceKm ?? ''} km)`
+            ? `${label} · Near ${res.data.nearestStation.name} (${
+                typeof res.data.nearestStation.distanceKm === 'number'
+                  ? formatDistance(res.data.nearestStation.distanceKm, { lang })
+                  : ''
+              })`
             : label
         );
         return;
@@ -550,15 +555,18 @@ export const LiveMap: React.FC = () => {
                   </div>
                   <div className="text-xs font-extrabold text-[var(--ink)] mt-1 gt-num">
                     Next: {selectedTrain.nextStationName} (
-                    {typeof selectedTrain.distanceToNextKm === 'number'
-                      ? `${selectedTrain.distanceToNextKm.toFixed(1)} km`
-                      : `${(selectedTrain.etaMinutes * 0.55).toFixed(1)} km`}
+                    {formatDistance(
+                      typeof selectedTrain.distanceToNextKm === 'number'
+                        ? selectedTrain.distanceToNextKm
+                        : selectedTrain.etaMinutes * 0.55,
+                      { lang }
+                    )}
                     )
                   </div>
                   <div className="text-[11px] font-semibold text-[var(--muted)] gt-num">
-                    Traveled: {(selectedTrain.distanceTraveledKm ?? 4.2).toFixed(1)} km · Remaining:{' '}
-                    {(selectedTrain.remainingRouteKm ?? 8.4).toFixed(1)} km (of{' '}
-                    {(selectedTrain.totalRouteKm ?? 16.0).toFixed(1)} km corridor)
+                    Traveled: {formatDistance(selectedTrain.distanceTraveledKm ?? 4.2, { lang })} · Remaining:{' '}
+                    {formatDistance(selectedTrain.remainingRouteKm ?? 8.4, { lang })} (of{' '}
+                    {formatDistance(selectedTrain.totalRouteKm ?? 16.0, { lang })} corridor)
                   </div>
                 </div>
                 <button

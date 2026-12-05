@@ -21,7 +21,7 @@ export interface PlaceSuggestionItem {
   fullText: string;
   lat?: number;
   lng?: number;
-  source: 'google_places' | 'photon';
+  source: 'google_places' | 'photon' | 'nominatim';
 }
 
 export interface PlaceDetailsResult extends GeoPoint {
@@ -164,7 +164,8 @@ const geocodeCache = new Map<string, GeocodeResult | null>();
 
 export async function placesAutocompletePune(
   query: string,
-  userCoords?: GeoPoint | null
+  userCoords?: GeoPoint | null,
+  sessionToken?: string | null
 ): Promise<{ suggestions: PlaceSuggestionItem[]; quotaExceeded: boolean }> {
   const clean = query.trim();
   if (clean.length < 2) return { suggestions: [], quotaExceeded: false };
@@ -189,92 +190,105 @@ export async function placesAutocompletePune(
 
   let quotaExceeded = false;
   const googleKey = getGoogleMapsKey();
-  const center = userCoords && isWithinPune(userCoords.lat, userCoords.lng)
-    ? userCoords
-    : { lat: 18.528, lng: 73.856 };
+  const center =
+    userCoords && isWithinPune(userCoords.lat, userCoords.lng)
+      ? userCoords
+      : { lat: 18.528, lng: 73.856 };
 
-  if (googleKey) {
+  // Query Google Places API (New) + Photon OSM + Nominatim OSM concurrently so every small Pune shop,
+  // colony, street, landmark, and outskirts town appears quickly and reliably (100% ToS-compliant).
+  const fetchGooglePlaces = async (): Promise<PlaceSuggestionItem[]> => {
+    if (!googleKey) return [];
     try {
+      const bodyPayload: Record<string, unknown> = {
+        input: clean,
+        includedRegionCodes: ['in'],
+        languageCode: 'en',
+        locationBias: {
+          circle: {
+            center: { latitude: center.lat, longitude: center.lng },
+            radius: 50000,
+          },
+        },
+      };
+      if (sessionToken && sessionToken.trim()) {
+        bodyPayload.sessionToken = sessionToken.trim();
+      }
       const res = await fetch('https://places.googleapis.com/v1/places:autocomplete', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'X-Goog-Api-Key': googleKey,
         },
-        body: JSON.stringify({
-          input: clean,
-          includedRegionCodes: ['in'],
-          locationBias: {
-            circle: {
-              center: { latitude: center.lat, longitude: center.lng },
-              radius: 50000,
-            },
-          },
-        }),
-        signal: AbortSignal.timeout(3000),
+        body: JSON.stringify(bodyPayload),
+        signal: AbortSignal.timeout(2600),
       });
 
       if (res.status === 429) {
         quotaExceeded = true;
-      } else if (res.ok) {
-        const payload = (await res.json()) as {
-          suggestions?: Array<{
-            placePrediction?: {
-              placeId?: string;
-              text?: { text?: string };
-              structuredFormat?: {
-                mainText?: { text?: string };
-                secondaryText?: { text?: string };
-              };
-            };
-          }>;
-        };
-        const items: PlaceSuggestionItem[] = [];
-        for (const row of payload.suggestions ?? []) {
-          const p = row.placePrediction;
-          if (!p?.placeId) continue;
-          const full = p.text?.text || '';
-          const primary = p.structuredFormat?.mainText?.text || full;
-          const secondary = p.structuredFormat?.secondaryText?.text || '';
-          items.push({
-            placeId: p.placeId,
-            primaryText: primary,
-            secondaryText: secondary,
-            fullText: full || `${primary}${secondary ? `, ${secondary}` : ''}`,
-            source: 'google_places',
-          });
-        }
-        if (items.length > 0) {
-          const merged = [...items];
-          for (const loc of localMatches) {
-            if (!merged.some((m) => m.primaryText.toLowerCase().includes(loc.primaryText.toLowerCase().split(',')[0]))) {
-              merged.push(loc);
-            }
-          }
-          return { suggestions: merged.slice(0, 7), quotaExceeded };
-        }
+        return [];
       }
+      if (!res.ok) return [];
+      const payload = (await res.json()) as {
+        suggestions?: Array<{
+          placePrediction?: {
+            placeId?: string;
+            text?: { text?: string };
+            structuredFormat?: {
+              mainText?: { text?: string };
+              secondaryText?: { text?: string };
+            };
+          };
+        }>;
+      };
+      const items: PlaceSuggestionItem[] = [];
+      for (const row of payload.suggestions ?? []) {
+        const p = row.placePrediction;
+        if (!p?.placeId) continue;
+        const full = p.text?.text || '';
+        const primary = p.structuredFormat?.mainText?.text || full;
+        const secondary = p.structuredFormat?.secondaryText?.text || '';
+        items.push({
+          placeId: p.placeId,
+          primaryText: primary,
+          secondaryText: secondary,
+          fullText: full || `${primary}${secondary ? `, ${secondary}` : ''}`,
+          source: 'google_places',
+        });
+      }
+      return items;
     } catch {
-      // Fall through to Photon
+      return [];
     }
-  }
+  };
 
-  // Fallback: Photon OSM bounded around complete Pune & PMRDA
-  try {
-    const url = new URL('https://photon.komoot.io/api/');
-    url.searchParams.set('q', /\bpune\b/i.test(clean) ? clean : `${clean}, Pune`);
-    url.searchParams.set('lat', String(center.lat));
-    url.searchParams.set('lon', String(center.lng));
-    url.searchParams.set('limit', '8');
-    const res = await fetch(url, {
-      headers: { 'User-Agent': 'GharTak/1.0 (Pune transit assistant)' },
-      signal: AbortSignal.timeout(3000),
-    });
-    if (res.ok) {
+  const fetchPhotonPune = async (): Promise<PlaceSuggestionItem[]> => {
+    try {
+      const url = new URL('https://photon.komoot.io/api/');
+      url.searchParams.set('q', /\bpune\b/i.test(clean) ? clean : `${clean}, Pune`);
+      url.searchParams.set('lat', String(center.lat));
+      url.searchParams.set('lon', String(center.lng));
+      url.searchParams.set('bbox', `${PUNE_VIEWBOX.west},${PUNE_VIEWBOX.south},${PUNE_VIEWBOX.east},${PUNE_VIEWBOX.north}`);
+      url.searchParams.set('limit', '8');
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'GharTak/1.0 (Pune transit assistant)' },
+        signal: AbortSignal.timeout(2400),
+      });
+      if (!res.ok) return [];
       const json = (await res.json()) as {
         features?: Array<{
           geometry?: { coordinates?: [number, number] };
-          properties?: { name?: string; street?: string; district?: string; locality?: string; city?: string; town?: string; village?: string; osm_id?: number };
+          properties?: {
+            name?: string;
+            street?: string;
+            housenumber?: string;
+            district?: string;
+            locality?: string;
+            city?: string;
+            town?: string;
+            village?: string;
+            osm_value?: string;
+          };
         }>;
       };
       const items: PlaceSuggestionItem[] = [];
@@ -285,8 +299,10 @@ export async function placesAutocompletePune(
         const lng = Number(coords[0]);
         if (!isWithinPune(lat, lng)) continue;
         const pr = feat.properties ?? {};
-        const primary = pr.name || pr.street || clean;
-        const secondary = [pr.locality, pr.town || pr.village || pr.city, pr.district, 'Pune'].filter(Boolean).join(', ');
+        const primary = pr.name || [pr.housenumber, pr.street].filter(Boolean).join(' ') || clean;
+        const secondary = [pr.street && pr.street !== primary ? pr.street : '', pr.locality, pr.town || pr.village || pr.city, pr.district]
+          .filter(Boolean)
+          .join(', ') || 'Pune, Maharashtra';
         items.push({
           placeId: `photon:${lat.toFixed(6)},${lng.toFixed(6)}`,
           primaryText: primary,
@@ -297,19 +313,97 @@ export async function placesAutocompletePune(
           source: 'photon',
         });
       }
-      const merged = [...items];
-      for (const loc of localMatches) {
-        if (!merged.some((m) => m.primaryText.toLowerCase() === loc.primaryText.toLowerCase())) {
-          merged.push(loc);
-        }
-      }
-      return { suggestions: merged.slice(0, 7), quotaExceeded };
+      return items;
+    } catch {
+      return [];
     }
-  } catch {
-    // Ignore
-  }
+  };
 
-  return { suggestions: localMatches.slice(0, 7), quotaExceeded };
+  const fetchNominatimPune = async (): Promise<PlaceSuggestionItem[]> => {
+    try {
+      const url = new URL('https://nominatim.openstreetmap.org/search');
+      url.searchParams.set('q', /\bpune\b/i.test(clean) ? clean : `${clean}, Pune`);
+      url.searchParams.set('format', 'jsonv2');
+      url.searchParams.set('addressdetails', '1');
+      url.searchParams.set('limit', '6');
+      url.searchParams.set('countrycodes', 'in');
+      url.searchParams.set(
+        'viewbox',
+        `${PUNE_VIEWBOX.west},${PUNE_VIEWBOX.north},${PUNE_VIEWBOX.east},${PUNE_VIEWBOX.south}`
+      );
+      url.searchParams.set('bounded', '1');
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'GharTak/1.0 (Pune transit assistant)' },
+        signal: AbortSignal.timeout(2200),
+      });
+      if (!res.ok) return [];
+      const rows = (await res.json()) as Array<{
+        lat?: string;
+        lon?: string;
+        name?: string;
+        display_name?: string;
+        address?: {
+          road?: string;
+          neighbourhood?: string;
+          suburb?: string;
+          city_district?: string;
+          town?: string;
+          village?: string;
+          city?: string;
+        };
+      }>;
+      const items: PlaceSuggestionItem[] = [];
+      for (const row of Array.isArray(rows) ? rows : []) {
+        const lat = Number(row.lat);
+        const lng = Number(row.lon);
+        if (!isWithinPune(lat, lng)) continue;
+        const parts = (row.display_name || '').split(',').map((s) => s.trim()).filter(Boolean);
+        const primary = row.name || parts[0] || clean;
+        const secondary =
+          [
+            row.address?.road && row.address.road !== primary ? row.address.road : '',
+            row.address?.neighbourhood || row.address?.suburb || row.address?.town || row.address?.village,
+            row.address?.city || 'Pune',
+          ]
+            .filter(Boolean)
+            .join(', ') || parts.slice(1, 3).join(', ');
+        items.push({
+          placeId: `photon:${lat.toFixed(6)},${lng.toFixed(6)}`,
+          primaryText: primary,
+          secondaryText: secondary || 'Pune, Maharashtra',
+          fullText: secondary ? `${primary}, ${secondary}` : primary,
+          lat,
+          lng,
+          source: 'nominatim',
+        });
+      }
+      return items;
+    } catch {
+      return [];
+    }
+  };
+
+  const [googleItems, photonItems, nominatimItems] = await Promise.all([
+    fetchGooglePlaces(),
+    fetchPhotonPune(),
+    fetchNominatimPune(),
+  ]);
+
+  const merged: PlaceSuggestionItem[] = [];
+  const seen = new Set<string>();
+  const pushUnique = (item: PlaceSuggestionItem) => {
+    const key = `${item.primaryText.toLowerCase().trim()}|${item.secondaryText.toLowerCase().slice(0, 18)}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    merged.push(item);
+  };
+
+  for (const g of googleItems) pushUnique(g);
+  for (const ph of photonItems) pushUnique(ph);
+  for (const nm of nominatimItems) pushUnique(nm);
+  for (const loc of localMatches) pushUnique(loc);
+
+  return { suggestions: merged.slice(0, 10), quotaExceeded };
 }
 
 export async function placeDetailsPune(
@@ -629,19 +723,21 @@ export interface ReverseGeocodeResult {
 const reverseCache = new Map<string, ReverseGeocodeResult>();
 
 export async function reverseGeocodePune(point: GeoPoint): Promise<ReverseGeocodeResult> {
-  const key = `${point.lat.toFixed(4)},${point.lng.toFixed(4)}`;
+  // 5 decimal places (~1.1 meter precision) so live GPS location never blurs nearby lanes
+  const key = `${point.lat.toFixed(5)},${point.lng.toFixed(5)}`;
   if (reverseCache.has(key)) return reverseCache.get(key)!;
 
   let quotaExceeded = false;
   const googleKey = getGoogleMapsKey();
 
-  // 1. Google Reverse Geocoding API for street-accurate current location
+  // 1. Google Reverse Geocoding API for exact premise/street/locality precision
   if (googleKey) {
     try {
       const url = new URL('https://maps.googleapis.com/maps/api/geocode/json');
       url.searchParams.set('latlng', `${point.lat},${point.lng}`);
+      url.searchParams.set('result_type', 'street_address|route|premise|sublocality|neighborhood');
       url.searchParams.set('key', googleKey);
-      const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
+      const res = await fetch(url, { signal: AbortSignal.timeout(2600) });
       if (res.status === 429) {
         quotaExceeded = true;
       } else if (res.ok) {
@@ -658,20 +754,26 @@ export async function reverseGeocodePune(point: GeoPoint): Promise<ReverseGeocod
         const top = data.results?.[0];
         if (top) {
           const comps = top.address_components ?? [];
+          const premise =
+            comps.find((c) => c.types?.includes('premise'))?.long_name ||
+            comps.find((c) => c.types?.includes('point_of_interest'))?.long_name;
           const route = comps.find((c) => c.types?.includes('route'))?.long_name;
-          const sublocality =
+          const sub2 = comps.find((c) => c.types?.includes('sublocality_level_2'))?.long_name;
+          const sub1 =
             comps.find((c) => c.types?.includes('sublocality_level_1'))?.long_name ||
             comps.find((c) => c.types?.includes('neighborhood'))?.long_name ||
             comps.find((c) => c.types?.includes('locality'))?.long_name;
+          const lead = [premise, route, sub2].filter(Boolean).slice(0, 2).join(', ');
           const streetLabel =
-            route && sublocality
-              ? `${route}, ${sublocality}`
-              : top.formatted_address?.split(',').slice(0, 2).join(', ') ||
-                sublocality ||
-                `${point.lat.toFixed(4)}, ${point.lng.toFixed(4)}`;
+            lead && sub1 && !lead.toLowerCase().includes(sub1.toLowerCase())
+              ? `${lead}, ${sub1}`
+              : lead ||
+                top.formatted_address?.split(',').slice(0, 2).join(', ') ||
+                sub1 ||
+                `${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}`;
           const result: ReverseGeocodeResult = {
             streetLabel,
-            areaLabel: sublocality || streetLabel,
+            areaLabel: sub1 || streetLabel,
             source: 'google',
             quotaExceeded,
           };
@@ -684,41 +786,58 @@ export async function reverseGeocodePune(point: GeoPoint): Promise<ReverseGeocod
     }
   }
 
-  // 2. Nominatim street-level reverse geocoding
+  // 2. Nominatim street-level reverse geocoding (zoom 18 + full addressdetails)
   try {
     const url = new URL('https://nominatim.openstreetmap.org/reverse');
     url.searchParams.set('format', 'jsonv2');
+    url.searchParams.set('addressdetails', '1');
     url.searchParams.set('lat', String(point.lat));
     url.searchParams.set('lon', String(point.lng));
     url.searchParams.set('zoom', '18');
 
     const res = await fetch(url, {
       headers: { 'User-Agent': 'GharTak/1.0 (Pune transit assistant)' },
-      signal: AbortSignal.timeout(2500),
+      signal: AbortSignal.timeout(2400),
     });
     if (res.ok) {
       const json = (await res.json()) as {
+        name?: string;
         address?: {
+          amenity?: string;
+          building?: string;
           road?: string;
+          residential?: string;
           neighbourhood?: string;
           suburb?: string;
           city_district?: string;
+          town?: string;
+          village?: string;
           city?: string;
         };
         display_name?: string;
       };
-      const road = json.address?.road?.trim();
+      const spot =
+        json.name?.trim() ||
+        json.address?.amenity?.trim() ||
+        json.address?.building?.trim() ||
+        '';
+      const road = json.address?.road?.trim() || json.address?.residential?.trim() || '';
       const area =
         json.address?.neighbourhood?.trim() ||
         json.address?.suburb?.trim() ||
+        json.address?.town?.trim() ||
+        json.address?.village?.trim() ||
         json.address?.city_district?.trim() ||
         json.address?.city?.trim() ||
         '';
+      const primary = [spot, road].filter(Boolean).slice(0, 2).join(', ');
       const streetLabel =
-        road && area
-          ? `${road}, ${area}`
-          : json.display_name?.split(',').slice(0, 2).join(', ') ||
-            `${point.lat.toFixed(4)}, ${point.lng.toFixed(4)}`;
+        primary && area && !primary.toLowerCase().includes(area.toLowerCase())
+          ? `${primary}, ${area}`
+          : primary ||
+            area ||
+            json.display_name?.split(',').slice(0, 2).join(', ') ||
+            `${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}`;
       const result: ReverseGeocodeResult = {
         streetLabel,
         areaLabel: area || streetLabel,
@@ -729,12 +848,12 @@ export async function reverseGeocodePune(point: GeoPoint): Promise<ReverseGeocod
       return result;
     }
   } catch {
-    // Fall through to exact coordinates (never invent a nearby fake suburb name)
+    // Fall through to exact coordinates
   }
 
   const fallback: ReverseGeocodeResult = {
-    streetLabel: `${point.lat.toFixed(4)}°N, ${point.lng.toFixed(4)}°E`,
-    areaLabel: `${point.lat.toFixed(4)}°N, ${point.lng.toFixed(4)}°E`,
+    streetLabel: `${point.lat.toFixed(5)}°N, ${point.lng.toFixed(5)}°E`,
+    areaLabel: `${point.lat.toFixed(5)}°N, ${point.lng.toFixed(5)}°E`,
     source: 'coordinates',
     quotaExceeded,
   };

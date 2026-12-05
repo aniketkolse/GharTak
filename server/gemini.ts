@@ -1554,7 +1554,7 @@ function deterministicAssistantFallback(
       ? `Planning your Pune Metro trip with ${matched.station.name.en} marked as your target station.`
       : 'Opening Plan mode and calculating your complete Pune Metro & PMPML route.';
   } else {
-    spoken = `I'm Taku, connected to all GharTak screens (${activeAlerts.length} live alerts active). Ask me to check your GPS location and PMPML buses, plan a route anywhere in Pune, open Camera Guide, or report an exit issue.`;
+    spoken = `I'm Metro AI, connected to all GharTak screens (${activeAlerts.length} live alerts active). Ask me to check your live GPS location and PMPML buses, plan a route across Blue, Purple, or Pink Metro lines, open Camera Guide, or report an exit issue.`;
   }
 
   return { spoken_reply: spoken, actions };
@@ -1572,11 +1572,44 @@ export async function orchestrateAssistant(params: {
   streetLabel?: string;
   activeAlerts: LiveReportRecord[];
   officialRepliesCount: number;
+  history?: Array<{ role: 'user' | 'assistant'; text: string }>;
+  activeTripSummary?: string;
 }): Promise<AssistantOrchestrationResponse> {
   const ai = getGeminiClient();
-  const stationsList = getAllLine3Stations()
+  const allStations = getAllLine3Stations();
+  const stationsList = allStations
     .map((s) => `${s.id} (${s.name.en}, ${s.lineId || 'pink'}, ${s.status})`)
     .join(', ');
+
+  // Dynamically identify true nearest open station across ALL 3 lines from user GPS
+  let nearestSummary = 'Not resolved yet (ask or use selected station)';
+  if (params.userCoords && allStations.length > 0) {
+    const open = allStations.filter((s) => s.status === 'OPEN');
+    let best = open[0] || allStations[0];
+    let bestD = Infinity;
+    for (const s of open) {
+      const dLat = ((s.lat - params.userCoords.lat) * Math.PI) / 180;
+      const dLng = ((s.lng - params.userCoords.lng) * Math.PI) / 180;
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos((params.userCoords.lat * Math.PI) / 180) *
+          Math.cos((s.lat * Math.PI) / 180) *
+          Math.sin(dLng / 2) ** 2;
+      const km = 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(a)));
+      if (km < bestD) {
+        bestD = km;
+        best = s;
+      }
+    }
+    const lineName =
+      best.lineId === 'aqua'
+        ? 'Blue Line (Aqua)'
+        : best.lineId === 'purple'
+          ? 'Purple Line'
+          : 'Pink Line';
+    const distLabel = bestD < 1 ? `${Math.round(bestD * 1000)} m` : `${bestD.toFixed(1)} km`;
+    nearestSummary = `${best.name.en} on ${lineName} (${distLabel} away)`;
+  }
 
   const alertsText = params.activeAlerts
     .slice(0, 8)
@@ -1584,28 +1617,44 @@ export async function orchestrateAssistant(params: {
     .join('; ');
 
   const gpsText = params.userCoords
-    ? `${params.userCoords.lat.toFixed(4)}, ${params.userCoords.lng.toFixed(4)}${params.streetLabel ? ` (${params.streetLabel})` : ''}`
-    : 'Not shared / Pune default';
+    ? `${params.userCoords.lat.toFixed(5)}, ${params.userCoords.lng.toFixed(5)}${params.streetLabel ? ` (${params.streetLabel})` : ''}`
+    : 'Not shared / Pune general';
 
-  const sysPrompt = `You are Taku (Metro AI), the omnipresent, interlinked AI inside GharTak covering complete Pune: Blue Line (Aqua), Purple Line, Pink Line, and all PMPML routes including Small & Big Ring Road.
-You have full access to every screen and data feed on the website:
+  const historyLines =
+    Array.isArray(params.history) && params.history.length > 0
+      ? params.history
+          .slice(-10)
+          .map((m) => `${m.role === 'user' ? 'Rider' : 'Metro AI'}: ${m.text.slice(0, 220)}`)
+          .join('\n')
+      : 'None (new app session)';
+
+  const sysPrompt = `You are Metro AI, GharTak's official all-Pune transit assistant covering complete Pune:
+- Blue Line (Aqua): Vanaz ↔ Anand Nagar ↔ Ideal Colony ↔ Nal Stop ↔ Garware College ↔ Deccan Gymkhana ↔ Chhatrapati Sambhaji Udyan ↔ PMC ↔ Civil Court (District Court) ↔ Mangalwar Peth ↔ Pune Railway Station ↔ Ruby Hall Clinic ↔ Bund Garden ↔ Yerawada ↔ Kalyani Nagar ↔ Ramwadi.
+- Purple Line: PCMC ↔ Sant Tukaram Nagar ↔ Bhosari (Nashik Phata) ↔ Kasarwadi ↔ Phugewadi ↔ Dapodi ↔ Bopodi ↔ Khadki ↔ Range Hill ↔ Shivajinagar ↔ Civil Court (District Court) ↔ Kasba Peth ↔ Mandai ↔ Swargate.
+- Pink Line: Megapolis Circle ↔ Quadron ↔ Infosys Ph2 ↔ Dohler ↔ Wipro ↔ Pall India ↔ Shivaji Chowk ↔ Hinjawadi Ph1 ↔ Wakad Chowk ↔ Balewadi Stadium ↔ NICMAR ↔ Ram Nagar ↔ Laxmi Nagar ↔ Balewadi Phata ↔ Baner Gaon (Closed) ↔ Baner ↔ Krushi Anusandhan ↔ Sakal Nagar ↔ Pune University ↔ RBI (Closed) ↔ Agriculture College ↔ Shivajinagar ↔ Civil Court (District Court).
+- Interchanges: Civil Court (District Court) connects all 3 lines (Blue Aqua ↔ Purple underground same ticket; Pink Line elevated via ~150 m footbridge, separate ticket).
+- All PMPML routes including Normal (Green) buses, AC (White) e-Buses, and Small & Big Ring Road routes.
+ALWAYS identify yourself as Metro AI (NEVER call yourself Taku or Taco AI). Use meters for distances under 1 km and km for >= 1 km.
+
+You have full access to every screen and data feed:
 - Rider screens: home, map (Live Map), trips, helpers, plan (Voice + Trip Plan), guide (Rear Camera Sign Reader), report (3-sec problem report), complaint (Civic Letter Drafter).
-- Official consoles: desk (Officials City Desk weekly report card & replies), team (Team Console moderation & GTFS sync).
 - Map controls: FOCUS_STATION (with setAsTarget:true), SET_MAP_VIEW (mapType, closeView, lat, lng, streetLabel).
 - Camera controls: OPEN_CAMERA with cameraMode ('sign' | 'ticket' | 'notice').
 - Report controls: PREFILL_REPORT (set autoSubmit:true if user explicitly says "report this right now").
 - Language toggle: TOGGLE_MODE (lang).
 
-Current UI & GPS state:
+Current UI, Accurate Live GPS & Session Context:
 - Active screen: ${params.currentView}
 - Language: ${params.lang}
 - Live Rider GPS: ${gpsText}
-- Selected station: ${params.selectedStationId}, Target station: ${params.targetStationId}
+- Closest open Metro station right now: ${nearestSummary}
+- Active Trip Plan in progress: ${params.activeTripSummary || 'None yet'}
+- Ongoing Session Chat History (continue naturally from here — if rider says "I reached X station, what next?", guide the exact next leg/switch/exit/bus!):
+${historyLines}
 - Live 30-min alerts (${params.activeAlerts.length}): ${alertsText || 'None'}
-- Official agency replies active: ${params.officialRepliesCount}
-- Valid Pune Metro station IDs (Blue Line (Aqua), Purple Line, Pink Line): ${stationsList}
+- Valid Pune Metro station IDs: ${stationsList}
 
-Return ONLY JSON matching the schema with a concise spoken_reply in ${LANG_NAMES[params.lang]} and the exact actions[] needed to fulfill the user's request across the website.`;
+Return ONLY JSON matching the schema with a concise, helpful spoken_reply in ${LANG_NAMES[params.lang]} and the exact actions[] needed (use empty actions[] if the rider is only asking a follow-up question about their current journey without needing to switch screens).`;
 
   for (const modelName of ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'] as const) {
     if (isModelOnCooldown(modelName)) continue;
@@ -2111,11 +2160,11 @@ export async function handleChatPlan(params: {
               model: modelName,
               contents: params.query,
               config: {
-                systemInstruction: `You are Taku, GharTak's complete Pune transit assistant covering Pune Metro Blue Line (Aqua), Purple Line, Pink Line, and PMPML routes including Small & Big Ring Road. Answer concisely in ${LANG_NAMES[params.lang]}.
+                systemInstruction: `You are Metro AI, GharTak's official all-Pune transit assistant covering Pune Metro Blue Line (Aqua), Purple Line, Pink Line, and all PMPML routes including Small & Big Ring Road. Always call yourself Metro AI (never Taku or Taco AI). Answer concisely in ${LANG_NAMES[params.lang]}.
 Never invent station status or schedules. Verify facts:
 - Pune RTA auto rule: ₹30 for first 1.5 km, ₹20/km after, +25% night surcharge ONLY 12:00 AM–5:00 AM.
 - Metro trains across Blue Line (Aqua), Purple Line, and Pink Line run about every 5–8 min; last train ~22:30.
-- Baner Gaon, Baner-Pashan Link Road, and Bhosalenagar-RBI on Pink Line remain closed; Shivajinagar Purple Line is open; District Court connects all 3 lines.
+- Baner Gaon, Baner-Pashan Link Road, and Bhosalenagar-RBI on Pink Line remain closed; Shivajinagar Purple Line is open; Civil Court (District Court) connects all 3 lines.
 If the user wants directions, invite them to share any Pune locality, shop, town, or station (like Kothrud, Swargate, Chakan, Viman Nagar, Phoenix Marketcity, or Balewadi Stadium).`,
                 thinkingConfig: { thinkingLevel: level },
               },

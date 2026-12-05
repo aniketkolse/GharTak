@@ -18,6 +18,7 @@ import type {
   PmpmlRouteDetail,
 } from '../../lib/transitApi';
 import { readTokenColor } from '../../lib/tokens';
+import { formatDistance } from '../../lib/distance';
 import type { DoorToDoorPlan, LatLng } from '../../types/doorToDoor';
 
 export interface MapAlertPin {
@@ -138,512 +139,596 @@ function drawRoundedRectPath(
   ctx.closePath();
 }
 
+function haversineKmFast(a: LatLng, b: LatLng): number {
+  const latMid = ((a.lat + b.lat) * Math.PI) / 360;
+  const dy = (b.lat - a.lat) * 111.32;
+  const dx = (b.lng - a.lng) * 111.32 * Math.cos(latMid);
+  return Math.hypot(dx, dy);
+}
+
+function segmentBearingDeg(a: LatLng, b: LatLng): number {
+  const latMid = ((a.lat + b.lat) * Math.PI) / 360;
+  const dy = b.lat - a.lat;
+  const dx = (b.lng - a.lng) * Math.cos(latMid);
+  const rad = Math.atan2(dx, dy);
+  return ((rad * 180) / Math.PI + 360) % 360;
+}
+
+interface IndexedLineTrack {
+  points: LatLng[];
+  cumKm: number[];
+  totalKm: number;
+}
+
+function buildIndexedTrack(stations: Array<{ lat: number; lng: number }>): IndexedLineTrack | null {
+  if (stations.length < 2) return null;
+  const points = stations.map((s) => ({ lat: s.lat, lng: s.lng }));
+  const cumKm: number[] = [0];
+  let acc = 0;
+  for (let i = 1; i < points.length; i += 1) {
+    acc += haversineKmFast(points[i - 1], points[i]);
+    cumKm.push(acc);
+  }
+  return { points, cumKm, totalKm: acc };
+}
+
+function projectOntoTrack(
+  track: IndexedLineTrack,
+  pos: LatLng,
+  headingDeg: number
+): { alongKm: number; dirSign: 1 | -1 } {
+  let bestDistSq = Infinity;
+  let bestAlongKm = 0;
+  let bestSegBearing = headingDeg;
+
+  const cosLat = Math.cos((pos.lat * Math.PI) / 180);
+  for (let i = 0; i < track.points.length - 1; i += 1) {
+    const a = track.points[i];
+    const b = track.points[i + 1];
+    const ax = a.lng * cosLat;
+    const ay = a.lat;
+    const bx = b.lng * cosLat;
+    const by = b.lat;
+    const px = pos.lng * cosLat;
+    const py = pos.lat;
+
+    const abx = bx - ax;
+    const aby = by - ay;
+    const lenSq = abx * abx + aby * aby;
+    const t = lenSq > 1e-12 ? Math.max(0, Math.min(1, ((px - ax) * abx + (py - ay) * aby) / lenSq)) : 0;
+    const projX = ax + abx * t;
+    const projY = ay + aby * t;
+    const dSq = (px - projX) * (px - projX) + (py - projY) * (py - projY);
+
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      const segLenKm = track.cumKm[i + 1] - track.cumKm[i];
+      bestAlongKm = track.cumKm[i] + segLenKm * t;
+      bestSegBearing = segmentBearingDeg(a, b);
+    }
+  }
+
+  const angleDiff = Math.abs(shortestBearingDelta(bestSegBearing, headingDeg));
+  const dirSign: 1 | -1 = angleDiff <= 90 ? 1 : -1;
+  return { alongKm: bestAlongKm, dirSign };
+}
+
+function sampleTrackAtKm(
+  track: IndexedLineTrack,
+  alongKmRaw: number,
+  dirSign: 1 | -1
+): { lat: number; lng: number; bearingDeg: number } {
+  const clamped = Math.max(0, Math.min(track.totalKm, alongKmRaw));
+  let idx = 0;
+  for (let i = 0; i < track.cumKm.length - 1; i += 1) {
+    if (clamped >= track.cumKm[i] && clamped <= track.cumKm[i + 1]) {
+      idx = i;
+      break;
+    }
+  }
+  const a = track.points[idx];
+  const b = track.points[idx + 1] || a;
+  const segLen = Math.max(1e-6, track.cumKm[idx + 1] - track.cumKm[idx]);
+  const t = Math.max(0, Math.min(1, (clamped - track.cumKm[idx]) / segLen));
+  const lat = a.lat + (b.lat - a.lat) * t;
+  const lng = a.lng + (b.lng - a.lng) * t;
+  const forwardBearing = segmentBearingDeg(a, b);
+  const bearingDeg = dirSign === 1 ? forwardBearing : (forwardBearing + 180) % 360;
+  return { lat, lng, bearingDeg };
+}
+
+interface Pt2 {
+  x: number;
+  y: number;
+}
+
+function fillQuad(
+  ctx: CanvasRenderingContext2D,
+  p0: Pt2,
+  p1: Pt2,
+  p2: Pt2,
+  p3: Pt2,
+  fill: string | CanvasGradient,
+  stroke?: string,
+  lineWidth = 0.7
+) {
+  ctx.beginPath();
+  ctx.moveTo(p0.x, p0.y);
+  ctx.lineTo(p1.x, p1.y);
+  ctx.lineTo(p2.x, p2.y);
+  ctx.lineTo(p3.x, p3.y);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lineWidth;
+    ctx.stroke();
+  }
+}
+
 /**
- * Draw sleek luxury double-chevron directional pointer ahead of vehicle nose (North = 0 deg)
+ * Draw an extruded 2.5D Isometric Oblique 3D Box at center (cx, cy) oriented along bearingDeg.
+ * Produces authentic elevated architectural 3D vehicles (visible roof + visible side/front walls +
+ * dark tinted windows + wheels + crisp black roof directional triangle) at every heading angle 0..360.
  */
-function drawDirectionChevron(
+function drawIsometricBus3D(
   ctx: CanvasRenderingContext2D,
   cx: number,
-  tipY: number,
-  fill: string,
-  outline: string,
-  selected: boolean
-) {
-  // Subtle forward glow halo when moving/selected
-  const glow = ctx.createRadialGradient(cx, tipY + 4, 1, cx, tipY + 4, selected ? 11 : 7.5);
-  glow.addColorStop(0, selected ? 'rgba(247, 201, 72, 0.55)' : 'rgba(255, 255, 255, 0.35)');
-  glow.addColorStop(1, 'rgba(255, 255, 255, 0)');
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(cx, tipY + 4, selected ? 11 : 7.5, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Leading chevron arrow
-  ctx.beginPath();
-  ctx.moveTo(cx, tipY);
-  ctx.lineTo(cx + 6.2, tipY + 6.2);
-  ctx.lineTo(cx + 3.6, tipY + 7.4);
-  ctx.lineTo(cx, tipY + 3.8);
-  ctx.lineTo(cx - 3.6, tipY + 7.4);
-  ctx.lineTo(cx - 6.2, tipY + 6.2);
-  ctx.closePath();
-  ctx.fillStyle = fill;
-  ctx.fill();
-  ctx.lineWidth = 0.9;
-  ctx.strokeStyle = outline;
-  ctx.stroke();
-
-  // Secondary micro chevron right behind it for playful motion clarity
-  ctx.beginPath();
-  ctx.moveTo(cx, tipY + 5.2);
-  ctx.lineTo(cx + 4.0, tipY + 9.2);
-  ctx.lineTo(cx + 2.2, tipY + 10.0);
-  ctx.lineTo(cx, tipY + 7.6);
-  ctx.lineTo(cx - 2.2, tipY + 10.0);
-  ctx.lineTo(cx - 4.0, tipY + 9.2);
-  ctx.closePath();
-  ctx.fillStyle = fill;
-  ctx.globalAlpha = 0.78;
-  ctx.fill();
-  ctx.globalAlpha = 1;
-}
-
-/**
- * Offscreen 2x-DPR Luxury 3D-shaded PMPML Bus Sprite (facing North = 0 deg)
- * - variant === 'normal': Iconic Bright Green PMPML CNG Bus (Ashok Leyland livery: bright green body,
- *   dark side windows, thin yellow beltline, black brow & amber LED route strip, white lower bumper trim).
- * - variant === 'ac': Iconic Pearl-White PMPML Olectra AC e-Bus (sleek pearl white body, curved green
- *   front smile accent, black panoramic windshield, signature white+green aerodynamic roof AC/battery pod).
- */
-function buildBusSprite(
-  variant: 'normal' | 'ac',
+  cy: number,
+  bearingDeg: number,
+  scale: number,
+  isAc: boolean,
   selected: boolean,
   p: CanvasPalette
-): HTMLCanvasElement {
-  const scale = 2;
-  const w = 44;
-  const h = 62;
-  const c = document.createElement('canvas');
-  c.width = w * scale;
-  c.height = h * scale;
-  const ctx = c.getContext('2d');
-  if (!ctx) return c;
-  ctx.scale(scale, scale);
+) {
+  const rad = (bearingDeg * Math.PI) / 180;
+  const fx = Math.sin(rad);
+  const fy = -Math.cos(rad);
+  const rx = Math.cos(rad);
+  const ry = Math.sin(rad);
 
-  const cx = w / 2;
-  const isAc = variant === 'ac';
+  const halfL = 16.5 * scale;
+  const halfW = 5.4 * scale;
+  const height = 8.4 * scale;
 
-  // 1. Sleek directional double-chevron ahead of bus nose
-  drawDirectionChevron(
+  const pt = (along: number, across: number, elev: number): Pt2 => ({
+    x: cx + fx * along + rx * across,
+    y: cy + fy * along + ry * across - elev,
+  });
+
+  // Base footprint corners (elev = 0)
+  const bFL = pt(halfL, -halfW, 0);
+  const bFR = pt(halfL, halfW, 0);
+  const bRR = pt(-halfL, halfW, 0);
+  const bRL = pt(-halfL, -halfW, 0);
+
+  // Roof corners (elev = height)
+  const tFL = pt(halfL, -halfW, height);
+  const tFR = pt(halfL, halfW, height);
+  const tRR = pt(-halfL, halfW, height);
+  const tRL = pt(-halfL, -halfW, height);
+
+  // 1. Soft 3D ground contact shadow (slightly offset down-right)
+  const sOffX = 2.4 * scale;
+  const sOffY = 2.8 * scale;
+  fillQuad(
     ctx,
-    cx,
-    1.5,
-    selected ? p.yellow : isAc ? p.greenHalo : 'rgb(52, 211, 88)',
-    selected ? p.ink : p.navyDeep,
-    selected
+    { x: bFL.x + sOffX, y: bFL.y + sOffY },
+    { x: bFR.x + sOffX, y: bFR.y + sOffY },
+    { x: bRR.x + sOffX, y: bRR.y + sOffY },
+    { x: bRL.x + sOffX, y: bRL.y + sOffY },
+    'rgba(9, 18, 36, 0.24)'
   );
 
-  // 2. Soft elevated 3D ground drop shadow (offset down-right for sculptural depth)
-  ctx.fillStyle = 'rgba(9, 18, 36, 0.30)';
-  drawRoundedRectPath(ctx, 11.5, 16, 23, 41.5, 6);
-  ctx.fill();
+  // Color palette matching real PMPML Normal Green CNG & Pearl-White Olectra AC e-Bus
+  const roofLight = isAc ? 'rgb(255, 255, 255)' : 'rgb(112, 214, 72)';
+  const roofDark = isAc ? 'rgb(232, 238, 245)' : 'rgb(64, 178, 52)';
+  const sideWallColor = isAc ? 'rgb(220, 228, 238)' : 'rgb(34, 134, 46)';
+  const endWallColor = isAc ? 'rgb(206, 216, 228)' : 'rgb(26, 114, 40)';
+  const edgeStroke = selected
+    ? p.yellow
+    : isAc
+      ? 'rgba(30, 41, 59, 0.55)'
+      : 'rgba(14, 72, 24, 0.65)';
 
-  // 3. Wing mirrors protruding cleanly from front A-pillars
-  ctx.fillStyle = p.navyDeep;
-  drawRoundedRectPath(ctx, 7.2, 16.5, 3.2, 4.2, 1.2);
-  ctx.fill();
-  drawRoundedRectPath(ctx, 33.6, 16.5, 3.2, 4.2, 1.2);
-  ctx.fill();
+  // Helper to draw side wall with realistic dark windows, yellow PMPML beltline & twin wheels
+  const drawSideWall = (acrossSign: 1 | -1) => {
+    const a = acrossSign * halfW;
+    const cFrontB = pt(halfL, a, 0);
+    const cRearB = pt(-halfL, a, 0);
+    const cRearT = pt(-halfL, a, height);
+    const cFrontT = pt(halfL, a, height);
+    fillQuad(ctx, cFrontB, cRearB, cRearT, cFrontT, sideWallColor, edgeStroke, 0.75);
 
-  // 4. Lower 3D chassis skirt / extruded bevel
-  ctx.fillStyle = isAc ? 'rgb(148, 163, 184)' : 'rgb(16, 102, 44)';
-  drawRoundedRectPath(ctx, 10, 14.5, 24, 41.5, 5.5);
-  ctx.fill();
+    // Lower dark chassis skirt
+    fillQuad(
+      ctx,
+      pt(halfL * 0.96, a, 0),
+      pt(-halfL * 0.96, a, 0),
+      pt(-halfL * 0.96, a, height * 0.16),
+      pt(halfL * 0.96, a, height * 0.16),
+      'rgb(32, 38, 48)'
+    );
 
-  // 5. Main Coach Body with luxury 3D lighting gradient
-  const bodyGrad = ctx.createLinearGradient(10, 13, 34, 53);
-  if (isAc) {
-    bodyGrad.addColorStop(0, 'rgb(255, 255, 255)');
-    bodyGrad.addColorStop(0.55, 'rgb(245, 248, 252)');
-    bodyGrad.addColorStop(1, 'rgb(218, 226, 236)');
-  } else {
-    // Vibrant PMPML Ashok Leyland CNG leaf green (matching reference photo)
-    bodyGrad.addColorStop(0, 'rgb(98, 212, 58)');
-    bodyGrad.addColorStop(0.48, 'rgb(46, 174, 48)');
-    bodyGrad.addColorStop(1, 'rgb(22, 128, 46)');
-  }
-  ctx.fillStyle = bodyGrad;
-  drawRoundedRectPath(ctx, 10.5, 13, 23, 40.5, 5.2);
-  ctx.fill();
+    // Signature thin side beltline (yellow on normal green bus, emerald green on AC white e-Bus)
+    fillQuad(
+      ctx,
+      pt(halfL * 0.94, a, height * 0.34),
+      pt(-halfL * 0.94, a, height * 0.34),
+      pt(-halfL * 0.94, a, height * 0.44),
+      pt(halfL * 0.94, a, height * 0.44),
+      isAc ? 'rgb(34, 177, 76)' : p.yellow
+    );
 
-  // Crisp exterior rim (gold when selected, obsidian/white otherwise)
-  ctx.lineWidth = selected ? 2.1 : 1.15;
-  ctx.strokeStyle = selected ? p.yellow : isAc ? p.navy : 'rgb(255, 255, 255)';
-  ctx.stroke();
+    // Continuous dark tinted passenger window ribbon divided into crisp bays
+    const winLow = height * 0.48;
+    const winHigh = height * 0.86;
+    const bays = 4;
+    for (let i = 0; i < bays; i += 1) {
+      const f0 = halfL * (0.82 - i * 0.43);
+      const f1 = f0 - halfL * 0.35;
+      fillQuad(
+        ctx,
+        pt(f0, a, winLow),
+        pt(f1, a, winLow),
+        pt(f1, a, winHigh),
+        pt(f0, a, winHigh),
+        'rgb(22, 32, 48)'
+      );
+    }
 
-  // 6. Dark side panoramic window strips along left & right coach flanks
-  ctx.fillStyle = 'rgb(20, 28, 44)';
-  drawRoundedRectPath(ctx, 10.8, 21, 2.3, 28.5, 1);
-  ctx.fill();
-  drawRoundedRectPath(ctx, 30.9, 21, 2.3, 28.5, 1);
-  ctx.fill();
-
-  // Iconic thin yellow PMPML side beltline accent along both flanks
-  ctx.fillStyle = p.yellow;
-  ctx.fillRect(10.6, 22, 0.85, 26.5);
-  ctx.fillRect(32.55, 22, 0.85, 26.5);
-
-  // 7. Glossy Panoramic Front Windshield (top/North face)
-  const glassGrad = ctx.createLinearGradient(12, 14, 32, 22);
-  glassGrad.addColorStop(0, 'rgb(15, 23, 42)');
-  glassGrad.addColorStop(0.5, 'rgb(30, 41, 66)');
-  glassGrad.addColorStop(1, 'rgb(15, 23, 42)');
-  ctx.fillStyle = glassGrad;
-  drawRoundedRectPath(ctx, 12, 14.3, 20, 6.2, 2.4);
-  ctx.fill();
-
-  // Diagonal luxury windshield glass gleam
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
-  ctx.beginPath();
-  ctx.moveTo(14, 15.1);
-  ctx.lineTo(19.5, 15.1);
-  ctx.lineTo(16.8, 19.7);
-  ctx.lineTo(12.8, 19.7);
-  ctx.closePath();
-  ctx.fill();
-
-  // Amber LED destination strip inside top windshield (normal bus) OR curved green Olectra smile (AC e-Bus)
-  if (isAc) {
-    ctx.strokeStyle = 'rgb(34, 197, 94)';
-    ctx.lineWidth = 1.6;
+    // Two dark wheel arches along the bottom edge
+    const wheelF = pt(halfL * 0.56, a, height * 0.08);
+    const wheelR = pt(-halfL * 0.52, a, height * 0.08);
+    ctx.fillStyle = 'rgb(15, 23, 42)';
     ctx.beginPath();
-    ctx.moveTo(12.8, 14.3);
-    ctx.quadraticCurveTo(cx, 12.6, 31.2, 14.3);
-    ctx.stroke();
-
-    // Signature Green EV numberplate dot at front bumper
-    ctx.fillStyle = 'rgb(22, 163, 74)';
-    drawRoundedRectPath(ctx, cx - 3.2, 12.6, 6.4, 1.8, 0.7);
+    ctx.arc(wheelF.x, wheelF.y, 1.85 * scale, 0, Math.PI * 2);
+    ctx.arc(wheelR.x, wheelR.y, 1.85 * scale, 0, Math.PI * 2);
     ctx.fill();
-  } else {
-    // Warm amber LED route matrix bar inside windshield
-    ctx.fillStyle = 'rgba(251, 191, 36, 0.92)';
-    drawRoundedRectPath(ctx, cx - 5.5, 15.1, 11, 1.3, 0.5);
+    ctx.fillStyle = 'rgb(148, 163, 184)';
+    ctx.beginPath();
+    ctx.arc(wheelF.x, wheelF.y, 0.75 * scale, 0, Math.PI * 2);
+    ctx.arc(wheelR.x, wheelR.y, 0.75 * scale, 0, Math.PI * 2);
     ctx.fill();
+  };
 
-    // Crisp silver-white front bumper stripe (as seen in Ashok Leyland photo)
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
-    drawRoundedRectPath(ctx, 13.5, 12.8, 17, 1.2, 0.6);
+  // Helper to draw front face (windshield + headlights + bumper)
+  const drawFrontFace = () => {
+    fillQuad(ctx, bFL, bFR, tFR, tFL, endWallColor, edgeStroke, 0.75);
+    // Panoramic dark windshield
+    fillQuad(
+      ctx,
+      pt(halfL, -halfW * 0.84, height * 0.38),
+      pt(halfL, halfW * 0.84, height * 0.38),
+      pt(halfL, halfW * 0.84, height * 0.88),
+      pt(halfL, -halfW * 0.84, height * 0.88),
+      'rgb(18, 26, 42)'
+    );
+    // Twin bright LED headlights
+    const hlL = pt(halfL, -halfW * 0.58, height * 0.22);
+    const hlR = pt(halfL, halfW * 0.58, height * 0.22);
+    ctx.fillStyle = p.yellow;
+    ctx.beginPath();
+    ctx.arc(hlL.x, hlL.y, 1.1 * scale, 0, Math.PI * 2);
+    ctx.arc(hlR.x, hlR.y, 1.1 * scale, 0, Math.PI * 2);
     ctx.fill();
-  }
+  };
 
-  // 8. Sculpted 3D Roof Deck
+  // Helper to draw rear face (rear glass + red tail lights)
+  const drawRearFace = () => {
+    fillQuad(ctx, bRR, bRL, tRL, tRR, endWallColor, edgeStroke, 0.75);
+    fillQuad(
+      ctx,
+      pt(-halfL, halfW * 0.75, height * 0.48),
+      pt(-halfL, -halfW * 0.75, height * 0.48),
+      pt(-halfL, -halfW * 0.75, height * 0.84),
+      pt(-halfL, halfW * 0.75, height * 0.84),
+      'rgb(26, 36, 52)'
+    );
+    const tlL = pt(-halfL, -halfW * 0.62, height * 0.26);
+    const tlR = pt(-halfL, halfW * 0.62, height * 0.26);
+    ctx.fillStyle = p.red;
+    ctx.beginPath();
+    ctx.arc(tlL.x, tlL.y, 1.0 * scale, 0, Math.PI * 2);
+    ctx.arc(tlR.x, tlR.y, 1.0 * scale, 0, Math.PI * 2);
+    ctx.fill();
+  };
+
+  // 2. Render only the viewer-facing vertical 3D walls (painter's algorithm)
+  if (ry > 0.02) drawSideWall(1);
+  if (ry < -0.02) drawSideWall(-1);
+  if (fy > 0.02) drawFrontFace();
+  if (fy < -0.02) drawRearFace();
+
+  // 3. Elevated 3D Roof Deck
+  const roofGrad = ctx.createLinearGradient(tRL.x, tRL.y, tFR.x, tFR.y);
+  roofGrad.addColorStop(0, roofDark);
+  roofGrad.addColorStop(1, roofLight);
+  fillQuad(ctx, tFL, tFR, tRR, tRL, roofGrad, edgeStroke, selected ? 1.8 : 0.85);
+
   if (isAc) {
-    // Pearl-white upper roof crown
-    const acRoof = ctx.createLinearGradient(13.5, 22, 30.5, 50);
-    acRoof.addColorStop(0, 'rgb(255, 255, 255)');
-    acRoof.addColorStop(1, 'rgb(232, 238, 246)');
-    ctx.fillStyle = acRoof;
-    drawRoundedRectPath(ctx, 13.5, 22, 17, 29, 3.2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(15, 27, 51, 0.14)';
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
-
-    // Signature Olectra raised aerodynamic battery/AC cowling pod with GREEN curved side flanks!
-    ctx.fillStyle = 'rgba(15, 27, 51, 0.16)';
-    drawRoundedRectPath(ctx, 15.4, 25.4, 14.2, 16.5, 4);
-    ctx.fill();
-
-    // Green flanks of the Olectra roof cowling (exact match to photo 2)
-    ctx.fillStyle = 'rgb(34, 177, 76)';
-    drawRoundedRectPath(ctx, 14.8, 24.5, 14.4, 16.2, 4);
-    ctx.fill();
-
-    // Pearl-white sculpted dome center of the Olectra roof pod
-    const podGrad = ctx.createLinearGradient(16.5, 25, 27.5, 40);
-    podGrad.addColorStop(0, 'rgb(255, 255, 255)');
-    podGrad.addColorStop(1, 'rgb(226, 232, 240)');
-    ctx.fillStyle = podGrad;
-    drawRoundedRectPath(ctx, 16.8, 25.3, 10.4, 14.6, 3.2);
-    ctx.fill();
-
-    // Sleek rooftop AC condenser grilles
-    ctx.fillStyle = 'rgba(15, 27, 51, 0.28)';
-    drawRoundedRectPath(ctx, 18.6, 29.2, 6.8, 2.2, 0.8);
-    ctx.fill();
-    drawRoundedRectPath(ctx, 18.6, 33.4, 6.8, 2.2, 0.8);
-    ctx.fill();
-
-    // Rear e-Bus vent hatch
-    ctx.fillStyle = 'rgba(34, 177, 76, 0.25)';
-    drawRoundedRectPath(ctx, 16.5, 43.2, 11, 5, 1.8);
-    ctx.fill();
+    // Signature White Olectra AC e-Bus raised rooftop HVAC/battery cowling pod
+    const podElev = height + 1.5 * scale;
+    fillQuad(
+      ctx,
+      pt(halfL * 0.22, -halfW * 0.64, podElev),
+      pt(halfL * 0.22, halfW * 0.64, podElev),
+      pt(-halfL * 0.52, halfW * 0.64, podElev),
+      pt(-halfL * 0.52, -halfW * 0.64, podElev),
+      'rgb(42, 52, 68)',
+      'rgb(255, 255, 255)',
+      0.7
+    );
+    // Green trim strip on rear of white AC roof
+    fillQuad(
+      ctx,
+      pt(-halfL * 0.64, -halfW * 0.58, height + 0.3 * scale),
+      pt(-halfL * 0.64, halfW * 0.58, height + 0.3 * scale),
+      pt(-halfL * 0.82, halfW * 0.58, height + 0.3 * scale),
+      pt(-halfL * 0.82, -halfW * 0.58, height + 0.3 * scale),
+      'rgb(34, 177, 76)'
+    );
   } else {
-    // Normal CNG Green Bus beveled roof deck with sunlit highlight
-    const greenRoof = ctx.createLinearGradient(13.5, 22, 30.5, 50);
-    greenRoof.addColorStop(0, 'rgb(122, 224, 78)');
-    greenRoof.addColorStop(0.55, 'rgb(56, 184, 54)');
-    greenRoof.addColorStop(1, 'rgb(32, 142, 48)');
-    ctx.fillStyle = greenRoof;
-    drawRoundedRectPath(ctx, 13.6, 22, 16.8, 28.5, 3);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
-    ctx.lineWidth = 0.85;
-    ctx.stroke();
-
-    // CNG cylinder roof fairings & twin escape hatches
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
-    drawRoundedRectPath(ctx, 16, 25, 12, 8.5, 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(15, 27, 51, 0.22)';
-    ctx.lineWidth = 0.7;
-    ctx.stroke();
-
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
-    drawRoundedRectPath(ctx, 16.5, 37.5, 11, 7.5, 1.8);
-    ctx.fill();
-
-    // Subtle longitudinal roof ribs
-    ctx.fillStyle = 'rgba(15, 27, 51, 0.16)';
-    ctx.fillRect(19, 27.2, 6, 1.3);
-    ctx.fillRect(19, 30.2, 6, 1.3);
+    // Subtle sunlit CNG roof hatch on normal green bus
+    fillQuad(
+      ctx,
+      pt(-halfL * 0.12, -halfW * 0.52, height + 0.4 * scale),
+      pt(-halfL * 0.12, halfW * 0.52, height + 0.4 * scale),
+      pt(-halfL * 0.56, halfW * 0.52, height + 0.4 * scale),
+      pt(-halfL * 0.56, -halfW * 0.52, height + 0.4 * scale),
+      'rgba(255, 255, 255, 0.24)'
+    );
   }
 
-  // 9. Twin warm LED headlights + soft forward beam cones
-  ctx.fillStyle = 'rgba(254, 240, 138, 0.35)';
+  // 4. Crisp High-Contrast Black Roof Directional Triangle (exact maps.reclaim.city/pn clarity!)
+  const arrowTip = pt(halfL * 0.84, 0, height + 0.6 * scale);
+  const arrowLeft = pt(halfL * 0.36, -halfW * 0.54, height + 0.6 * scale);
+  const arrowRight = pt(halfL * 0.36, halfW * 0.54, height + 0.6 * scale);
   ctx.beginPath();
-  ctx.moveTo(13.8, 13.6);
-  ctx.lineTo(10.8, 7.5);
-  ctx.lineTo(17.0, 7.5);
+  ctx.moveTo(arrowTip.x, arrowTip.y);
+  ctx.lineTo(arrowLeft.x, arrowLeft.y);
+  ctx.lineTo(arrowRight.x, arrowRight.y);
   ctx.closePath();
+  ctx.fillStyle = selected ? p.yellow : 'rgb(14, 18, 28)';
   ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(30.2, 13.6);
-  ctx.lineTo(27.0, 7.5);
-  ctx.lineTo(33.2, 7.5);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.fillStyle = p.yellow;
-  ctx.beginPath();
-  ctx.arc(13.8, 13.8, 1.5, 0, Math.PI * 2);
-  ctx.arc(30.2, 13.8, 1.5, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Subtle crimson rear brake/tail lights for clear back-to-front orientation
-  ctx.fillStyle = p.red;
-  ctx.fillRect(12.5, 52.3, 3.4, 1.2);
-  ctx.fillRect(28.1, 52.3, 3.4, 1.2);
-
-  return c;
+  ctx.strokeStyle = selected ? 'rgb(14, 18, 28)' : 'rgba(255, 255, 255, 0.85)';
+  ctx.lineWidth = 0.7;
+  ctx.stroke();
 }
 
 /**
- * Offscreen 2x-DPR Luxury 3-Car Articulated Pune Metro Trainset Sprite (facing North = 0 deg)
- * Inspired directly by the attached Pune Metro / Maha Metro train photos:
- * - Aerodynamic tapered glossy-black wrap-around nose cabs at front & rear
- * - Pearlescent metallic silver-white sculpted roof with 3D HVAC pods & center pantograph
- * - Authentic corridor livery flanks + curved cheek accents:
- *   - Purple Line: Maha Metro vibrant purple + diagonal orange swoosh accent
- *   - Pink Line: Magenta-pink body flanks + cyan-aqua angled nose cheek accents
- *   - Blue Line (Aqua): Vibrant cyan-aqua body flanks + deep blue-slate accents
- * - Illuminated twin LED headlights at leading nose + crimson tail lamps + directional double-chevron
+ * Draw an extruded 2.5D Isometric 3-Car Articulated Pune Metro Trainset (Blue Aqua, Purple, Pink).
+ * Cars are painter-sorted back-to-front by screen Y so 3D depth occlusion is accurate at all angles.
  */
-function buildTrainSprite(
+function drawIsometricMetro3D(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  bearingDeg: number,
+  scale: number,
   lineId: LiveTrainVehicleItem['lineId'],
   selected: boolean,
   p: CanvasPalette
-): HTMLCanvasElement {
-  const scale = 2;
-  const w = 40;
-  const h = 76;
-  const c = document.createElement('canvas');
-  c.width = w * scale;
-  c.height = h * scale;
-  const ctx = c.getContext('2d');
-  if (!ctx) return c;
-  ctx.scale(scale, scale);
+) {
+  const rad = (bearingDeg * Math.PI) / 180;
+  const fx = Math.sin(rad);
+  const fy = -Math.cos(rad);
+  const rx = Math.cos(rad);
+  const ry = Math.sin(rad);
 
-  const cx = w / 2;
-  const primaryAccent =
+  const carHalfL = 8.4 * scale;
+  const carGap = 2.0 * scale;
+  const carStride = carHalfL * 2 + carGap;
+  const halfW = 5.1 * scale;
+  const height = 7.8 * scale;
+
+  const corridorMain =
     lineId === 'purple'
-      ? 'rgb(147, 51, 234)'
+      ? 'rgb(138, 43, 226)'
       : lineId === 'aqua'
-        ? 'rgb(6, 182, 212)'
-        : 'rgb(219, 39, 119)';
-  const secondaryTrim =
+        ? 'rgb(6, 166, 206)'
+        : 'rgb(214, 24, 114)';
+  const corridorSide =
     lineId === 'purple'
-      ? p.orange
+      ? 'rgb(96, 30, 178)'
       : lineId === 'aqua'
-        ? p.blue
-        : 'rgb(6, 182, 212)';
+        ? 'rgb(10, 126, 158)'
+        : 'rgb(168, 16, 88)';
+  const edgeStroke = selected ? p.yellow : 'rgba(15, 23, 42, 0.65)';
 
-  // 1. Directional double-chevron pointer ahead of aerodynamic nose
-  drawDirectionChevron(
-    ctx,
-    cx,
-    1.2,
-    selected ? p.yellow : primaryAccent,
-    p.white,
-    selected
-  );
+  // 3 articulated coaches: +1 (lead), 0 (center), -1 (rear). Sort back-to-front by screen Y!
+  const carIndices: Array<1 | 0 | -1> = [1, 0, -1];
+  carIndices.sort((a, b) => a * fy - b * fy);
 
-  // 2. Elevated viaduct soft ground shadow
-  ctx.fillStyle = 'rgba(9, 18, 36, 0.34)';
-  drawRoundedRectPath(ctx, 11.8, 15.5, 18.6, 57, 8.5);
-  ctx.fill();
+  for (const idx of carIndices) {
+    const offsetAlong = idx * carStride;
+    const carCx = cx + fx * offsetAlong;
+    const carCy = cy + fy * offsetAlong;
 
-  // 3. Lower dark bogie/skirt extrusion for crisp 3D elevation
-  ctx.fillStyle = p.navyDeep;
-  drawRoundedRectPath(ctx, 10.6, 14, 18.8, 57.5, 8.5);
-  ctx.fill();
+    const pt = (along: number, across: number, elev: number): Pt2 => ({
+      x: carCx + fx * along + rx * across,
+      y: carCy + fy * along + ry * across - elev,
+    });
 
-  // Helper to render each sleek articulated coach
-  const drawCoach = (y: number, ch: number, roundTop: boolean, roundBottom: boolean) => {
-    const x = 11.2;
-    const cw = 17.6;
-    const rTop = roundTop ? 8 : 2.2;
-    const rBot = roundBottom ? 8 : 2.2;
+    const bFL = pt(carHalfL, -halfW, 0);
+    const bFR = pt(carHalfL, halfW, 0);
+    const bRR = pt(-carHalfL, halfW, 0);
+    const bRL = pt(-carHalfL, -halfW, 0);
 
-    ctx.beginPath();
-    ctx.moveTo(x + rTop, y);
-    ctx.lineTo(x + cw - rTop, y);
-    ctx.quadraticCurveTo(x + cw, y, x + cw, y + rTop);
-    ctx.lineTo(x + cw, y + ch - rBot);
-    ctx.quadraticCurveTo(x + cw, y + ch, x + cw - rBot, y + ch);
-    ctx.lineTo(x + rBot, y + ch);
-    ctx.quadraticCurveTo(x, y + ch, x, y + ch - rBot);
-    ctx.lineTo(x, y + rTop);
-    ctx.quadraticCurveTo(x, y, x + rTop, y);
-    ctx.closePath();
+    const tFL = pt(carHalfL, -halfW, height);
+    const tFR = pt(carHalfL, halfW, height);
+    const tRR = pt(-carHalfL, halfW, height);
+    const tRL = pt(-carHalfL, -halfW, height);
 
-    // Vibrant side corridor livery base
-    ctx.fillStyle = primaryAccent;
-    ctx.fill();
-
-    // Pearlescent silver-white metallic sculpted roof crown (center of coach, leaving colorful side flanks visible!)
-    const roofGrad = ctx.createLinearGradient(x + 2.4, y, x + cw - 2.4, y);
-    roofGrad.addColorStop(0, 'rgb(218, 224, 234)');
-    roofGrad.addColorStop(0.38, 'rgb(255, 255, 255)');
-    roofGrad.addColorStop(0.75, 'rgb(238, 242, 248)');
-    roofGrad.addColorStop(1, 'rgb(198, 206, 218)');
-    ctx.fillStyle = roofGrad;
-    drawRoundedRectPath(
+    // Viaduct ground drop shadow
+    const shX = 2.2 * scale;
+    const shY = 3.0 * scale;
+    fillQuad(
       ctx,
-      x + 2.5,
-      y + (roundTop ? 4.8 : 1.0),
-      cw - 5.0,
-      ch - (roundTop ? 5.8 : 2.0) - (roundBottom ? 4.2 : 0),
-      2.6
+      { x: bFL.x + shX, y: bFL.y + shY },
+      { x: bFR.x + shX, y: bFR.y + shY },
+      { x: bRR.x + shX, y: bRR.y + shY },
+      { x: bRL.x + shX, y: bRL.y + shY },
+      'rgba(9, 18, 36, 0.28)'
     );
-    ctx.fill();
 
-    // Dark side window slits along flanks
-    ctx.fillStyle = 'rgb(18, 24, 38)';
-    const winStart = y + (roundTop ? 7.5 : 3.2);
-    const winH = Math.max(4, ch - (roundTop ? 10 : 6.4) - (roundBottom ? 4 : 0));
-    ctx.fillRect(x + 0.55, winStart, 1.35, winH);
-    ctx.fillRect(x + cw - 1.9, winStart, 1.35, winH);
+    // Side wall renderer (metallic lower body + bold corridor livery stripe + sleek Metro windows)
+    const drawCoachSide = (acrossSign: 1 | -1) => {
+      const a = acrossSign * halfW;
+      fillQuad(
+        ctx,
+        pt(carHalfL, a, 0),
+        pt(-carHalfL, a, 0),
+        pt(-carHalfL, a, height),
+        pt(carHalfL, a, height),
+        'rgb(226, 232, 240)',
+        edgeStroke,
+        0.7
+      );
+      // Vibrant corridor color side swoosh band (Purple / Blue Aqua / Pink)
+      fillQuad(
+        ctx,
+        pt(carHalfL, a, height * 0.14),
+        pt(-carHalfL, a, height * 0.14),
+        pt(-carHalfL, a, height * 0.44),
+        pt(carHalfL, a, height * 0.44),
+        corridorSide
+      );
+      // Continuous dark panoramic Metro coach windows
+      fillQuad(
+        ctx,
+        pt(carHalfL * 0.84, a, height * 0.48),
+        pt(-carHalfL * 0.84, a, height * 0.48),
+        pt(-carHalfL * 0.84, a, height * 0.84),
+        pt(carHalfL * 0.84, a, height * 0.84),
+        'rgb(18, 26, 44)'
+      );
+    };
 
-    // Secondary livery swoosh/cheek trim (orange for Maha Metro Purple, cyan-aqua for Pink Line!)
-    ctx.fillStyle = secondaryTrim;
-    if (roundTop) {
-      ctx.fillRect(x + 0.7, y + 6.4, 2.0, 3.6);
-      ctx.fillRect(x + cw - 2.7, y + 6.4, 2.0, 3.6);
-    } else if (roundBottom) {
-      ctx.fillRect(x + 0.7, y + ch - 10, 2.0, 3.2);
-      ctx.fillRect(x + cw - 2.7, y + ch - 10, 2.0, 3.2);
+    if (ry > 0.02) drawCoachSide(1);
+    if (ry < -0.02) drawCoachSide(-1);
+
+    // End faces
+    if (fy > 0.02) {
+      fillQuad(
+        ctx,
+        bFL,
+        bFR,
+        tFR,
+        tFL,
+        idx === 1 ? 'rgb(20, 28, 44)' : 'rgb(34, 42, 58)',
+        edgeStroke,
+        0.7
+      );
+      if (idx === 1) {
+        // Leading aerodynamic cab nose stripe + warm twin LED headlights
+        fillQuad(
+          ctx,
+          pt(carHalfL, -halfW * 0.85, height * 0.08),
+          pt(carHalfL, halfW * 0.85, height * 0.08),
+          pt(carHalfL, halfW * 0.85, height * 0.28),
+          pt(carHalfL, -halfW * 0.85, height * 0.28),
+          corridorMain
+        );
+        const h1 = pt(carHalfL, -halfW * 0.52, height * 0.24);
+        const h2 = pt(carHalfL, halfW * 0.52, height * 0.24);
+        ctx.fillStyle = p.yellow;
+        ctx.beginPath();
+        ctx.arc(h1.x, h1.y, 1.15 * scale, 0, Math.PI * 2);
+        ctx.arc(h2.x, h2.y, 1.15 * scale, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    if (fy < -0.02) {
+      fillQuad(
+        ctx,
+        bRR,
+        bRL,
+        tRL,
+        tRR,
+        idx === -1 ? 'rgb(20, 28, 44)' : 'rgb(34, 42, 58)',
+        edgeStroke,
+        0.7
+      );
+      if (idx === -1) {
+        const t1 = pt(-carHalfL, -halfW * 0.52, height * 0.26);
+        const t2 = pt(-carHalfL, halfW * 0.52, height * 0.26);
+        ctx.fillStyle = p.red;
+        ctx.beginPath();
+        ctx.arc(t1.x, t1.y, 1.0 * scale, 0, Math.PI * 2);
+        ctx.arc(t2.x, t2.y, 1.0 * scale, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
-    // Raised 3D rooftop HVAC module
-    ctx.fillStyle = 'rgba(15, 27, 51, 0.16)';
-    drawRoundedRectPath(ctx, cx - 3.4, y + ch / 2 - 2.4, 6.8, 5.4, 1.3);
-    ctx.fill();
-    ctx.fillStyle = 'rgb(248, 250, 252)';
-    drawRoundedRectPath(ctx, cx - 3.6, y + ch / 2 - 2.8, 6.8, 5.2, 1.3);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(15, 27, 51, 0.25)';
-    ctx.lineWidth = 0.6;
-    ctx.stroke();
-  };
+    // Elevated Pearlescent Silver-White Metro Roof Deck + bold corridor livery roof edges
+    const roofGrad = ctx.createLinearGradient(tRL.x, tRL.y, tFR.x, tFR.y);
+    roofGrad.addColorStop(0, 'rgb(226, 232, 240)');
+    roofGrad.addColorStop(0.5, 'rgb(255, 255, 255)');
+    roofGrad.addColorStop(1, 'rgb(212, 220, 232)');
+    fillQuad(ctx, tFL, tFR, tRR, tRL, roofGrad, edgeStroke, selected ? 1.8 : 0.8);
 
-  // Coach 1 (Leading Cab), Coach 2 (Center + Pantograph), Coach 3 (Trailing Cab)
-  drawCoach(13.2, 19.6, true, false);
-  drawCoach(34.4, 16.4, false, false);
-  drawCoach(52.4, 17.8, false, true);
+    // Bold corridor color accent ribbons along both roof borders (immediately identifies Blue / Purple / Pink!)
+    fillQuad(
+      ctx,
+      pt(carHalfL * 0.94, -halfW * 0.92, height + 0.15 * scale),
+      pt(carHalfL * 0.94, -halfW * 0.52, height + 0.15 * scale),
+      pt(-carHalfL * 0.94, -halfW * 0.52, height + 0.15 * scale),
+      pt(-carHalfL * 0.94, -halfW * 0.92, height + 0.15 * scale),
+      corridorMain
+    );
+    fillQuad(
+      ctx,
+      pt(carHalfL * 0.94, halfW * 0.52, height + 0.15 * scale),
+      pt(carHalfL * 0.94, halfW * 0.92, height + 0.15 * scale),
+      pt(-carHalfL * 0.94, halfW * 0.92, height + 0.15 * scale),
+      pt(-carHalfL * 0.94, halfW * 0.52, height + 0.15 * scale),
+      corridorMain
+    );
 
-  // Articulated ribbed dark gangway bellows between cars
-  ctx.fillStyle = 'rgb(24, 30, 44)';
-  ctx.fillRect(12.6, 32.5, 14.8, 2.2);
-  ctx.fillRect(12.6, 50.5, 14.8, 2.2);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
-  ctx.fillRect(13.2, 33.4, 13.6, 0.55);
-  ctx.fillRect(13.2, 51.4, 13.6, 0.55);
+    // Center coach rooftop HVAC / pantograph detail
+    if (idx === 0) {
+      fillQuad(
+        ctx,
+        pt(carHalfL * 0.42, -halfW * 0.36, height + 0.9 * scale),
+        pt(carHalfL * 0.42, halfW * 0.36, height + 0.9 * scale),
+        pt(-carHalfL * 0.42, halfW * 0.36, height + 0.9 * scale),
+        pt(-carHalfL * 0.42, -halfW * 0.36, height + 0.9 * scale),
+        'rgb(51, 65, 85)',
+        'rgb(255, 255, 255)',
+        0.55
+      );
+    }
 
-  // Sleek metallic pantograph frame on center coach
-  ctx.strokeStyle = 'rgba(30, 41, 59, 0.65)';
-  ctx.lineWidth = 0.9;
-  ctx.beginPath();
-  ctx.moveTo(cx - 3.8, 41.2);
-  ctx.lineTo(cx + 3.8, 41.2);
-  ctx.moveTo(cx - 3.8, 44.0);
-  ctx.lineTo(cx + 3.8, 44.0);
-  ctx.moveTo(cx, 39.8);
-  ctx.lineTo(cx, 45.2);
-  ctx.stroke();
-
-  // Leading glossy-black aerodynamic wrap-around cab glass
-  const noseGrad = ctx.createLinearGradient(13, 14, 27, 21);
-  noseGrad.addColorStop(0, 'rgb(10, 14, 26)');
-  noseGrad.addColorStop(0.55, 'rgb(30, 41, 64)');
-  noseGrad.addColorStop(1, 'rgb(10, 14, 26)');
-  ctx.fillStyle = noseGrad;
-  drawRoundedRectPath(ctx, 13.0, 14.0, 14.0, 6.2, 4.4);
-  ctx.fill();
-
-  // Curved corridor bezel framing leading nose (matching Maha Metro photo!)
-  ctx.strokeStyle = primaryAccent;
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.arc(cx, 18.8, 7.2, Math.PI * 1.15, Math.PI * 1.85);
-  ctx.stroke();
-
-  // Windshield gleam on front cab
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.36)';
-  ctx.beginPath();
-  ctx.moveTo(15.2, 15.2);
-  ctx.lineTo(19.6, 15.2);
-  ctx.lineTo(17.5, 19.2);
-  ctx.lineTo(14.5, 19.2);
-  ctx.closePath();
-  ctx.fill();
-
-  // Trailing rear cab glass (darker, smaller)
-  ctx.fillStyle = 'rgb(15, 23, 42)';
-  drawRoundedRectPath(ctx, 13.8, 64.8, 12.4, 4.4, 3.2);
-  ctx.fill();
-
-  // Twin bright warm LED headlights + soft beam cones at leading nose
-  ctx.fillStyle = 'rgba(254, 240, 138, 0.42)';
-  ctx.beginPath();
-  ctx.moveTo(15.4, 13.8);
-  ctx.lineTo(12.4, 7.2);
-  ctx.lineTo(18.4, 7.2);
-  ctx.closePath();
-  ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(24.6, 13.8);
-  ctx.lineTo(21.6, 7.2);
-  ctx.lineTo(27.6, 7.2);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.fillStyle = p.yellow;
-  ctx.beginPath();
-  ctx.arc(15.4, 14.2, 1.45, 0, Math.PI * 2);
-  ctx.arc(24.6, 14.2, 1.45, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Subtle crimson rear tail lights at trailing end
-  ctx.fillStyle = p.red;
-  ctx.beginPath();
-  ctx.arc(15.8, 69.2, 1.1, 0, Math.PI * 2);
-  ctx.arc(24.2, 69.2, 1.1, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Selection luxury gold ring around full 3-car trainset
-  if (selected) {
-    ctx.strokeStyle = p.yellow;
-    ctx.lineWidth = 2.0;
-    drawRoundedRectPath(ctx, 10.2, 12.2, 19.6, 59.0, 9);
-    ctx.stroke();
+    // Leading cab dark aerodynamic windshield cap + crisp solid black direction arrow on roof!
+    if (idx === 1) {
+      fillQuad(
+        ctx,
+        pt(carHalfL * 0.96, -halfW * 0.72, height + 0.25 * scale),
+        pt(carHalfL * 0.96, halfW * 0.72, height + 0.25 * scale),
+        pt(carHalfL * 0.54, halfW * 0.72, height + 0.25 * scale),
+        pt(carHalfL * 0.54, -halfW * 0.72, height + 0.25 * scale),
+        'rgb(15, 23, 42)'
+      );
+      const aTip = pt(carHalfL * 0.42, 0, height + 0.5 * scale);
+      const aL = pt(-carHalfL * 0.26, -halfW * 0.52, height + 0.5 * scale);
+      const aR = pt(-carHalfL * 0.26, halfW * 0.52, height + 0.5 * scale);
+      ctx.beginPath();
+      ctx.moveTo(aTip.x, aTip.y);
+      ctx.lineTo(aL.x, aL.y);
+      ctx.lineTo(aR.x, aR.y);
+      ctx.closePath();
+      ctx.fillStyle = selected ? p.yellow : 'rgb(14, 18, 28)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+      ctx.lineWidth = 0.75;
+      ctx.stroke();
+    }
   }
-
-  return c;
 }
 
-interface VehicleMotion {
+interface BusMotionState {
   fromLat: number;
   fromLng: number;
   fromBearing: number;
@@ -654,7 +739,27 @@ interface VehicleMotion {
   curLng: number;
   curBearing: number;
   speedKmh: number;
+  blendMs: number;
   changedAtMs: number;
+}
+
+interface TrainMotionState {
+  lineId: LiveTrainVehicleItem['lineId'];
+  fromAlongKm: number;
+  toAlongKm: number;
+  curAlongKm: number;
+  dirSign: 1 | -1;
+  speedKmh: number;
+  changedAtMs: number;
+  // Fallback when track polyline not loaded yet
+  curLat: number;
+  curLng: number;
+  curBearing: number;
+  fromLat: number;
+  fromLng: number;
+  toLat: number;
+  toLng: number;
+  toBearing: number;
 }
 
 interface RenderedScreenHit {
@@ -666,10 +771,12 @@ interface RenderedScreenHit {
 }
 
 /**
- * High-performance single-canvas Google Maps OverlayView rendering ALL 3D PMPML buses
- * and 3D Metro trains at 60fps without per-vehicle DOM portals or pan choppiness.
+ * High-performance single-canvas Google Maps OverlayView mounted in `floatPane` (ABOVE all polylines)
+ * rendering 2.5D Isometric 3D PMPML buses and 3-Car Pune Metro trains continuously at 60fps.
  */
 const CanvasVehiclesOverlay: React.FC<{
+  lines: MapLinePayload[];
+  lang: Lang;
   liveBuses: LivePmpmlBus[];
   liveTrains: LiveTrainVehicleItem[];
   selectedLiveBus: LivePmpmlBus | null;
@@ -678,6 +785,8 @@ const CanvasVehiclesOverlay: React.FC<{
   onHitBus: (bus: LivePmpmlBus) => void;
   onHitTrain: (train: LiveTrainVehicleItem) => void;
 }> = ({
+  lines,
+  lang,
   liveBuses,
   liveTrains,
   selectedLiveBus,
@@ -687,7 +796,18 @@ const CanvasVehiclesOverlay: React.FC<{
   onHitTrain,
 }) => {
   const map = useMap();
+
+  const indexedTracks = useMemo(() => {
+    const result: Record<string, IndexedLineTrack | null> = {};
+    for (const line of lines) {
+      result[line.id] = buildIndexedTrack(line.stations);
+    }
+    return result;
+  }, [lines]);
+
   const dataRef = useRef({
+    indexedTracks,
+    lang,
     liveBuses,
     liveTrains,
     selectedLiveBus,
@@ -697,6 +817,8 @@ const CanvasVehiclesOverlay: React.FC<{
     onHitTrain,
   });
   dataRef.current = {
+    indexedTracks,
+    lang,
     liveBuses,
     liveTrains,
     selectedLiveBus,
@@ -706,88 +828,143 @@ const CanvasVehiclesOverlay: React.FC<{
     onHitTrain,
   };
 
-  const motionMapRef = useRef<Map<string, VehicleMotion>>(new Map());
+  const busMotionRef = useRef<Map<string, BusMotionState>>(new Map());
+  const trainMotionRef = useRef<Map<string, TrainMotionState>>(new Map());
   const hitsRef = useRef<RenderedScreenHit[]>([]);
 
-  // Update motion targets whenever new snapshots arrive
+  // Update PMPML bus continuous interpolation targets
   useEffect(() => {
     const now = performance.now();
-    const mapStore = motionMapRef.current;
-    const seenKeys = new Set<string>();
+    const store = busMotionRef.current;
+    const seen = new Set<string>();
 
-    const updateTarget = (key: string, lat: number, lng: number, bearing: number, speedKmh: number) => {
-      seenKeys.add(key);
-      const prev = mapStore.get(key);
+    for (const bus of liveBuses) {
+      seen.add(bus.id);
+      const prev = store.get(bus.id);
       if (!prev) {
-        mapStore.set(key, {
-          fromLat: lat,
-          fromLng: lng,
-          fromBearing: bearing,
-          toLat: lat,
-          toLng: lng,
-          toBearing: bearing,
-          curLat: lat,
-          curLng: lng,
-          curBearing: bearing,
-          speedKmh,
+        store.set(bus.id, {
+          fromLat: bus.lat,
+          fromLng: bus.lng,
+          fromBearing: bus.bearingDeg,
+          toLat: bus.lat,
+          toLng: bus.lng,
+          toBearing: bus.bearingDeg,
+          curLat: bus.lat,
+          curLng: bus.lng,
+          curBearing: bus.bearingDeg,
+          speedKmh: Math.max(bus.speedKmh || 0, 14),
+          blendMs: 4600,
           changedAtMs: now,
         });
-        return;
+        continue;
       }
-      const dLat = Math.abs(lat - prev.toLat);
-      const dLng = Math.abs(lng - prev.toLng);
-      if (dLat > 0.04 || dLng > 0.04) {
-        prev.fromLat = lat;
-        prev.fromLng = lng;
-        prev.curLat = lat;
-        prev.curLng = lng;
-        prev.fromBearing = bearing;
-        prev.curBearing = bearing;
+
+      const jumpKm = haversineKmFast({ lat: prev.curLat, lng: prev.curLng }, { lat: bus.lat, lng: bus.lng });
+      const elapsedSec = Math.max(1.2, (now - prev.changedAtMs) / 1000);
+      const derivedBearing =
+        jumpKm > 0.015
+          ? segmentBearingDeg({ lat: prev.curLat, lng: prev.curLng }, { lat: bus.lat, lng: bus.lng })
+          : bus.bearingDeg;
+
+      if (jumpKm > 2.2) {
+        // Clean reset on far teleport
+        prev.fromLat = bus.lat;
+        prev.fromLng = bus.lng;
+        prev.curLat = bus.lat;
+        prev.curLng = bus.lng;
+        prev.fromBearing = bus.bearingDeg;
+        prev.curBearing = bus.bearingDeg;
       } else {
         prev.fromLat = prev.curLat;
         prev.fromLng = prev.curLng;
         prev.fromBearing = prev.curBearing;
       }
-      prev.toLat = lat;
-      prev.toLng = lng;
-      prev.toBearing = bearing;
-      prev.speedKmh = speedKmh;
+      prev.toLat = bus.lat;
+      prev.toLng = bus.lng;
+      prev.toBearing = derivedBearing;
+      const observedSpeed = (jumpKm / elapsedSec) * 3600;
+      prev.speedKmh = bus.speedKmh > 2 ? bus.speedKmh : Math.min(34, Math.max(12, observedSpeed));
+      // Match full poll cadence so buses glide seamlessly without stopping between ticks
+      prev.blendMs = Math.max(2600, Math.min(5400, elapsedSec * 1000 * 1.05));
       prev.changedAtMs = now;
-    };
+    }
 
-    for (const bus of liveBuses) {
-      updateTarget(`bus:${bus.id}`, bus.lat, bus.lng, bus.bearingDeg, bus.speedKmh);
+    for (const key of store.keys()) {
+      if (!seen.has(key)) store.delete(key);
     }
+  }, [liveBuses]);
+
+  // Update Pune Metro train polyline-snapped continuous motion targets
+  useEffect(() => {
+    const now = performance.now();
+    const store = trainMotionRef.current;
+    const seen = new Set<string>();
+
     for (const tr of liveTrains) {
-      updateTarget(`train:${tr.id}`, tr.lat, tr.lng, tr.bearingDeg, tr.speedKmh);
+      seen.add(tr.id);
+      const track = indexedTracks[tr.lineId];
+      const proj = track ? projectOntoTrack(track, { lat: tr.lat, lng: tr.lng }, tr.bearingDeg) : null;
+      const prev = store.get(tr.id);
+
+      if (!prev) {
+        const along = proj?.alongKm ?? 0;
+        store.set(tr.id, {
+          lineId: tr.lineId,
+          fromAlongKm: along,
+          toAlongKm: along,
+          curAlongKm: along,
+          dirSign: proj?.dirSign ?? 1,
+          speedKmh: Math.max(24, tr.speedKmh || 34),
+          changedAtMs: now,
+          curLat: tr.lat,
+          curLng: tr.lng,
+          curBearing: tr.bearingDeg,
+          fromLat: tr.lat,
+          fromLng: tr.lng,
+          toLat: tr.lat,
+          toLng: tr.lng,
+          toBearing: tr.bearingDeg,
+        });
+        continue;
+      }
+
+      if (proj) {
+        const jumpKm = Math.abs(proj.alongKm - prev.curAlongKm);
+        if (jumpKm > 2.5 || prev.lineId !== tr.lineId) {
+          prev.fromAlongKm = proj.alongKm;
+          prev.curAlongKm = proj.alongKm;
+        } else {
+          prev.fromAlongKm = prev.curAlongKm;
+        }
+        prev.toAlongKm = proj.alongKm;
+        prev.dirSign = proj.dirSign;
+      } else {
+        prev.fromLat = prev.curLat;
+        prev.fromLng = prev.curLng;
+        prev.toLat = tr.lat;
+        prev.toLng = tr.lng;
+        prev.toBearing = tr.bearingDeg;
+      }
+      prev.lineId = tr.lineId;
+      prev.speedKmh = Math.max(24, tr.speedKmh || 34);
+      prev.changedAtMs = now;
     }
-    for (const key of mapStore.keys()) {
-      if (!seenKeys.has(key)) mapStore.delete(key);
+
+    for (const key of store.keys()) {
+      if (!seen.has(key)) store.delete(key);
     }
-  }, [liveBuses, liveTrains]);
+  }, [liveTrains, indexedTracks]);
 
   useEffect(() => {
     if (!map || typeof google === 'undefined' || !google.maps?.OverlayView) return;
 
     const palette = readCanvasPalette();
-    const busSpriteNormal = buildBusSprite('normal', false, palette);
-    const busSpriteNormalSelected = buildBusSprite('normal', true, palette);
-    const busSpriteAc = buildBusSprite('ac', false, palette);
-    const busSpriteAcSelected = buildBusSprite('ac', true, palette);
-    const trainSprites = {
-      pink: buildTrainSprite('pink', false, palette),
-      purple: buildTrainSprite('purple', false, palette),
-      aqua: buildTrainSprite('aqua', false, palette),
-      pinkSelected: buildTrainSprite('pink', true, palette),
-      purpleSelected: buildTrainSprite('purple', true, palette),
-      aquaSelected: buildTrainSprite('aqua', true, palette),
-    };
-
     const canvas = document.createElement('canvas');
     canvas.style.position = 'absolute';
     canvas.style.top = '0';
     canvas.style.left = '0';
     canvas.style.pointerEvents = 'none';
+    canvas.style.zIndex = '2';
 
     let overlay: google.maps.OverlayView | null = null;
     let mapDivWidth = 0;
@@ -796,10 +973,14 @@ const CanvasVehiclesOverlay: React.FC<{
     class SingleCanvasOverlay extends google.maps.OverlayView {
       onAdd() {
         const panes = this.getPanes();
-        if (panes?.overlayLayer) {
+        // Mount in floatPane (prepended so InfoWindows still float above) so ALL 3D trains & buses
+        // ALWAYS render ABOVE Purple, Blue (Aqua), Pink Metro polylines and bus route paths!
+        if (panes?.floatPane) {
+          panes.floatPane.insertBefore(canvas, panes.floatPane.firstChild);
+        } else if (panes?.overlayMouseTarget) {
+          panes.overlayMouseTarget.appendChild(canvas);
+        } else if (panes?.overlayLayer) {
           panes.overlayLayer.appendChild(canvas);
-        } else if (panes?.floatPane) {
-          panes.floatPane.appendChild(canvas);
         }
       }
       draw() {
@@ -810,35 +991,128 @@ const CanvasVehiclesOverlay: React.FC<{
       }
     }
 
-    const advanceMotion = (key: string, nowMs: number): VehicleMotion | undefined => {
-      const m = motionMapRef.current.get(key);
+    const advanceBus = (id: string, nowMs: number): BusMotionState | undefined => {
+      const m = busMotionRef.current.get(id);
       if (!m) return undefined;
       const elapsedMs = Math.max(0, nowMs - m.changedAtMs);
-      const blendMs = 1400;
-      const t = Math.min(1, elapsedMs / blendMs);
-      const eased = 1 - Math.pow(1 - t, 3);
+      const t = Math.min(1, elapsedMs / Math.max(1200, m.blendMs));
 
-      let lat = m.fromLat + (m.toLat - m.fromLat) * eased;
-      let lng = m.fromLng + (m.toLng - m.fromLng) * eased;
+      // Smooth constant-velocity glide during poll interval (zero 5-second braking freeze!)
+      let lat = m.fromLat + (m.toLat - m.fromLat) * t;
+      let lng = m.fromLng + (m.toLng - m.fromLng) * t;
 
-      if (t >= 1 && m.speedKmh > 2) {
-        const driftSec = Math.min(5, (elapsedMs - blendMs) / 1000);
-        if (driftSec > 0) {
-          const distKm = (m.speedKmh / 3600) * driftSec * 0.65;
+      // Gentle forward momentum if next poll is slightly delayed
+      if (t >= 1 && m.speedKmh > 3) {
+        const extraSec = Math.min(3.2, (elapsedMs - m.blendMs) / 1000);
+        if (extraSec > 0) {
+          const dampedSpeed = Math.min(24, m.speedKmh) * 0.55;
+          const distKm = (dampedSpeed / 3600) * extraSec;
           const rad = (m.toBearing * Math.PI) / 180;
           lat += (distKm * Math.cos(rad)) / 111.32;
           lng += (distKm * Math.sin(rad)) / (111.32 * Math.max(0.2, Math.cos((lat * Math.PI) / 180)));
         }
       }
 
+      const turnT = Math.min(1, elapsedMs / 900);
       const deltaB = shortestBearingDelta(m.fromBearing, m.toBearing);
       m.curLat = lat;
       m.curLng = lng;
-      m.curBearing = (m.fromBearing + deltaB * eased + 360) % 360;
+      m.curBearing = (m.fromBearing + deltaB * turnT + 360) % 360;
       return m;
     };
 
-    const drawPill = (
+    const advanceTrain = (
+      id: string,
+      nowMs: number,
+      tracks: Record<string, IndexedLineTrack | null>
+    ): TrainMotionState | undefined => {
+      const m = trainMotionRef.current.get(id);
+      if (!m) return undefined;
+      const elapsedSec = Math.max(0, (nowMs - m.changedAtMs) / 1000);
+      const track = tracks[m.lineId];
+
+      if (track && track.totalKm > 0.1) {
+        // Blend smoothly to the latest server track coordinate over 2.5s AND keep advancing continuously
+        // along the exact Metro track polyline at live velocity so trains NEVER pause!
+        const blendT = Math.min(1, elapsedSec / 2.5);
+        const targetAheadKm = m.toAlongKm + m.dirSign * (m.speedKmh / 3600) * Math.min(elapsedSec, 6);
+        const blendedKm = m.fromAlongKm + (targetAheadKm - m.fromAlongKm) * blendT;
+        const clampedKm = Math.max(0, Math.min(track.totalKm, blendedKm));
+        m.curAlongKm = clampedKm;
+        const sampled = sampleTrackAtKm(track, clampedKm, m.dirSign);
+        m.curLat = sampled.lat;
+        m.curLng = sampled.lng;
+        m.curBearing = sampled.bearingDeg;
+        return m;
+      }
+
+      const t = Math.min(1, elapsedSec / 2.5);
+      m.curLat = m.fromLat + (m.toLat - m.fromLat) * t;
+      m.curLng = m.fromLng + (m.toLng - m.fromLng) * t;
+      m.curBearing = m.toBearing;
+      return m;
+    };
+
+    /**
+     * Draw horizontal, upright, fixed-position Bus Number cleanly beneath each bus
+     * (matching maps.reclaim.city/pn high-contrast outlined typography, zero diagonal tilt!)
+     */
+    const drawHorizontalBusLabel = (
+      ctx: CanvasRenderingContext2D,
+      routeNum: string,
+      cx: number,
+      y: number,
+      selected: boolean,
+      isAc: boolean
+    ) => {
+      ctx.font = selected
+        ? '900 11px "Plus Jakarta Sans", system-ui, sans-serif'
+        : '800 10.5px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+
+      if (selected) {
+        const padX = 6;
+        const w = Math.ceil(ctx.measureText(routeNum).width + padX * 2);
+        const h = 16;
+        ctx.fillStyle = palette.yellow;
+        drawRoundedRectPath(ctx, cx - w / 2, y - 1, w, h, 5);
+        ctx.fill();
+        ctx.strokeStyle = palette.ink;
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+        ctx.fillStyle = palette.ink;
+        ctx.fillText(routeNum, cx, y + 2);
+        return;
+      }
+
+      // Crisp white halo + bold dark crimson/navy upright number right below the bus
+      ctx.lineWidth = 3.2;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
+      ctx.strokeText(routeNum, cx, y);
+      ctx.fillStyle = isAc ? 'rgb(15, 76, 129)' : 'rgb(185, 28, 28)';
+      ctx.fillText(routeNum, cx, y);
+    };
+
+    const drawAcBadgeAbove = (ctx: CanvasRenderingContext2D, cx: number, y: number) => {
+      ctx.font = '800 9px "Plus Jakarta Sans", system-ui, sans-serif';
+      const txt = 'AC';
+      const w = 22;
+      const h = 13;
+      ctx.fillStyle = 'rgb(29, 99, 216)';
+      drawRoundedRectPath(ctx, cx - w / 2, y - h, w, h, 4);
+      ctx.fill();
+      ctx.strokeStyle = 'rgb(255, 255, 255)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = 'rgb(255, 255, 255)';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(txt, cx, y - h / 2 + 0.5);
+    };
+
+    const drawMetroDistanceBadge = (
       ctx: CanvasRenderingContext2D,
       text: string,
       cx: number,
@@ -887,7 +1161,6 @@ const CanvasVehiclesOverlay: React.FC<{
         canvas.style.height = `${h}px`;
       }
 
-      // Position canvas to span exact container viewport inside overlayLayer
       const topLeftLatLng = projection.fromContainerPixelToLatLng(new google.maps.Point(0, 0));
       if (!topLeftLatLng) return;
       const topLeftDiv = projection.fromLatLngToDivPixel(topLeftLatLng);
@@ -900,15 +1173,23 @@ const CanvasVehiclesOverlay: React.FC<{
       ctx.clearRect(0, 0, w, h);
 
       const zoom = map.getZoom() ?? 12;
-      const minCellPx = zoom <= 11 ? 38 : zoom === 12 ? 30 : 22;
-      const vehicleScale = zoom <= 11 ? 0.84 : zoom === 12 ? 0.94 : zoom >= 15 ? 1.12 : 1.0;
+      const minCellPx = zoom <= 11 ? 42 : zoom === 12 ? 32 : zoom === 13 ? 24 : 18;
+      const vehicleScale = zoom <= 11 ? 0.78 : zoom === 12 ? 0.9 : zoom >= 15 ? 1.15 : 1.0;
       const occupiedCells = new Set<string>();
       const hits: RenderedScreenHit[] = [];
       const snap = dataRef.current;
 
-      // 1. Draw luxury 3D-shaded PMPML Normal (Green) & AC e-Bus (White) vehicles
+      // Collect visible buses and painter-sort by screen Y so northern buses draw behind southern buses
+      const visibleBuses: Array<{
+        bus: LivePmpmlBus;
+        x: number;
+        y: number;
+        bearing: number;
+        selected: boolean;
+      }> = [];
+
       for (const bus of snap.liveBuses) {
-        const m = advanceMotion(`bus:${bus.id}`, nowMs);
+        const m = advanceBus(bus.id, nowMs);
         if (!m) continue;
         const pt = projection.fromLatLngToContainerPixel(new google.maps.LatLng(m.curLat, m.curLng));
         if (!pt || pt.x < -48 || pt.x > w + 48 || pt.y < -48 || pt.y > h + 48) continue;
@@ -921,99 +1202,117 @@ const CanvasVehiclesOverlay: React.FC<{
           occupiedCells.add(cellKey);
         }
 
-        const isAc = Boolean(bus.isAc);
-        const sprite = isAc
-          ? isSel
-            ? busSpriteAcSelected
-            : busSpriteAc
-          : isSel
-            ? busSpriteNormalSelected
-            : busSpriteNormal;
-        const spriteW = 44 * vehicleScale;
-        const spriteH = 62 * vehicleScale;
-        ctx.save();
-        ctx.translate(pt.x, pt.y);
-        ctx.rotate((m.curBearing * Math.PI) / 180);
-        ctx.drawImage(sprite, -spriteW / 2, -spriteH / 2, spriteW, spriteH);
-        ctx.restore();
-
-        // Crisp upright Route Number plaque (differentiates Normal Green vs AC White e-Bus cleanly)
-        const pillBg = isSel
-          ? palette.yellow
-          : isAc
-            ? palette.white
-            : palette.navy;
-        const pillFg = isSel || isAc ? palette.ink : palette.white;
-        const pillBorder = isSel
-          ? palette.ink
-          : isAc
-            ? palette.green
-            : palette.white;
-        drawPill(
-          ctx,
-          bus.routeNumber,
-          pt.x,
-          pt.y - Math.round(23 * vehicleScale),
-          pillBg,
-          pillFg,
-          pillBorder
-        );
-
-        hits.push({ kind: 'bus', x: pt.x, y: pt.y, bus });
+        visibleBuses.push({
+          bus,
+          x: pt.x,
+          y: pt.y,
+          bearing: m.curBearing,
+          selected: isSel,
+        });
       }
 
-      // 2. Draw luxury 3D-shaded 3-Car Pune Metro trainsets (distances strictly in km)
+      visibleBuses.sort((a, b) => a.y - b.y);
+
+      // 1. Draw 2.5D Isometric 3D PMPML Normal (Green) & AC e-Bus (White) vehicles
+      for (const item of visibleBuses) {
+        const isAc = Boolean(item.bus.isAc);
+        drawIsometricBus3D(
+          ctx,
+          item.x,
+          item.y,
+          item.bearing,
+          vehicleScale,
+          isAc,
+          item.selected,
+          palette
+        );
+
+        // Fixed horizontal upright bus number right beneath the bus (never diagonally rotated)
+        drawHorizontalBusLabel(
+          ctx,
+          item.bus.routeNumber,
+          item.x,
+          item.y + Math.round(10 * vehicleScale),
+          item.selected,
+          isAc
+        );
+
+        if (isAc && (zoom >= 13 || item.selected)) {
+          drawAcBadgeAbove(ctx, item.x, item.y - Math.round(14 * vehicleScale));
+        }
+
+        hits.push({ kind: 'bus', x: item.x, y: item.y, bus: item.bus });
+      }
+
+      // 2. Draw 2.5D Isometric 3-Car Pune Metro Trainsets ABOVE all lines & buses
       if (!snap.showOnlyLiveBuses) {
+        const visibleTrains: Array<{
+          tr: LiveTrainVehicleItem;
+          x: number;
+          y: number;
+          bearing: number;
+          selected: boolean;
+        }> = [];
+
         for (const tr of snap.liveTrains) {
-          const m = advanceMotion(`train:${tr.id}`, nowMs);
+          const m = advanceTrain(tr.id, nowMs, snap.indexedTracks);
           if (!m) continue;
           const pt = projection.fromLatLngToContainerPixel(new google.maps.LatLng(m.curLat, m.curLng));
-          if (!pt || pt.x < -56 || pt.x > w + 56 || pt.y < -56 || pt.y > h + 56) continue;
+          if (!pt || pt.x < -64 || pt.x > w + 64 || pt.y < -64 || pt.y > h + 64) continue;
 
-          const isSel = snap.selectedLiveTrain?.id === tr.id;
-          const spriteKey = isSel ? (`${tr.lineId}Selected` as const) : tr.lineId;
-          const sprite = trainSprites[spriteKey] || trainSprites.pink;
-          const spriteW = 40 * vehicleScale;
-          const spriteH = 76 * vehicleScale;
+          visibleTrains.push({
+            tr,
+            x: pt.x,
+            y: pt.y,
+            bearing: m.curBearing,
+            selected: snap.selectedLiveTrain?.id === tr.id,
+          });
+        }
 
-          ctx.save();
-          ctx.translate(pt.x, pt.y);
-          ctx.rotate((m.curBearing * Math.PI) / 180);
-          ctx.drawImage(sprite, -spriteW / 2, -spriteH / 2, spriteW, spriteH);
-          ctx.restore();
+        visibleTrains.sort((a, b) => a.y - b.y);
 
-          const kmVal =
-            typeof tr.distanceToNextKm === 'number'
-              ? `${tr.distanceToNextKm.toFixed(1)} km`
-              : `${(tr.etaMinutes * 0.55).toFixed(1)} km`;
-          const badgeBg =
-            isSel
-              ? palette.yellow
-              : tr.lineId === 'purple'
-                ? palette.violet
-                : tr.lineId === 'aqua'
-                  ? palette.aqua
-                  : palette.pink;
-          drawPill(
+        for (const item of visibleTrains) {
+          drawIsometricMetro3D(
             ctx,
-            kmVal,
-            pt.x,
-            pt.y - Math.round(27 * vehicleScale),
-            badgeBg,
-            isSel ? palette.ink : palette.white,
-            pOrWhite(isSel, palette)
+            item.x,
+            item.y,
+            item.bearing,
+            vehicleScale,
+            item.tr.lineId,
+            item.selected,
+            palette
           );
 
-          hits.push({ kind: 'train', x: pt.x, y: pt.y, train: tr });
+          // Auto-format distance: < 1 km -> meters (e.g. 450 m), >= 1 km -> km (e.g. 1.8 km)
+          const rawDistKm =
+            typeof item.tr.distanceToNextKm === 'number'
+              ? item.tr.distanceToNextKm
+              : item.tr.etaMinutes * 0.55;
+          const distLabel = formatDistance(rawDistKm, { lang: snap.lang, compact: true });
+          const badgeBg = item.selected
+            ? palette.yellow
+            : item.tr.lineId === 'purple'
+              ? palette.violet
+              : item.tr.lineId === 'aqua'
+                ? palette.aqua
+                : palette.pink;
+
+          drawMetroDistanceBadge(
+            ctx,
+            distLabel,
+            item.x,
+            item.y - Math.round(17 * vehicleScale),
+            badgeBg,
+            item.selected ? palette.ink : palette.white,
+            item.selected ? palette.ink : palette.white
+          );
+
+          hits.push({ kind: 'train', x: item.x, y: item.y, train: item.tr });
         }
       }
 
       hitsRef.current = hits;
     };
-
-    function pOrWhite(isSel: boolean, p: CanvasPalette): string {
-      return isSel ? p.ink : p.white;
-    }
 
     overlay = new SingleCanvasOverlay();
     overlay.setMap(map);
@@ -1025,7 +1324,6 @@ const CanvasVehiclesOverlay: React.FC<{
     };
     rafId = window.requestAnimationFrame(loop);
 
-    // Hit-test clicks cleanly via Google Maps native click event (zero pan/zoom interference)
     const clickListener = map.addListener('click', (ev: google.maps.MapMouseEvent) => {
       if (!ev.latLng || !overlay) return;
       const projection = overlay.getProjection();
@@ -1035,8 +1333,7 @@ const CanvasVehiclesOverlay: React.FC<{
 
       const hits = hitsRef.current;
       let best: RenderedScreenHit | null = null;
-      let bestDistSq = 28 * 28; // 56px hit diameter
-      // Reverse iterate so topmost sprites (trains / latest buses) win
+      let bestDistSq = 30 * 30;
       for (let i = hits.length - 1; i >= 0; i -= 1) {
         const hItem = hits[i];
         const dx = clickPt.x - hItem.x;
@@ -1299,10 +1596,10 @@ function MapViewportListener({
 
     const listener = map.addListener('idle', () => {
       if (debounceTimer !== null) window.clearTimeout(debounceTimer);
-      debounceTimer = window.setTimeout(emitBounds, 180);
+      debounceTimer = window.setTimeout(emitBounds, 140);
     });
 
-    const initTimer = window.setTimeout(emitBounds, 250);
+    const initTimer = window.setTimeout(emitBounds, 50);
 
     return () => {
       if (debounceTimer !== null) window.clearTimeout(debounceTimer);
@@ -1622,19 +1919,28 @@ export const TransitMap: React.FC<Props> = ({
     (tr: LiveTrainVehicleItem) => {
       onSelectBus?.(null);
       onSelectTrain?.(tr);
-      const nextKm = typeof tr.distanceToNextKm === 'number' ? tr.distanceToNextKm.toFixed(1) : '0.8';
-      const traveledKm = typeof tr.distanceTraveledKm === 'number' ? tr.distanceTraveledKm.toFixed(1) : '4.2';
-      const remKm = typeof tr.remainingRouteKm === 'number' ? tr.remainingRouteKm.toFixed(1) : '8.5';
+      const nextDist = formatDistance(
+        typeof tr.distanceToNextKm === 'number' ? tr.distanceToNextKm : 0.8,
+        { lang }
+      );
+      const traveledDist = formatDistance(
+        typeof tr.distanceTraveledKm === 'number' ? tr.distanceTraveledKm : 4.2,
+        { lang }
+      );
+      const remDist = formatDistance(
+        typeof tr.remainingRouteKm === 'number' ? tr.remainingRouteKm : 8.5,
+        { lang }
+      );
       openInfo(null, {
         kind: 'train',
         id: tr.id,
         title: `${tr.lineLabel || 'Pune Metro'} · ${tr.directionLabel}`,
-        subtitle: `Next: ${tr.nextStationName} (${nextKm} km) · ${traveledKm} km done / ${remKm} km left`,
+        subtitle: `Next: ${tr.nextStationName} (${nextDist}) · ${traveledDist} done / ${remDist} left`,
         badge: tr.source === 'gtfs-rt' ? 'GTFS-RT LIVE' : 'METRO LIVE',
         position: { lat: tr.lat, lng: tr.lng },
       });
     },
-    [onSelectBus, onSelectTrain, openInfo]
+    [lang, onSelectBus, onSelectTrain, openInfo]
   );
 
   const activeMetroSegment = useMemo<LatLng[] | null>(() => {
@@ -1870,8 +2176,10 @@ export const TransitMap: React.FC<Props> = ({
               })
             )}
 
-          {/* 2. Single 60fps Canvas Layer for ALL 3D PMPML Buses & 3D Metro Trains */}
+          {/* 2. Single 60fps Canvas Layer in floatPane (ABOVE all polylines) for Isometric 3D Buses & Metro Trains */}
           <CanvasVehiclesOverlay
+            lines={lines}
+            lang={lang}
             liveBuses={liveBuses}
             liveTrains={liveTrains}
             selectedLiveBus={selectedLiveBus}
@@ -1947,7 +2255,7 @@ export const TransitMap: React.FC<Props> = ({
                   kind: 'place',
                   id: 'bus-drop',
                   title: `Bus ${topBus.routeNumber} Drop`,
-                  subtitle: `${topBus.dropStopName} (${topBus.walkToDestinationKm} km walk)`,
+                  subtitle: `${topBus.dropStopName} (${formatDistance(topBus.walkToDestinationKm, { lang })} walk)`,
                   badge: 'BUS STOP',
                   position: topBus.dropStopCoords,
                 })
