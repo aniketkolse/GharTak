@@ -17,6 +17,7 @@ import { doorToDoorToTripPlan, buildDeterministicDoorToDoorReply, type Assistant
 export interface VoiceToolContext {
   lang: SupportedLang;
   userCoords: LatLng | null;
+  originText?: string;
   streetLabel?: string;
   selectedStationId?: string;
   activeAlerts: LiveReportRecord[];
@@ -92,12 +93,12 @@ export const VOICE_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
   {
     name: 'plan_door_to_door_trip',
     description:
-      'Compute a complete verified door-to-door Pune trip (nearest open Metro, interchange at District Court, recommended exit with lift info, ALL matching PMPML bus numbers, Pune RTA auto fare, and smart Walk vs Bus vs Auto recommendation) and display it on screen.',
+      'ALWAYS call this immediately whenever the rider mentions ANY Pune destination, landmark, mall, college, office, station, or area they want to travel to. Computes a complete verified door-to-door Pune trip (nearest open Metro, interchange at District Court, recommended exit with lift info, ALL matching PMPML bus numbers, Pune RTA auto fare, and smart Walk vs Bus vs Auto recommendation) and opens it on screen.',
     parameters: {
       type: Type.OBJECT,
       properties: {
-        destination: { type: Type.STRING, description: 'Destination landmark, station, or area in Pune' },
-        origin: { type: Type.STRING, description: 'Optional origin station or area (defaults to live GPS)' },
+        destination: { type: Type.STRING, description: 'Destination landmark, mall, college, station, or area in Pune' },
+        origin: { type: Type.STRING, description: 'Optional origin station or area (defaults to live GPS or rider-selected origin)' },
       },
       required: ['destination'],
     },
@@ -369,7 +370,10 @@ export async function executeVoiceToolCall(
 
   if (name === 'plan_door_to_door_trip') {
     const destination = String(args.destination ?? '').trim() || 'Wakad Chowk';
-    const origin = typeof args.origin === 'string' && args.origin.trim() ? args.origin.trim() : undefined;
+    const origin =
+      typeof args.origin === 'string' && args.origin.trim()
+        ? args.origin.trim()
+        : ctx.originText?.trim() || undefined;
     const exitAlerts: LiveExitAlert[] = ctx.activeAlerts.map((a) => ({
       stationId: a.stationId,
       station: a.stationName,

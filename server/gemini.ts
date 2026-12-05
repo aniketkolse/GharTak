@@ -1594,7 +1594,25 @@ function deterministicAssistantFallback(
       ? `Planning your Pune Metro trip with ${matched.station.name.en} marked as your target station.`
       : 'Opening Plan mode and calculating your complete Pune Metro & PMPML route.';
   } else {
-    spoken = `I'm Metro AI, connected to all GharTak screens (${activeAlerts.length} live alerts active). Ask me to check your live GPS location and PMPML buses, plan a route across Blue, Purple, or Pink Metro lines, open Camera Guide, or report an exit issue.`;
+    const fallbackTrip = extractDestinationFallback(prompt);
+    const isFollowUpQ =
+      /\b(which exit|which platform|which floor|what floor|how much|fare|next train|timing|status|why|lift|escalator|night surcharge|rta|alert|problem|delay)\b/i.test(
+        q
+      ) && !/\b(to|reach|go to|take me|route to|from .+ to)\b/i.test(q);
+    if (fallbackTrip.isTripIntent && fallbackTrip.destinationQuery && !isFollowUpQ) {
+      actions.push({
+        type: 'PLAN_ROUTE',
+        from: fallbackTrip.originText,
+        to: fallbackTrip.destinationQuery,
+        stationId: matched.station?.id,
+      });
+      if (matched.found && matched.station) {
+        actions.push({ type: 'FOCUS_STATION', stationId: matched.station.id, setAsTarget: true });
+      }
+      spoken = `Planning your Pune route to ${fallbackTrip.destinationQuery}.`;
+    } else {
+      spoken = `I'm Metro AI, connected to all GharTak screens (${activeAlerts.length} live alerts active). Ask me to plan a route to any Pune place, check live GPS and PMPML buses, open Camera Guide, or report an exit issue.`;
+    }
   }
 
   return { spoken_reply: spoken, actions };
@@ -1678,6 +1696,7 @@ ALWAYS identify yourself as Metro AI (NEVER call yourself Taku or Taco AI). Use 
 
 You have full access to every screen and data feed:
 - Rider screens: home, map (Live Map), trips, helpers, plan (Voice + Trip Plan), guide (Rear Camera Sign Reader), report (3-sec problem report), complaint (Civic Letter Drafter).
+- CRITICAL TRIP PLANNING RULE: Whenever the rider names ANY Pune destination, landmark, mall, college, office, area, or station they want to visit or get directions to (even just a place name like "Phoenix Mall of Millennium", "Sarasbaug", "Swargate", "Wakad to Shivajinagar", or "take me to Baner"), you MUST emit { "type": "PLAN_ROUTE", "from": <origin if given or null>, "to": <destination name> } in actions[] so GharTak immediately computes and opens the full Trip Plan! Never answer a new destination request with empty actions[].
 - Map controls: FOCUS_STATION (with setAsTarget:true), SET_MAP_VIEW (mapType, closeView, lat, lng, streetLabel).
 - Camera controls: OPEN_CAMERA with cameraMode ('sign' | 'ticket' | 'notice').
 - Report controls: PREFILL_REPORT (set autoSubmit:true if user explicitly says "report this right now").
@@ -1695,7 +1714,7 @@ ${historyLines}
 - Live 30-min alerts (${params.activeAlerts.length}): ${alertsText || 'None'}
 - Valid Pune Metro station IDs: ${stationsList}
 
-Return ONLY JSON matching the schema with a concise, helpful spoken_reply in ${LANG_NAMES[params.lang]} and the exact actions[] needed (use empty actions[] if the rider is only asking a follow-up question about their current journey without needing to switch screens).`;
+Return ONLY JSON matching the schema with a concise, helpful spoken_reply in ${LANG_NAMES[params.lang]} and the exact actions[] needed (use empty actions[] ONLY if the rider is asking a follow-up question about their already-open trip or general Metro/RTA rules without naming a new destination).`;
 
   for (const modelName of ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'] as const) {
     if (isModelOnCooldown(modelName)) continue;
@@ -1845,7 +1864,7 @@ const doorToDoorTool = {
   ],
 };
 
-function extractDestinationFallback(query: string): {
+export function extractDestinationFallback(query: string): {
   isTripIntent: boolean;
   destinationQuery: string;
   originText?: string;

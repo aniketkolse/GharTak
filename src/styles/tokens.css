@@ -35,14 +35,21 @@
 
   /* Restrained Semantic Surface Tints */
   --pink-soft: #FDF1F7;
+  --pink-active: #9E094E;
   --blue-soft: #EEF4FF;
+  --nav-blue: #1A56DB;
+  --nav-blue-deep: #1342B0;
+  --nav-blue-halo: rgba(26, 86, 219, 0.28);
   --orange-soft: #FFF5E8;
   --green-soft: #EAF8F1;
   --red-soft: #FEF0EF;
   --violet-soft: #F2EFFE;
+  --violet-active: #3B1DB5;
   --yellow-soft: #FFF9E4;
-  --aqua-line: #0E7490;
-  --aqua-line-soft: #E5F6FA;
+  --aqua-line: #38BDF8;
+  --aqua-line-active: #0284C7;
+  --aqua-line-ink: #0369A1;
+  --aqua-line-soft: #E0F5FE;
   --navy: #0F1B33;
   --navy-deep: #091224;
   --navy-surface: #182848;

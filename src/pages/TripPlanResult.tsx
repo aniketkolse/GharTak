@@ -18,7 +18,6 @@ import {
   ArrowDown,
   Layers,
   Flag,
-  Power,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { speakWithGeminiOrBrowser } from '../lib/audio';
@@ -30,9 +29,9 @@ function getCorridorAccent(lineId: string | undefined) {
   if (lineId === 'aqua') {
     return {
       bgSoft: 'bg-[var(--aqua-line-soft)]',
-      text: 'text-[var(--aqua-line)]',
-      solid: 'bg-[var(--aqua-line)]',
-      border: 'border-[var(--aqua-line)]/30',
+      text: 'text-[var(--aqua-line-ink)]',
+      solid: 'bg-[var(--aqua-line-active)]',
+      border: 'border-[var(--aqua-line)]/40',
     };
   }
   if (lineId === 'purple') {
@@ -63,7 +62,9 @@ export const TripPlanResult: React.FC = () => {
     saveRoute,
     setSelectedStationId,
     liveReports,
-    endActiveTrip,
+    startActiveTrip,
+    metroAiOpen,
+    metroAiMinimized,
     showToast,
   } = useApp();
 
@@ -195,8 +196,10 @@ export const TripPlanResult: React.FC = () => {
       ...latestTripResult,
       preferredLastMile: selectedChoice,
     });
-    navigate('/trip/arrived');
+    startActiveTrip();
   };
+
+  const transferAccent = getCorridorAccent(linesUsed[1] || linesUsed[0]);
 
   return (
     <div className="h-full min-h-0 gt-page flex flex-col">
@@ -226,17 +229,6 @@ export const TripPlanResult: React.FC = () => {
           <button
             type="button"
             onClick={() => {
-              endActiveTrip();
-              navigate('/');
-            }}
-            className="min-h-[38px] px-2.5 rounded-[12px] bg-[var(--red-soft)] text-[var(--red)] border border-[var(--red)]/25 text-xs font-extrabold inline-flex items-center gap-1 shrink-0"
-          >
-            <Power className="w-3.5 h-3.5" />
-            <span>{lang === 'mr' ? 'संपवा' : lang === 'hi' ? 'समाप्त' : 'End Trip'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
               setSelectedStationId(alightingId);
               navigate('/map');
             }}
@@ -257,7 +249,11 @@ export const TripPlanResult: React.FC = () => {
       </header>
 
       {/* Scrollable Symmetrical Luxury Journey Report */}
-      <div className="gt-scroll-body gt-no-scrollbar px-4 py-3.5 flex flex-col gap-3.5">
+      <div
+        className={`gt-scroll-body gt-no-scrollbar px-4 pb-3.5 flex flex-col gap-3.5 ${
+          metroAiOpen && metroAiMinimized ? 'pt-12' : 'pt-3.5'
+        }`}
+      >
         {/* Closed Station Warning Banner */}
         {isClosedRedirect && (
           <div className="rounded-[16px] bg-[var(--yellow-soft)] text-[var(--ink)] border border-[var(--orange)] px-3.5 py-2.5 flex items-center gap-2.5">
@@ -268,17 +264,22 @@ export const TripPlanResult: React.FC = () => {
           </div>
         )}
 
-        {/* Executive Symmetric 4-Cell KPI Summary Card */}
+        {/* Crisp White 4-Cell KPI Summary Card with 3-Line Accent Bar */}
         <section
           aria-label="Trip summary metrics"
-          className="rounded-[20px] bg-[var(--navy)] text-[var(--white)] overflow-hidden shadow-[var(--shadow-md)] border border-[var(--navy-line)]"
+          className="rounded-[20px] bg-[var(--white)] text-[var(--ink)] overflow-hidden shadow-[var(--shadow-sm)] border border-[var(--line)]"
         >
-          <div className="px-4 pt-3.5 pb-2.5 flex items-center justify-between gap-2 border-b border-[var(--white)]/10">
+          <div className="grid grid-cols-3 h-1.5 w-full" aria-hidden="true">
+            <span className="bg-[var(--violet)]" />
+            <span className="bg-[var(--aqua-line)]" />
+            <span className="bg-[var(--pink)]" />
+          </div>
+          <div className="px-4 pt-3 pb-2.5 flex items-center justify-between gap-2 border-b border-[var(--line)]">
             <div className="min-w-0">
-              <div className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-[var(--yellow)]">
+              <div className={`text-[10px] font-extrabold uppercase tracking-[0.12em] ${primaryAccent.text}`}>
                 {corridorLabels.join(' · ')}
               </div>
-              <div className="text-sm font-extrabold text-[var(--white)] truncate mt-0.5">
+              <div className="text-sm font-extrabold text-[var(--ink)] truncate mt-0.5">
                 {structuredPlan?.origin?.label || plan.origin_station.name} →{' '}
                 {structuredPlan?.destination?.name || plan.destination_station.name}
               </div>
@@ -287,7 +288,7 @@ export const TripPlanResult: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setDetailsOpen(true)}
-                className="px-2.5 py-1 rounded-full bg-[var(--white)]/12 text-[11px] font-bold text-[var(--white)] hover:bg-[var(--white)]/20 shrink-0"
+                className="px-2.5 py-1 rounded-full bg-[var(--pink-soft)] text-[11px] font-extrabold text-[var(--pink)] border border-[var(--pink)]/20 shrink-0"
               >
                 Full guide
               </button>
@@ -295,39 +296,39 @@ export const TripPlanResult: React.FC = () => {
           </div>
 
           {/* 4 Symmetric Tabular KPI Cells */}
-          <div className="grid grid-cols-4 divide-x divide-[var(--white)]/12">
-            <div className="px-2 py-3 text-center">
-              <div className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--navy-muted)]">
+          <div className="grid grid-cols-4 divide-x divide-[var(--line)] bg-[var(--cream)]/50">
+            <div className="px-2 py-2.5 text-center">
+              <div className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--muted)]">
                 Time
               </div>
-              <div className="text-[15px] font-extrabold text-[var(--white)] gt-num mt-0.5 leading-tight">
+              <div className="text-[15px] font-extrabold text-[var(--ink)] gt-num mt-0.5 leading-tight">
                 ~{totalMinutes}m
               </div>
             </div>
 
-            <div className="px-2 py-3 text-center">
-              <div className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--navy-muted)]">
+            <div className="px-2 py-2.5 text-center">
+              <div className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--muted)]">
                 Est. Fare
               </div>
-              <div className="text-[15px] font-extrabold text-[var(--yellow)] gt-num mt-0.5 leading-tight">
+              <div className="text-[15px] font-extrabold text-[var(--pink)] gt-num mt-0.5 leading-tight">
                 {estimatedTotalFare}
               </div>
             </div>
 
-            <div className="px-2 py-3 text-center">
-              <div className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--navy-muted)]">
+            <div className="px-2 py-2.5 text-center">
+              <div className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--muted)]">
                 Distance
               </div>
-              <div className="text-[15px] font-extrabold text-[var(--white)] gt-num mt-0.5 leading-tight">
+              <div className="text-[15px] font-extrabold text-[var(--ink)] gt-num mt-0.5 leading-tight">
                 {formatDistance(totalDistanceKm, { lang, compact: true })}
               </div>
             </div>
 
-            <div className="px-2 py-3 text-center">
-              <div className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--navy-muted)]">
+            <div className="px-2 py-2.5 text-center">
+              <div className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--muted)]">
                 {hasLineSwitch ? 'Switch' : 'Stops'}
               </div>
-              <div className="text-[15px] font-extrabold text-[var(--white)] gt-num mt-0.5 leading-tight">
+              <div className="text-[15px] font-extrabold text-[var(--ink)] gt-num mt-0.5 leading-tight">
                 {structuredPlan?.skipMetro
                   ? 'Direct'
                   : hasLineSwitch
@@ -388,12 +389,12 @@ export const TripPlanResult: React.FC = () => {
                         </span>
                       </div>
 
-                      <div className="rounded-[10px] bg-[var(--white)] border border-[var(--line)] px-2.5 py-1.5 flex items-center justify-between">
-                        <span className="font-extrabold text-[var(--orange-ink)] inline-flex items-center gap-1">
-                          <CarFront className="w-3 h-3" />
+                      <div className="rounded-[10px] bg-[var(--yellow-soft)] border border-[var(--yellow)] px-2.5 py-1.5 flex items-center justify-between">
+                        <span className="font-extrabold text-[var(--ink)] inline-flex items-center gap-1">
+                          <CarFront className="w-3 h-3 text-[var(--ink)]" />
                           <span>Auto</span>
                         </span>
-                        <span className="font-bold text-[var(--ink)] gt-num">
+                        <span className="font-extrabold text-[var(--ink)] gt-num">
                           {firstMile ? `~₹${firstMile.estimatedAutoInr}` : '~₹30'}
                         </span>
                       </div>
@@ -471,10 +472,12 @@ export const TripPlanResult: React.FC = () => {
               </div>
             )}
 
-            {/* STEP 2B — DISTRICT COURT VERTICAL FLOOR-TO-FLOOR INTERCHANGE */}
+            {/* STEP 2B — DISTRICT COURT SIMPLE FLOOR CHANGE */}
             {!structuredPlan?.skipMetro && hasLineSwitch && (
               <div className="relative">
-                <span className="absolute -left-[37px] top-0 w-7 h-7 rounded-full bg-[var(--orange)] text-[var(--white)] border-2 border-[var(--white)] shadow-sm flex items-center justify-center">
+                <span
+                  className={`absolute -left-[37px] top-0 w-7 h-7 rounded-full ${transferAccent.solid} text-[var(--white)] border-2 border-[var(--white)] shadow-sm flex items-center justify-center`}
+                >
                   {metro?.interchangeTransfer?.verticalDirection === 'UP' ||
                   metro?.interchangeTransfer?.verticalDirection === 'SKYWALK_UP' ? (
                     <ArrowUp className="w-3.5 h-3.5" />
@@ -485,57 +488,49 @@ export const TripPlanResult: React.FC = () => {
                     <ArrowLeftRight className="w-3.5 h-3.5" />
                   )}
                 </span>
-                <div className="rounded-[14px] bg-[var(--orange-soft)] border border-[var(--orange)]/35 px-3 py-2.5 space-y-2">
+                <div className={`rounded-[14px] ${transferAccent.bgSoft} border ${transferAccent.border} px-3.5 py-3 space-y-2.5`}>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--orange-ink)]">
-                      District Court · Floor Change
+                    <span className={`text-[10.5px] font-extrabold uppercase tracking-wider ${transferAccent.text}`}>
+                      Change Metro · District Court
                     </span>
-                    <span className="text-[11px] font-extrabold text-[var(--orange-ink)] gt-num">
-                      {corridorLabels.join(' → ')}
-                    </span>
+                    {metro?.interchangeTransfer?.separateTicketRequired && (
+                      <span className="px-2 py-0.5 rounded-full bg-[var(--yellow)] text-[var(--ink)] text-[10px] font-extrabold shrink-0">
+                        Separate Ticket
+                      </span>
+                    )}
                   </div>
 
                   {metro?.interchangeTransfer ? (
                     <>
-                      <div className="text-xs font-extrabold text-[var(--ink)] leading-snug">
-                        {metro.interchangeTransfer.headline}
+                      {/* Simple Floor-to-Floor Visual Row */}
+                      <div className="flex items-center gap-2 text-xs font-extrabold text-[var(--ink)] bg-[var(--white)] border border-[var(--line)] rounded-[12px] px-3 py-2 flex-wrap">
+                        <span className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${primaryAccent.bgSoft} ${primaryAccent.text}`}>
+                          {metro.interchangeTransfer.fromFloorLabel}
+                        </span>
+                        <ArrowRight className="w-3.5 h-3.5 text-[var(--muted)] shrink-0" />
+                        <span className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${transferAccent.bgSoft} ${transferAccent.text}`}>
+                          {metro.interchangeTransfer.toFloorLabel}
+                        </span>
                       </div>
 
-                      {/* Floor-to-Floor Pill */}
-                      <div className="flex items-center gap-1.5 text-[10.5px] font-bold text-[var(--ink)] bg-[var(--white)]/85 border border-[var(--orange)]/25 rounded-[10px] px-2.5 py-1.5 flex-wrap">
-                        <span className="px-1.5 py-0.5 rounded bg-[var(--navy)] text-[var(--white)] text-[10px] font-extrabold">
-                          {metro.interchangeTransfer.fromFloorCode}
-                        </span>
-                        <span className="truncate">{metro.interchangeTransfer.fromFloorLabel}</span>
-                        <ArrowRight className="w-3 h-3 text-[var(--orange-ink)] shrink-0" />
-                        <span className="px-1.5 py-0.5 rounded bg-[var(--orange)] text-[var(--white)] text-[10px] font-extrabold">
-                          {metro.interchangeTransfer.toFloorCode}
-                        </span>
-                        <span className="truncate">{metro.interchangeTransfer.toFloorLabel}</span>
-                      </div>
-
-                      <ol className="m-0 pl-4 space-y-1 text-[11px] font-semibold text-[var(--ink)] leading-snug">
+                      <ol className="m-0 pl-4 space-y-1.5 text-xs font-semibold text-[var(--ink)] leading-snug">
                         {metro.interchangeTransfer.stepByStep.map((stepText, idx) => (
                           <li key={idx}>{stepText}</li>
                         ))}
                       </ol>
 
-                      <div className="rounded-[10px] bg-[var(--white)] border border-[var(--line)] px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]">
+                      <div className="rounded-[10px] bg-[var(--white)] border border-[var(--line)] px-3 py-1.5 flex items-center justify-between gap-2 text-[11.5px]">
                         <span className="font-bold text-[var(--ink)] truncate">
-                          Next: <strong>Platform {metro.interchangeTransfer.nextPlatform.platformNumber}</strong> · Towards {metro.interchangeTransfer.nextPlatform.towards}
+                          Board <strong>Platform {metro.interchangeTransfer.nextPlatform.platformNumber}</strong> · Towards{' '}
+                          <strong>{metro.interchangeTransfer.nextPlatform.towards}</strong>
                         </span>
-                        {metro.interchangeTransfer.separateTicketRequired && (
-                          <span className="px-2 py-0.5 rounded-full bg-[var(--yellow)] text-[var(--ink)] text-[10px] font-extrabold shrink-0">
-                            Separate Ticket
-                          </span>
-                        )}
                       </div>
                     </>
                   ) : (
-                    <div className="text-xs font-extrabold text-[var(--ink)] mt-0.5 leading-snug">
+                    <div className="text-xs font-semibold text-[var(--ink)] leading-snug">
                       {metro?.interchangeNote ||
                         plan.interchange_note ||
-                        'Transfer at District Court Interchange (~150 m skywalk; follow floor & platform signs).'}
+                        'Get off at District Court and follow the signs to your connecting Metro line.'}
                     </div>
                   )}
                 </div>
@@ -572,12 +567,12 @@ export const TripPlanResult: React.FC = () => {
 
             {/* FINAL STEP — REACH DESTINATION (Merged Directly into Timeline Flow) */}
             <div className="relative">
-              <span className="absolute -left-[37px] top-0 w-7 h-7 rounded-full bg-[var(--navy)] text-[var(--yellow)] border-2 border-[var(--white)] shadow-sm flex items-center justify-center">
+              <span className="absolute -left-[37px] top-0 w-7 h-7 rounded-full bg-[var(--pink)] text-[var(--white)] border-2 border-[var(--white)] shadow-sm flex items-center justify-center">
                 <Flag className="w-3.5 h-3.5" />
               </span>
-              <div className="rounded-[14px] bg-[var(--cream)] border border-[var(--line)] px-3 py-2.5 space-y-2.5">
+              <div className="rounded-[14px] bg-[var(--pink-soft)]/50 border border-[var(--pink)]/25 px-3 py-2.5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--ink)]">
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--pink)]">
                     Reach Destination · Choose Final Mode
                   </span>
                   <span className="text-[11px] font-extrabold text-[var(--ink)] gt-num">
@@ -636,13 +631,13 @@ export const TripPlanResult: React.FC = () => {
                     onClick={() => setSelectedChoice('auto')}
                     className={`min-h-[68px] rounded-[12px] border px-2 py-1.5 flex flex-col items-center justify-center gap-0.5 text-center transition-all ${
                       selectedChoice === 'auto'
-                        ? 'bg-[var(--yellow-soft)] border-[var(--orange)] ring-1 ring-[var(--orange)]'
-                        : 'bg-[var(--white)] border-[var(--line)]'
+                        ? 'bg-[var(--yellow-soft)] border-[var(--yellow)] ring-2 ring-[var(--yellow)]'
+                        : 'bg-[var(--yellow-soft)]/55 border-[var(--yellow)]/60'
                     }`}
                   >
-                    <CarFront className="w-4 h-4 text-[var(--orange-ink)]" />
+                    <CarFront className="w-4 h-4 text-[var(--ink)]" />
                     <span className="text-[11.5px] font-extrabold text-[var(--ink)]">Fair Auto</span>
-                    <span className="text-[10.5px] font-extrabold text-[var(--orange-ink)] gt-num">
+                    <span className="text-[10.5px] font-extrabold text-[var(--ink)] gt-num">
                       ~₹{fareInr} meter
                     </span>
                   </button>
@@ -668,13 +663,13 @@ export const TripPlanResult: React.FC = () => {
 
                   {allPmpmlBusNumbers.length > 0 && (
                     <div className="flex flex-wrap items-center gap-1 pt-1.5 border-t border-[var(--line)]">
-                      <span className="text-[10.5px] font-bold text-[var(--muted)] mr-0.5">
+                      <span className="text-[10.5px] font-extrabold text-[var(--green)] mr-0.5">
                         All PMPML buses:
                       </span>
                       {allPmpmlBusNumbers.map((num) => (
                         <span
                           key={num}
-                          className="px-2 py-0.5 rounded-md bg-[var(--navy)] text-[var(--white)] text-[10px] font-extrabold gt-num"
+                          className="px-2 py-0.5 rounded-md bg-[var(--green-soft)] text-[var(--green)] border border-[var(--green)]/25 text-[10px] font-extrabold gt-num"
                         >
                           {num}
                         </span>

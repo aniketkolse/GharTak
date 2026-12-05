@@ -12,8 +12,7 @@ import {
   Megaphone,
   Layers,
   MapPin,
-  Moon,
-  Play,
+  CircleStop,
 } from 'lucide-react';
 import { useApp, type LiveTrainVehicleItem } from '../context/AppContext';
 import { TransitMap, type MapAlertPin } from '../features/map/TransitMap';
@@ -25,6 +24,7 @@ import {
   type PlaceSuggestion,
 } from '../lib/transitApi';
 import { formatDistance } from '../lib/distance';
+import { ActiveTripDrawer } from '../components/ActiveTripDrawer';
 
 export const LiveMap: React.FC = () => {
   const {
@@ -41,12 +41,10 @@ export const LiveMap: React.FC = () => {
     geoStatus,
     requestLocation,
     activeDoorToDoorPlan,
+    isTripNavigating,
     endActiveTrip,
     setPrefillPlanQuery,
     liveTrains,
-    liveTrainsServiceActive,
-    previewTrainsMode,
-    setPreviewTrainsMode,
     livePmpmlBuses,
     livePmpmlSource,
     selectedLiveBus,
@@ -309,11 +307,17 @@ export const LiveMap: React.FC = () => {
   return (
     <div className="h-full min-h-0 flex flex-col justify-between overflow-hidden bg-[var(--cream)]">
       {/* Top Search Bar Only (Unified All-Pune Live Map View) */}
-      <div className="px-3.5 py-2.5 flex flex-col gap-2 shrink-0 relative z-30 bg-[var(--white)] border-b border-[var(--line)]">
+      <div
+        className={`${
+          isTripNavigating ? 'px-3 py-1.5' : 'px-3.5 py-2'
+        } flex flex-col gap-1.5 shrink-0 relative z-30 bg-[var(--white)] border-b border-[var(--line)]`}
+      >
         <div className="relative">
           <form
             onSubmit={(e) => void handleSearchSubmit(e)}
-            className="flex items-center gap-2 px-3 min-h-[46px] rounded-[16px] bg-[var(--cream)] border border-[var(--line)] focus-within:border-[var(--pink)]"
+            className={`flex items-center gap-2 px-3 ${
+              isTripNavigating ? 'min-h-[38px]' : 'min-h-[44px]'
+            } rounded-[16px] bg-[var(--cream)] border border-[var(--line)] focus-within:border-[var(--pink)]`}
           >
             <Search className="w-4 h-4 text-[var(--muted)] shrink-0" />
             <input
@@ -372,8 +376,8 @@ export const LiveMap: React.FC = () => {
           )}
         </div>
 
-        {/* Active Door-to-Door or Focused Street Strip */}
-        {activeDoorToDoorPlan && activeDoorToDoorPlan.status === 'ok' ? (
+        {/* Active Door-to-Door or Focused Street Strip (hidden during live navigation drawer) */}
+        {!isTripNavigating && activeDoorToDoorPlan && activeDoorToDoorPlan.status === 'ok' ? (
           <div className="rounded-[12px] bg-[var(--blue-soft)] border border-[var(--blue)]/30 px-3 py-1.5 flex items-center justify-between gap-2">
             <span className="text-xs font-extrabold text-[var(--blue)] truncate">
               {t.d2dMapActiveRouteLabel}: {activeDoorToDoorPlan.destination.name}
@@ -383,11 +387,11 @@ export const LiveMap: React.FC = () => {
               onClick={() => endActiveTrip()}
               className="min-h-[30px] text-[11px] font-extrabold px-2.5 rounded-full bg-[var(--red-soft)] text-[var(--red)] border border-[var(--red)]/25 inline-flex items-center gap-1 shrink-0"
             >
-              <X className="w-3 h-3" />
+              <CircleStop className="w-3.5 h-3.5" />
               <span>{lang === 'mr' ? 'प्रवास संपवा' : lang === 'hi' ? 'यात्रा समाप्त' : 'End Trip'}</span>
             </button>
           </div>
-        ) : focusedStreetPoint ? (
+        ) : !isTripNavigating && focusedStreetPoint ? (
           <div className="rounded-[12px] bg-[var(--yellow-soft)] border border-[var(--line)] px-3 py-1.5 flex items-center justify-between gap-2">
             <span className="text-xs font-extrabold text-[var(--ink)] truncate">
               {focusedStreetPoint.label}
@@ -414,78 +418,10 @@ export const LiveMap: React.FC = () => {
             </div>
           </div>
         ) : null}
-
-        {!liveTrainsServiceActive && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="rounded-[14px] bg-[var(--white)] text-[var(--ink)] border border-[var(--line)] overflow-hidden shadow-[var(--shadow-hard-small)]"
-          >
-            <div className="grid grid-cols-3 h-1 w-full" aria-hidden="true">
-              <span className="bg-[var(--violet)]" />
-              <span className="bg-[var(--aqua-line)]" />
-              <span className="bg-[var(--pink)]" />
-            </div>
-            <div className="px-3 py-2 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-7 h-7 rounded-full bg-[var(--cream)] border border-[var(--line)] flex items-center justify-center shrink-0">
-                  <Moon className="w-3.5 h-3.5 text-[var(--violet)]" aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-[11px] font-extrabold leading-tight truncate text-[var(--ink)]">
-                    {lang === 'mr'
-                      ? previewTrainsMode
-                        ? 'मेट्रो प्रिव्ह्यू सुरू (पीक-अवर डेमो)'
-                        : 'पुणे मेट्रो सेवा बंद (रात्री १०:३० – सकाळी ६:००)'
-                      : lang === 'hi'
-                        ? previewTrainsMode
-                          ? 'मेट्रो प्रीव्यू चालू (पीक-आवर डेमो)'
-                          : 'पुणे मेट्रो सेवा बंद (रात 10:30 – सुबह 6:00)'
-                        : previewTrainsMode
-                          ? 'Previewing peak-hour Pune Metro trains'
-                          : 'Metro service closed (10:30 PM – 6:00 AM IST)'}
-                  </p>
-                  <p className="text-[10px] font-semibold text-[var(--muted)] truncate">
-                    {lang === 'mr'
-                      ? 'लाइव्ह ट्रेन पाहण्यासाठी प्रिव्ह्यू सुरू करा'
-                      : lang === 'hi'
-                        ? 'चलती ट्रेन देखने के लिए प्रीव्यू चालू करें'
-                        : 'Real trains resume at 6:00 AM · Toggle demo preview'}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPreviewTrainsMode(!previewTrainsMode)}
-                aria-pressed={previewTrainsMode}
-                className={`min-h-[32px] px-3 rounded-full text-[11px] font-extrabold inline-flex items-center gap-1.5 shrink-0 transition-all ${
-                  previewTrainsMode
-                    ? 'bg-[var(--yellow)] text-[var(--ink)] border border-[var(--orange)]/30'
-                    : 'bg-[var(--pink)] text-[var(--white)]'
-                }`}
-              >
-                <Play className="w-3 h-3" aria-hidden="true" />
-                <span>
-                  {lang === 'mr'
-                    ? previewTrainsMode
-                      ? 'प्रिव्ह्यू बंद'
-                      : 'ट्रेन प्रिव्ह्यू'
-                    : lang === 'hi'
-                      ? previewTrainsMode
-                        ? 'प्रीव्यू बंद'
-                        : 'ट्रेन प्रीव्यू'
-                      : previewTrainsMode
-                        ? 'Stop Preview'
-                        : 'Preview Trains'}
-                </span>
-              </button>
-            </div>
-          </div>
-        )}
       </div>
 
       {/* Maximized Full-Bleed Google Maps Canvas */}
-      <div className="flex-1 min-h-0 relative px-2 pt-2">
+      <div className={`flex-1 min-h-0 relative ${isTripNavigating ? 'px-0 pt-0' : 'px-1 pt-1'}`}>
         <TransitMap
           lines={fallbackLines}
           lang={lang}
@@ -499,12 +435,14 @@ export const LiveMap: React.FC = () => {
           }}
           doorToDoorPlan={activeDoorToDoorPlan}
           userLocation={
-            manualOriginCoords
-              ? { lat: manualOriginCoords.lat, lng: manualOriginCoords.lng }
-              : userLocation
-                ? { lat: userLocation.lat, lng: userLocation.lng }
+            userLocation
+              ? { lat: userLocation.lat, lng: userLocation.lng }
+              : manualOriginCoords
+                ? { lat: manualOriginCoords.lat, lng: manualOriginCoords.lng }
                 : null
           }
+          userHeading={userLocation?.heading ?? null}
+          isNavigating={isTripNavigating}
           alertPins={alertPins}
           liveTrains={liveTrains}
           liveBuses={livePmpmlBuses}
@@ -557,7 +495,10 @@ export const LiveMap: React.FC = () => {
         </div>
       </div>
 
-      {/* Contextual Dismissible Inspector (only opens when tapping a bus, train, or station) + Compact Plan/Guide/Report Dock */}
+      {/* Active Trip Live Navigation Expandable Drawer OR Standard Inspector & Action Footer */}
+      {isTripNavigating && activeDoorToDoorPlan && activeDoorToDoorPlan.status === 'ok' ? (
+        <ActiveTripDrawer />
+      ) : (
       <footer className="shrink-0 bg-[var(--white)] border-t border-[var(--line)] px-3.5 pt-2 pb-2.5 flex flex-col gap-2">
         {showDetailCard && (
           <div className="rounded-[16px] bg-[var(--cream)] border border-[var(--line)] p-3 flex flex-col gap-2">
@@ -577,7 +518,7 @@ export const LiveMap: React.FC = () => {
                     <span
                       className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${
                         selectedLiveBus.isAc
-                          ? 'bg-[var(--aqua-line-soft)] text-[var(--aqua-line)]'
+                          ? 'bg-[var(--aqua-line-soft)] text-[var(--aqua-line-ink)]'
                           : 'bg-[var(--green-soft)] text-[var(--green)]'
                       }`}
                     >
@@ -619,7 +560,7 @@ export const LiveMap: React.FC = () => {
                         selectedTrain.lineId === 'purple'
                           ? 'bg-[var(--violet)]'
                           : selectedTrain.lineId === 'aqua'
-                            ? 'bg-[var(--aqua-line)]'
+                            ? 'bg-[var(--aqua-line-active)]'
                             : 'bg-[var(--pink)]'
                       }`}
                     >
@@ -778,6 +719,7 @@ export const LiveMap: React.FC = () => {
           </button>
         </div>
       </footer>
+      )}
     </div>
   );
 };

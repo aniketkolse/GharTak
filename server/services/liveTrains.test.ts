@@ -39,7 +39,11 @@ test('computeTimetableProjectedTrains filters strictly by lineId and respects ni
 
   const nightResult = computeTimetableProjectedTrains({ timeIST: '02:15' });
   assert.equal(nightResult.serviceActive, false);
-  assert.equal(nightResult.trains.length, 0);
+  assert.equal(nightResult.trains.length, 6);
+  assert.ok(
+    nightResult.trains.every((t) => t.speedKmh === 0 && t.status === 'STOPPED_AT'),
+    'expected all night trains to be stationary parked at terminal ends'
+  );
 });
 
 test('getLivePmpmlBuses synthesizes active Ring Road and Pune city buses without missing compiled JSON', async () => {

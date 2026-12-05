@@ -20,7 +20,6 @@ import { MyTrips } from './pages/MyTrips';
 import { Helpers } from './pages/Helpers';
 import { PlanVoice } from './pages/PlanVoice';
 import { TripPlanResult } from './pages/TripPlanResult';
-import { TripArrived } from './pages/TripArrived';
 import { GuideCamera } from './pages/GuideCamera';
 import { ReportProblem } from './pages/ReportProblem';
 import { ReportThanks } from './pages/ReportThanks';
@@ -92,7 +91,7 @@ function GharTakRouterShell() {
     if (routePath === '/helpers') return <Helpers />;
     if (routePath === '/plan') return <PlanVoice />;
     if (routePath === '/plan/result') return <TripPlanResult />;
-    if (routePath === '/trip/arrived') return <TripArrived />;
+    if (routePath === '/trip/arrived') return <LiveMap />;
     if (routePath === '/guide') return <GuideCamera />;
     if (routePath === '/report') return <ReportProblem />;
     if (routePath === '/report/thanks') return <ReportThanks />;

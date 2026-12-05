@@ -165,7 +165,72 @@ export function computeTimetableProjectedTrains(params?: {
     const stations = linePayload.stations;
     if (stations.length < 2) continue;
 
+    const lineDisplayLabel =
+      linePayload.id === 'aqua'
+        ? 'Blue Line (Aqua)'
+        : linePayload.id === 'purple'
+          ? 'Purple Line'
+          : 'Pink Line';
+
+    const totalRouteKm = Math.max(
+      1,
+      Math.round((lineMeta.routeDistanceKm || 15) * 10) / 10
+    );
+
     if (nowMinutesFloat < firstMin || nowMinutesFloat > lastMin) {
+      const startSt = stations[0];
+      const secondSt = stations[1];
+      const endSt = stations[stations.length - 1];
+      const prevEndSt = stations[stations.length - 2];
+
+      trains.push(
+        {
+          id: `${linePayload.id}-PARK-START`,
+          lineId: linePayload.id,
+          lineLabel: lineDisplayLabel,
+          direction: 'forward',
+          directionLabel: `Parked at ${startSt.name.en} · Resumes 6:00 AM`,
+          lat: startSt.lat,
+          lng: startSt.lng,
+          bearingDeg: computeBearingDeg(startSt.lat, startSt.lng, secondSt.lat, secondSt.lng),
+          fromStationId: startSt.id,
+          fromStationName: startSt.name.en,
+          nextStationId: startSt.id,
+          nextStationName: startSt.name.en,
+          etaMinutes: 0,
+          distanceToNextKm: 0,
+          distanceTraveledKm: 0,
+          remainingRouteKm: totalRouteKm,
+          totalRouteKm,
+          speedKmh: 0,
+          status: 'STOPPED_AT',
+          source: 'timetable-projected',
+          updatedAtIso: new Date(nowMs).toISOString(),
+        },
+        {
+          id: `${linePayload.id}-PARK-END`,
+          lineId: linePayload.id,
+          lineLabel: lineDisplayLabel,
+          direction: 'reverse',
+          directionLabel: `Parked at ${endSt.name.en} · Resumes 6:00 AM`,
+          lat: endSt.lat,
+          lng: endSt.lng,
+          bearingDeg: computeBearingDeg(endSt.lat, endSt.lng, prevEndSt.lat, prevEndSt.lng),
+          fromStationId: endSt.id,
+          fromStationName: endSt.name.en,
+          nextStationId: endSt.id,
+          nextStationName: endSt.name.en,
+          etaMinutes: 0,
+          distanceToNextKm: 0,
+          distanceTraveledKm: totalRouteKm,
+          remainingRouteKm: 0,
+          totalRouteKm,
+          speedKmh: 0,
+          status: 'STOPPED_AT',
+          source: 'timetable-projected',
+          updatedAtIso: new Date(nowMs).toISOString(),
+        }
+      );
       continue;
     }
 
@@ -176,13 +241,6 @@ export function computeTimetableProjectedTrains(params?: {
     const secPerStop = Math.max(1.5, lineMeta.minutesPerStop);
     const totalSegments = stations.length - 1;
     const totalTripMin = totalSegments * secPerStop;
-
-    const lineDisplayLabel =
-      linePayload.id === 'aqua'
-        ? 'Blue Line (Aqua)'
-        : linePayload.id === 'purple'
-          ? 'Purple Line'
-          : 'Pink Line';
 
     const forwardCorridor =
       linePayload.corridorPath && linePayload.corridorPath.length >= stations.length

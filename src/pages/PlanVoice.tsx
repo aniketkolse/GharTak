@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { X, Mic, Keyboard, Sparkles, MapPin, Navigation, ArrowRight } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { TakuMascot } from '../components/TakuMascot';
-import { TripPlanSkeleton } from '../components/Skeletons';
+import { RoutePlanningLoader } from '../components/RoutePlanningLoader';
 import { safeFetchJson } from '../lib/api';
 import {
   fetchPlaceDetails,
@@ -242,7 +242,7 @@ export const PlanVoice: React.FC = () => {
       {/* Scrollable Workspace */}
       <div className="gt-scroll-body gt-no-scrollbar px-4 pt-4 pb-3 flex flex-col gap-4">
         {planning ? (
-          <TripPlanSkeleton />
+          <RoutePlanningLoader lang={lang} destination={transcript.trim() || undefined} />
         ) : (
         <>
         {/* Route Origin + Destination Card */}

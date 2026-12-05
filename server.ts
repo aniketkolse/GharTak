@@ -45,6 +45,7 @@ import {
   transcribeAudio,
   orchestrateAssistant,
   translateOfficialReply,
+  extractDestinationFallback,
   getGeminiLiveClient,
   formatGeminiError,
   SupportedLang,
@@ -897,6 +898,10 @@ async function startServer() {
         Number.isFinite(rawCoords.lng)
           ? { lat: rawCoords.lat, lng: rawCoords.lng }
           : null;
+      const originText =
+        typeof req.body?.originText === 'string' && req.body.originText.trim().length > 0
+          ? req.body.originText.trim()
+          : undefined;
       const streetLabel = typeof req.body?.streetLabel === 'string' ? req.body.streetLabel.trim() : undefined;
       const rawHistory = Array.isArray(req.body?.history) ? req.body.history : [];
       const history = rawHistory
@@ -928,6 +933,82 @@ async function startServer() {
         history,
         activeTripSummary,
       });
+
+      const planAct = result.actions.find((a) => a.type === 'PLAN_ROUTE');
+      const fallbackTrip = extractDestinationFallback(prompt);
+      const isPureFollowUp =
+        Boolean(activeTripSummary) &&
+        /\b(which exit|which platform|which floor|what floor|how much|fare|next train|timing|status|why|lift|escalator|night surcharge|rta|alert|problem|delay)\b/i.test(
+          prompt
+        ) &&
+        !/\b(to|reach|go to|take me|route to|from .+ to)\b/i.test(prompt);
+
+      const shouldAutoPlan =
+        Boolean(planAct) ||
+        (result.actions.length === 0 &&
+          fallbackTrip.isTripIntent &&
+          Boolean(fallbackTrip.destinationQuery) &&
+          !isPureFollowUp &&
+          !/\b(camera|guide|sign|report|complaint|map|satellite|bus list|pmpml|help|hello|hi|namaste)\b/i.test(
+            prompt
+          ));
+
+      if (shouldAutoPlan) {
+        const destQ =
+          (planAct?.to && planAct.to.trim()) ||
+          fallbackTrip.destinationQuery ||
+          prompt;
+        const fromQ =
+          (planAct?.from && planAct.from.trim()) ||
+          fallbackTrip.originText ||
+          originText;
+        const planQuery = fromQ ? `${fromQ} to ${destQ}` : destQ;
+
+        const planned = await handleChatPlan({
+          query: planQuery,
+          lang,
+          userCoords,
+          originText: fromQ,
+          extraHelp,
+          nightMode,
+          activeAlerts: mergedAlerts,
+        });
+
+        if (planned.structuredPlan?.status === 'ok') {
+          if (planned.structuredPlan.metroLeg?.alightingStation?.id) {
+            recordDemandSignal(
+              planned.structuredPlan.metroLeg.alightingStation.id,
+              planned.structuredPlan.metroLeg.alightingStation.name
+            );
+          }
+          const filteredActions = result.actions.filter((a) => a.type !== 'PLAN_ROUTE');
+          if (
+            planned.structuredPlan.metroLeg?.alightingStation?.id &&
+            !filteredActions.some((a) => a.type === 'FOCUS_STATION')
+          ) {
+            filteredActions.push({
+              type: 'FOCUS_STATION',
+              stationId: planned.structuredPlan.metroLeg.alightingStation.id,
+              setAsTarget: true,
+            });
+          }
+          return res.json({
+            spoken_reply: result.spoken_reply || planned.replyText,
+            actions: filteredActions,
+            planPayload: {
+              plan: planned.plan,
+              structuredPlan: planned.structuredPlan,
+              replyText: planned.replyText,
+              query: planQuery,
+            },
+          });
+        }
+
+        return res.json({
+          spoken_reply: planned.replyText || result.spoken_reply,
+          actions: [],
+        });
+      }
 
       return res.json(result);
     } catch (err) {
@@ -1726,11 +1807,13 @@ async function startServer() {
     const mode = url.searchParams.get('mode') === 'guide' ? 'guide' : 'plan';
     const nearestStationParam = url.searchParams.get('nearestStation')?.trim() || '';
     const streetParam = url.searchParams.get('street')?.trim() || '';
+    const originTextParam = url.searchParams.get('originText')?.trim() || '';
     const latParam = url.searchParams.get('lat')?.trim() || '';
     const lngParam = url.searchParams.get('lng')?.trim() || '';
     const sessionToken = url.searchParams.get('token');
 
     let currentStreet = streetParam;
+    let currentOriginText = originTextParam;
     let currentNearestParam = nearestStationParam;
     let currentActiveTrip = '';
     let currentHistoryLines = '';
@@ -1847,7 +1930,9 @@ ${archContext}`
           : `YOU ARE METRO AI — SITE-WIDE VOICE CO-PILOT FOR ALL OF PUNE:
 - Always introduce yourself as "Metro AI" (NEVER say Taku or Taco AI).
 - You control GharTak via tool calls (navigate_screen, get_my_location_and_pmpml, lookup_pmpml_bus, plan_door_to_door_trip, end_active_trip, get_live_trains_and_alerts, focus_map_or_street, prefill_or_submit_report, toggle_rider_mode).
-- Never pass vague or single-word guesses to plan_door_to_door_trip. If destination speech is unclear or plan_door_to_door_trip returns needsClarification, ask 1 brief clarifying question instead of guessing a short walk.
+- CRITICAL PLANNING RULE: Whenever the rider names ANY Pune destination, landmark, mall, college, office, station, or area they want to go to or reach (even a single landmark name like "Phoenix Mall of Millennium", "Wakad", "Swargate", "Sarasbaug", or "Shivajinagar"), ALWAYS call plan_door_to_door_trip immediately so GharTak builds and opens the Trip Plan on screen. NEVER reply to a destination request purely in chat without calling plan_door_to_door_trip first!
+- If plan_door_to_door_trip returns needsClarification, ask 1 brief clarifying question.
+- After plan_door_to_door_trip opens the Trip Plan on screen, stay active calmly in the background capsule: briefly summarize the route in 1-2 sentences and answer any follow-up questions the rider asks about floors, exits, buses, or fares.
 - If the rider says they arrived or asks to end, cut, or cancel their active trip, call end_active_trip immediately.
 - Give full step-by-step multi-line guidance across Blue Line (Aqua), Purple Line, and Pink Line, including exact floor-to-floor switching at District Court (Top Floor +2 Elevated Blue Line, Middle Floor +1 Concourse & ~150m Pink Skywalk with separate ticket, Deep Underground -33m Purple Line) and exact Platform 1 vs Platform 2 direction.
 - Always state distances under 1 km in meters (e.g. "450 meters") and distances >= 1 km in kilometers (e.g. "2.4 km").
@@ -1881,6 +1966,7 @@ ${currentHistoryLines ? `\nPrevious conversation in this app session (remember a
       contextUpdate?: {
         history?: Array<{ role: string; text: string }>;
         activeTripSummary?: string;
+        originText?: string;
         street?: string;
         lat?: number;
         lng?: number;
@@ -1893,6 +1979,7 @@ ${currentHistoryLines ? `\nPrevious conversation in this app session (remember a
       ctx: NonNullable<(typeof pendingClientMessages)[number]['contextUpdate']>
     ) => {
       if (typeof ctx.street === 'string') currentStreet = ctx.street.trim();
+      if (typeof ctx.originText === 'string') currentOriginText = ctx.originText.trim();
       if (typeof ctx.nearestStation === 'string') currentNearestParam = ctx.nearestStation.trim();
       if (typeof ctx.lat === 'number' && typeof ctx.lng === 'number' && Number.isFinite(ctx.lat) && Number.isFinite(ctx.lng)) {
         userCoords = { lat: ctx.lat, lng: ctx.lng };
@@ -1919,9 +2006,35 @@ ${currentHistoryLines ? `\nPrevious conversation in this app session (remember a
 
     const forwardToLive = (
       session: NonNullable<typeof liveSession>,
-      msg: (typeof pendingClientMessages)[number]
+      msg: (typeof pendingClientMessages)[number] & {
+        type?: string;
+        history?: Array<{ role: string; text: string }>;
+        activeTripSummary?: string;
+        originText?: string;
+        street?: string;
+        lat?: number;
+        lng?: number;
+        nearestStation?: string;
+        nearestStationId?: string;
+      }
     ) => {
-      if (msg.contextUpdate) {
+      if (msg.type === 'ping') {
+        if (clientWs.readyState === WebSocket.OPEN) {
+          clientWs.send(JSON.stringify({ type: 'pong' }));
+        }
+        return;
+      }
+      if (msg.type === 'contextUpdate') {
+        applyContextUpdate(session, {
+          history: msg.history,
+          activeTripSummary: msg.activeTripSummary,
+          originText: msg.originText,
+          street: msg.street,
+          lat: msg.lat,
+          lng: msg.lng,
+          nearestStation: msg.nearestStationId ?? msg.nearestStation,
+        });
+      } else if (msg.contextUpdate) {
         applyContextUpdate(session, msg.contextUpdate);
       } else if (msg.audio) {
         session.sendRealtimeInput({
@@ -1938,7 +2051,13 @@ ${currentHistoryLines ? `\nPrevious conversation in this app session (remember a
 
     clientWs.on('message', (raw) => {
       try {
-        const msg = JSON.parse(raw.toString()) as (typeof pendingClientMessages)[number];
+        const msg = JSON.parse(raw.toString()) as Parameters<typeof forwardToLive>[1];
+        if (msg.type === 'ping') {
+          if (clientWs.readyState === WebSocket.OPEN) {
+            clientWs.send(JSON.stringify({ type: 'pong' }));
+          }
+          return;
+        }
         if (liveSession) {
           forwardToLive(liveSession, msg);
         } else if (pendingClientMessages.length < 32) {
@@ -2008,7 +2127,8 @@ ${currentHistoryLines ? `\nPrevious conversation in this app session (remember a
                       {
                         lang,
                         userCoords,
-                        streetLabel: streetParam || undefined,
+                        originText: currentOriginText || undefined,
+                        streetLabel: currentStreet || undefined,
                         selectedStationId: resolvedStation?.id,
                         activeAlerts: getActiveSessionReports(),
                       }

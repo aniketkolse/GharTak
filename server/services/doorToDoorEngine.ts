@@ -1100,6 +1100,9 @@ interface GoogleRoutesResponse {
   routes?: Array<{
     distanceMeters?: number;
     duration?: string;
+    polyline?: {
+      encodedPolyline?: string;
+    };
   }>;
 }
 
@@ -1114,8 +1117,43 @@ interface OsrmRouteResponse {
 }
 
 /**
- * Fetches real road driving or footpath walking distance + GeoJSON polyline.
- * Uses Google Routes API if key is set, otherwise OSRM public car/foot servers,
+ * Decodes Google Routes API v2 standard Encoded Polyline Algorithm string into [lat, lng][] pairs.
+ */
+function decodeGoogleEncodedPolyline(encoded: string): [number, number][] {
+  const points: [number, number][] = [];
+  let index = 0;
+  let lat = 0;
+  let lng = 0;
+  while (index < encoded.length) {
+    let shift = 0;
+    let result = 0;
+    let b: number;
+    do {
+      b = encoded.charCodeAt(index++) - 63;
+      result |= (b & 0x1f) << shift;
+      shift += 5;
+    } while (b >= 0x20 && index < encoded.length);
+    const dLat = (result & 1) !== 0 ? ~(result >> 1) : result >> 1;
+    lat += dLat;
+
+    shift = 0;
+    result = 0;
+    do {
+      b = encoded.charCodeAt(index++) - 63;
+      result |= (b & 0x1f) << shift;
+      shift += 5;
+    } while (b >= 0x20 && index < encoded.length);
+    const dLng = (result & 1) !== 0 ? ~(result >> 1) : result >> 1;
+    lng += dLng;
+
+    points.push([lat / 1e5, lng / 1e5]);
+  }
+  return points;
+}
+
+/**
+ * Fetches real road driving or footpath walking distance + road-snapped polyline.
+ * Uses Google Routes API v2 (with encodedPolyline) if key is set, otherwise OSRM public car/foot servers,
  * with deterministic Haversine road-factor fallback so it never crashes offline.
  */
 async function getRoutedDistance(
@@ -1129,8 +1167,9 @@ async function getRoutedDistance(
   geometry?: [number, number][];
 }> {
   const googleKey = process.env.GOOGLE_MAPS_API_KEY;
+  let googleFallbackMetrics: { distanceKm: number; durationMin: number } | null = null;
 
-  // 1. Google Routes API (preferred when server key is configured)
+  // 1. Google Routes API v2 (preferred when server key is configured)
   if (googleKey) {
     try {
       const res = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
@@ -1138,29 +1177,34 @@ async function getRoutedDistance(
         headers: {
           'Content-Type': 'application/json',
           'X-Goog-Api-Key': googleKey,
-          'X-Goog-FieldMask': 'routes.distanceMeters,routes.duration',
+          'X-Goog-FieldMask': 'routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline',
         },
         body: JSON.stringify({
           origin: { location: { latLng: { latitude: from.lat, longitude: from.lng } } },
           destination: { location: { latLng: { latitude: to.lat, longitude: to.lng } } },
           travelMode: mode === 'driving' ? 'DRIVE' : 'WALK',
+          polylineQuality: 'HIGH_QUALITY',
         }),
-        signal: AbortSignal.timeout(3500),
+        signal: AbortSignal.timeout(4000),
       });
       if (res.ok) {
         const data = (await res.json()) as GoogleRoutesResponse;
         const route = data.routes?.[0];
         if (route?.distanceMeters) {
           const seconds = parseInt(String(route.duration || '0').replace('s', ''), 10) || 0;
-          return {
-            distanceKm: Math.round((route.distanceMeters / 1000) * 10) / 10,
-            durationMin: Math.max(1, Math.round(seconds / 60)),
-            source: 'google_routes',
-            geometry: [
-              [from.lat, from.lng],
-              [to.lat, to.lng],
-            ],
-          };
+          const distanceKm = Math.round((route.distanceMeters / 1000) * 10) / 10;
+          const durationMin = Math.max(1, Math.round(seconds / 60));
+          const encoded = route.polyline?.encodedPolyline;
+          const decoded = encoded ? decodeGoogleEncodedPolyline(encoded) : [];
+          if (decoded.length >= 2) {
+            return {
+              distanceKm,
+              durationMin,
+              source: 'google_routes',
+              geometry: decoded,
+            };
+          }
+          googleFallbackMetrics = { distanceKm, durationMin };
         }
       }
     } catch {
@@ -1175,8 +1219,8 @@ async function getRoutedDistance(
       : 'https://router.project-osrm.org/route/v1/driving';
 
   try {
-    const url = `${osrmBase}/${from.lng},${from.lat};${to.lng},${to.lat}?overview=simplified&geometries=geojson`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(3500) });
+    const url = `${osrmBase}/${from.lng},${from.lat};${to.lng},${to.lat}?overview=full&geometries=geojson`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
     if (res.ok) {
       const data = (await res.json()) as OsrmRouteResponse;
       const route = data.routes?.[0];
@@ -1185,15 +1229,26 @@ async function getRoutedDistance(
           ([lng, lat]) => [lat, lng]
         );
         return {
-          distanceKm: Math.round((route.distance / 1000) * 10) / 10,
-          durationMin: Math.max(1, Math.round((route.duration || 60) / 60)),
-          source: 'osrm',
-          geometry: coords,
+          distanceKm: googleFallbackMetrics?.distanceKm ?? Math.round((route.distance / 1000) * 10) / 10,
+          durationMin: googleFallbackMetrics?.durationMin ?? Math.max(1, Math.round((route.duration || 60) / 60)),
+          source: googleFallbackMetrics ? 'google_routes' : 'osrm',
+          geometry: coords && coords.length >= 2 ? coords : undefined,
         };
       }
     }
   } catch {
     // Fall through to offline Haversine estimate
+  }
+
+  if (googleFallbackMetrics) {
+    return {
+      ...googleFallbackMetrics,
+      source: 'google_routes',
+      geometry: [
+        [from.lat, from.lng],
+        [to.lat, to.lng],
+      ],
+    };
   }
 
   // 3. Offline Haversine fallback (urban road detour factor)
@@ -1337,11 +1392,29 @@ function estimateSingleLineFare(line: MetroLineId, km: number): number {
 }
 
 function estimateMetroLeg(
-  boarding: MetroStation,
-  alighting: MetroStation,
+  boardingRaw: MetroStation,
+  alightingRaw: MetroStation,
   stations: MetroStation[],
   nowIST: Date
 ) {
+  // If boarding and alighting share ANY common line (e.g. Shivajinagar or District Court appears on multiple lines),
+  // align both stations to that shared line so we never generate a phantom line switch or wrong track highlight!
+  let boarding = boardingRaw;
+  let alighting = alightingRaw;
+  if (boarding.line !== alighting.line) {
+    const boardingOnAlightingLine = stations.find(
+      (s) => s.id === boarding.id && s.line === alighting.line && s.status === 'open'
+    );
+    const alightingOnBoardingLine = stations.find(
+      (s) => s.id === alighting.id && s.line === boarding.line && s.status === 'open'
+    );
+    if (boardingOnAlightingLine) {
+      boarding = boardingOnAlightingLine;
+    } else if (alightingOnBoardingLine) {
+      alighting = alightingOnBoardingLine;
+    }
+  }
+
   const requiresInterchange = boarding.line !== alighting.line;
   const linesUsed: MetroLineId[] = requiresInterchange
     ? [boarding.line, alighting.line]
@@ -1363,32 +1436,39 @@ function estimateMetroLeg(
 
     const corridor = cachedCorridorPaths[lineId];
     if (corridor && corridor.length >= 2) {
-      const findNearestIdx = (pt: LatLng) => {
-        let bestIdx = 0;
+      // Map every station on this line monotonically along the corridorPath so bends/overlaps never mismatch!
+      const corridorIdxBySeq = new Map<number, number>();
+      let searchFrom = 0;
+      for (const st of lineStations) {
+        let bestIdx = searchFrom;
         let bestDist = Number.POSITIVE_INFINITY;
-        for (let i = 0; i < corridor.length; i += 1) {
-          const d = (corridor[i][0] - pt.lat) ** 2 + (corridor[i][1] - pt.lng) ** 2;
+        for (let i = searchFrom; i < corridor.length; i += 1) {
+          const d = (corridor[i][0] - st.lat) ** 2 + (corridor[i][1] - st.lng) ** 2;
           if (d < bestDist) {
             bestDist = d;
             bestIdx = i;
           }
         }
-        return bestIdx;
-      };
+        corridorIdxBySeq.set(st.sequence, bestIdx);
+        searchFrom = bestIdx;
+      }
+
       const firstSt = slice[0];
       const lastSt = slice[slice.length - 1];
-      const idxA = findNearestIdx(firstSt);
-      const idxB = findNearestIdx(lastSt);
-      const curved: [number, number][] = [];
-      if (idxA <= idxB) {
-        for (let i = idxA; i <= idxB; i += 1) curved.push(corridor[i]);
-      } else {
-        for (let i = idxA; i >= idxB; i -= 1) curved.push(corridor[i]);
-      }
-      if (curved.length >= 2) {
-        curved[0] = [firstSt.lat, firstSt.lng];
-        curved[curved.length - 1] = [lastSt.lat, lastSt.lng];
-        return curved;
+      const idxA = corridorIdxBySeq.get(firstSt.sequence);
+      const idxB = corridorIdxBySeq.get(lastSt.sequence);
+      if (idxA !== undefined && idxB !== undefined) {
+        const curved: [number, number][] = [];
+        if (idxA <= idxB) {
+          for (let i = idxA; i <= idxB; i += 1) curved.push(corridor[i]);
+        } else {
+          for (let i = idxA; i >= idxB; i -= 1) curved.push(corridor[i]);
+        }
+        if (curved.length >= 2) {
+          curved[0] = [firstSt.lat, firstSt.lng];
+          curved[curved.length - 1] = [lastSt.lat, lastSt.lng];
+          return curved;
+        }
       }
     }
 
@@ -1413,8 +1493,13 @@ function estimateMetroLeg(
       alightingSeq: alighting.sequence,
     });
   } else {
-    const dcStart = stations.find((s) => s.line === boarding.line && s.isInterchange);
-    const dcEnd = stations.find((s) => s.line === alighting.line && s.isInterchange);
+    // Explicitly locate District Court hub on both corridors (never confuse with Shivajinagar interchange tag!)
+    const dcStart =
+      stations.find((s) => s.line === boarding.line && s.id === 'district-court') ??
+      stations.find((s) => s.line === boarding.line && s.isInterchange);
+    const dcEnd =
+      stations.find((s) => s.line === alighting.line && s.id === 'district-court') ??
+      stations.find((s) => s.line === alighting.line && s.isInterchange);
     const leg1TargetSeq = dcStart?.sequence ?? (boarding.line === 'pink' ? 23 : 9);
     const leg2StartSeq = dcEnd?.sequence ?? (alighting.line === 'pink' ? 23 : 9);
     const leg1Stops = dcStart ? Math.abs(dcStart.sequence - boarding.sequence) : 6;
@@ -1448,17 +1533,17 @@ function estimateMetroLeg(
   const boardingFloorLabel =
     boardingPlatform.floorLabel ||
     boardingArch.floors[boardingArch.floors.length - 1]?.label ||
-    'Elevated Platform (L+2)';
+    'Top Floor (Elevated Platform)';
   const alightingFloorLabel =
     alightingArch.structureType === 'underground'
-      ? 'Underground Platform (L-2) · Take escalator/lift UP to Street (L0)'
+      ? 'Underground Platform · Take lift or escalator UP to Street'
       : alightingArch.structureType === 'multi-level-interchange'
         ? alighting.line === 'aqua'
-          ? 'Top Floor Elevated (+2) · Go DOWN to Middle Concourse (L+1/L0) to exit'
+          ? 'Top Floor (Blue Line) · Go DOWN to Middle Floor to exit'
           : alighting.line === 'purple'
-            ? 'Underground Floor (-33m) · Go UP to Middle Concourse (L+1/L0) to exit'
-            : 'Middle Floor Pink Terminal (+1) · Follow exit signs to Street (L0)'
-        : 'Elevated Platform (L+2) · Take escalator/lift DOWN to Street (L0)';
+            ? 'Underground (Purple Line) · Go UP to Middle Floor to exit'
+            : 'Middle Floor (Pink Line) · Follow exit signs to Street'
+        : 'Top Floor (Elevated Platform) · Take lift or escalator DOWN to Street';
 
   const { hour, minute } = getISTParts(nowIST);
   const totalMins = hour * 60 + minute;

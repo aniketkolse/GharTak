@@ -246,24 +246,24 @@ export function resolvePlatformForLeg(params: {
   const floorCode =
     structure === 'multi-level-interchange'
       ? lineId === 'aqua'
-        ? 'L+2'
+        ? 'Top Floor'
         : lineId === 'purple'
-          ? 'L-2'
-          : 'L+1'
+          ? 'Underground'
+          : 'Middle Floor'
       : structure === 'underground'
-        ? 'L-2'
-        : 'L+2';
+        ? 'Underground'
+        : 'Top Floor';
 
   const floorLabel =
     structure === 'multi-level-interchange'
       ? lineId === 'aqua'
-        ? 'Top Floor · Elevated Blue Line (+2)'
+        ? 'Top Floor · Blue Line'
         : lineId === 'purple'
-          ? 'Underground Floor · Deep Purple Line (-33m)'
-          : 'Middle Floor · Pink Line Skywalk Terminal (+1)'
+          ? 'Underground · Purple Line'
+          : 'Middle Floor · Pink Line'
       : structure === 'underground'
-        ? 'Underground Platform Level (L-2)'
-        : 'Second Floor · Elevated Platform (L+2)';
+        ? 'Underground Platform'
+        : 'Top Floor · Elevated Platform';
 
   if (lineId === 'aqua') {
     return forward
@@ -271,8 +271,8 @@ export function resolvePlatformForLeg(params: {
           platformNumber: 1,
           lineId,
           towards: 'Ramwadi',
-          directionCompass: 'Eastbound',
-          sideHint: 'Right side after ascending from concourse · follow "Towards Ramwadi" blue boards',
+          directionCompass: 'East',
+          sideHint: 'Right side · Follow "Towards Ramwadi" blue signs',
           floorCode,
           floorLabel,
         }
@@ -280,8 +280,8 @@ export function resolvePlatformForLeg(params: {
           platformNumber: 2,
           lineId,
           towards: 'Vanaz',
-          directionCompass: 'Westbound',
-          sideHint: 'Left side after ascending from concourse · follow "Towards Vanaz" blue boards',
+          directionCompass: 'West',
+          sideHint: 'Left side · Follow "Towards Vanaz" blue signs',
           floorCode,
           floorLabel,
         };
@@ -293,8 +293,8 @@ export function resolvePlatformForLeg(params: {
           platformNumber: 1,
           lineId,
           towards: 'Swargate',
-          directionCompass: 'Southbound',
-          sideHint: 'Right side platform · follow "Towards Swargate" purple boards',
+          directionCompass: 'South',
+          sideHint: 'Right side · Follow "Towards Swargate" purple signs',
           floorCode,
           floorLabel,
         }
@@ -302,8 +302,8 @@ export function resolvePlatformForLeg(params: {
           platformNumber: 2,
           lineId,
           towards: 'PCMC',
-          directionCompass: 'Northbound',
-          sideHint: 'Left side platform · follow "Towards PCMC" purple boards',
+          directionCompass: 'North',
+          sideHint: 'Left side · Follow "Towards PCMC" purple signs',
           floorCode,
           floorLabel,
         };
@@ -315,8 +315,8 @@ export function resolvePlatformForLeg(params: {
       platformNumber: 1,
       lineId: 'pink',
       towards: 'Hinjawadi (Maan)',
-      directionCompass: 'Westbound',
-      sideHint: 'Pink Line terminal bay (via Mid-Level Skywalk) · follow "Towards Hinjawadi / Maan" pink boards',
+      directionCompass: 'West',
+      sideHint: 'Middle Floor Pink Line bridge · Follow "Towards Hinjawadi" pink signs',
       floorCode,
       floorLabel,
     };
@@ -327,8 +327,8 @@ export function resolvePlatformForLeg(params: {
         platformNumber: 1,
         lineId: 'pink',
         towards: 'District Court',
-        directionCompass: 'Eastbound (City)',
-        sideHint: 'Right side after concourse AFC gates · follow "Towards District Court" pink boards',
+        directionCompass: 'City Side',
+        sideHint: 'Right side · Follow "Towards District Court" pink signs',
         floorCode,
         floorLabel,
       }
@@ -336,15 +336,15 @@ export function resolvePlatformForLeg(params: {
         platformNumber: 2,
         lineId: 'pink',
         towards: 'Hinjawadi (Maan)',
-        directionCompass: 'Westbound (IT Park)',
-        sideHint: 'Left side after concourse AFC gates · follow "Towards Hinjawadi / Maan" pink boards',
+        directionCompass: 'IT Park Side',
+        sideHint: 'Left side · Follow "Towards Hinjawadi" pink signs',
         floorCode,
         floorLabel,
       };
 }
 
 /**
- * Build explicit floor-to-floor vertical transfer guidance at District Court (Civil Court)
+ * Build simple, beginner-friendly floor-to-floor transfer guidance at District Court (Civil Court)
  * when switching between Blue (Aqua), Purple, and Pink lines.
  */
 export function buildDistrictCourtInterchangeGuide(params: {
@@ -362,14 +362,13 @@ export function buildDistrictCourtInterchangeGuide(params: {
   });
 
   const floorMeta = (line: MetroLineId) => {
-    if (line === 'aqua') return { code: 'L+2', label: 'Top Floor · Elevated Blue Line (+2)' };
-    if (line === 'purple') return { code: 'L-2', label: 'Underground Floor · Deep Purple Line (-33m)' };
-    return { code: 'L+1', label: 'Middle Floor · Pink Line Skywalk (+1)' };
+    if (line === 'aqua') return { code: 'Top Floor', label: 'Blue Line (Top Floor)' };
+    if (line === 'purple') return { code: 'Underground', label: 'Purple Line (Underground)' };
+    return { code: 'Middle Floor', label: 'Pink Line (Middle Floor)' };
   };
 
   const from = floorMeta(fromLine);
   const to = floorMeta(toLine);
-  const separateTicketRequired = fromLine === 'pink' || toLine === 'pink';
 
   if (fromLine === 'aqua' && toLine === 'purple') {
     return {
@@ -382,14 +381,13 @@ export function buildDistrictCourtInterchangeGuide(params: {
       toFloorCode: to.code,
       toFloorLabel: to.label,
       verticalDirection: 'DOWN',
-      headline: 'Go DOWN from Top Floor (+2) to Underground Purple Line (-33m)',
+      headline: 'Go down from Top Floor to Underground',
       stepByStep: [
-        'Alight on Top Floor (Elevated Blue Line Level +2) and follow Purple Line transfer signs.',
-        'Take the escalator or lift DOWN to Middle Concourse (L+1), staying inside the paid zone (same Maha Metro ticket).',
-        'Continue DOWN two long escalator banks (or Lifts 1–4) into the sunlit 33m underground atrium to Level -2.',
-        `Board Platform ${nextPlatform.platformNumber} (${nextPlatform.directionCompass} · Towards ${nextPlatform.towards}).`,
+        'Get off on the Top Floor and follow Purple Line signs.',
+        'Take the lift or escalator down to Underground (same ticket).',
+        `Board Platform ${nextPlatform.platformNumber} towards ${nextPlatform.towards}.`,
       ],
-      escalatorLiftNote: '18 escalators & 8 lifts connect Top Floor directly down to Underground Purple platforms.',
+      escalatorLiftNote: 'Lifts and escalators connect both floors inside the ticket gates.',
       separateTicketRequired: false,
       nextPlatform,
     };
@@ -406,14 +404,13 @@ export function buildDistrictCourtInterchangeGuide(params: {
       toFloorCode: to.code,
       toFloorLabel: to.label,
       verticalDirection: 'UP',
-      headline: 'Go UP from Underground (-33m) to Top Floor Blue Line (+2)',
+      headline: 'Go up from Underground to Top Floor',
       stepByStep: [
-        'Alight on Underground Level -2 (Purple Line) and follow Blue/Aqua Line transfer boards.',
-        'Take the long escalators or Lifts 1–4 UP through the sunlit skylight atrium to Middle Concourse (same Maha Metro ticket).',
-        'Take the next escalator/lift UP to Top Floor (Elevated Level +2, Blue Line).',
-        `Board Platform ${nextPlatform.platformNumber} (${nextPlatform.directionCompass} · Towards ${nextPlatform.towards}).`,
+        'Get off Underground and follow Blue Line signs.',
+        'Take the lift or escalator up to the Top Floor (same ticket).',
+        `Board Platform ${nextPlatform.platformNumber} towards ${nextPlatform.towards}.`,
       ],
-      escalatorLiftNote: 'Stay inside paid gates — same Maha Metro QR/card works across Purple and Blue lines.',
+      escalatorLiftNote: 'Same Maha Metro ticket works for both Purple and Blue lines.',
       separateTicketRequired: false,
       nextPlatform,
     };
@@ -430,14 +427,13 @@ export function buildDistrictCourtInterchangeGuide(params: {
       toFloorCode: to.code,
       toFloorLabel: to.label,
       verticalDirection: 'SKYWALK_UP',
-      headline: 'Cross Mid-Level Skywalk (~150m) & Go UP to Top Floor Blue Line (+2)',
+      headline: 'Cross Middle Floor bridge & go up to Top Floor',
       stepByStep: [
-        'Exit Pink Line terminal AFC gates onto the Middle Floor pedestrian skywalk.',
-        'Walk ~150m across the covered skywalk into District Court Maha Metro Concourse and purchase a separate Maha Metro ticket.',
-        'After security & AFC gates, take the escalator or lift UP to Top Floor (Elevated Level +2, Blue Line).',
-        `Board Platform ${nextPlatform.platformNumber} (${nextPlatform.directionCompass} · Towards ${nextPlatform.towards}).`,
+        'Exit Pink Line and walk ~150 m across the covered footbridge.',
+        'Buy a separate Blue Line ticket at the Middle Floor Ticket Hall.',
+        `Take the lift or escalator up to Top Floor, Platform ${nextPlatform.platformNumber} (${nextPlatform.towards}).`,
       ],
-      escalatorLiftNote: 'Separate ticket required between Line 3 (Pink) and Maha Metro Blue Line.',
+      escalatorLiftNote: 'Separate ticket needed between Pink Line and Blue Line.',
       separateTicketRequired: true,
       nextPlatform,
     };
@@ -454,14 +450,13 @@ export function buildDistrictCourtInterchangeGuide(params: {
       toFloorCode: to.code,
       toFloorLabel: to.label,
       verticalDirection: 'SKYWALK_DOWN',
-      headline: 'Cross Mid-Level Skywalk (~150m) & Go DOWN to Underground Purple (-33m)',
+      headline: 'Cross Middle Floor bridge & go down Underground',
       stepByStep: [
-        'Exit Pink Line terminal AFC gates onto the Middle Floor pedestrian skywalk.',
-        'Walk ~150m across the skywalk into District Court Maha Metro Concourse and purchase a separate Maha Metro ticket.',
-        'After security & AFC gates, take escalators or Lifts 1–4 DOWN 33m through the skylight atrium to Underground Level -2.',
-        `Board Platform ${nextPlatform.platformNumber} (${nextPlatform.directionCompass} · Towards ${nextPlatform.towards}).`,
+        'Exit Pink Line and walk ~150 m across the covered footbridge.',
+        'Buy a separate Purple Line ticket at the Middle Floor Ticket Hall.',
+        `Take the lift or escalator down to Underground, Platform ${nextPlatform.platformNumber} (${nextPlatform.towards}).`,
       ],
-      escalatorLiftNote: 'Separate ticket required between Line 3 (Pink) and Maha Metro Purple Line.',
+      escalatorLiftNote: 'Separate ticket needed between Pink Line and Purple Line.',
       separateTicketRequired: true,
       nextPlatform,
     };
@@ -478,14 +473,13 @@ export function buildDistrictCourtInterchangeGuide(params: {
       toFloorCode: to.code,
       toFloorLabel: to.label,
       verticalDirection: 'SKYWALK_DOWN',
-      headline: 'Go DOWN from Top Floor (+2) to Middle Concourse & Cross Pink Skywalk',
+      headline: 'Go down to Middle Floor & cross Pink bridge',
       stepByStep: [
-        'Alight on Top Floor (Elevated Blue Line Level +2) and go DOWN via escalator/lift to Middle Concourse.',
-        'Exit Maha Metro AFC gates and follow Pink Line (Hinjawadi) skywalk signs (~150m covered footbridge).',
-        'Purchase a separate Pink Line (Line 3) ticket at the terminal concourse.',
-        `Board Platform ${nextPlatform.platformNumber} (${nextPlatform.directionCompass} · Towards ${nextPlatform.towards}).`,
+        'Take the lift or escalator down to the Middle Floor and exit gates.',
+        'Walk ~150 m across the covered footbridge and buy a Pink Line ticket.',
+        `Board Platform ${nextPlatform.platformNumber} towards ${nextPlatform.towards}.`,
       ],
-      escalatorLiftNote: 'Separate ticket required when transferring from Blue Line to Pink Line (Line 3).',
+      escalatorLiftNote: 'Separate ticket needed for Pink Line.',
       separateTicketRequired: true,
       nextPlatform,
     };
@@ -502,14 +496,13 @@ export function buildDistrictCourtInterchangeGuide(params: {
     toFloorCode: to.code,
     toFloorLabel: to.label,
     verticalDirection: 'SKYWALK_UP',
-    headline: 'Go UP from Underground (-33m) to Middle Concourse & Cross Pink Skywalk',
+    headline: 'Go up to Middle Floor & cross Pink bridge',
     stepByStep: [
-      'Alight on Underground Level -2 (Purple Line) and take escalators or Lifts 1–4 UP 33m to Middle Concourse.',
-      'Exit Maha Metro AFC gates and walk ~150m across the signed Pink Line (Hinjawadi) pedestrian skywalk.',
-      'Purchase a separate Pink Line (Line 3) ticket at the Line 3 terminal.',
-      `Board Platform ${nextPlatform.platformNumber} (${nextPlatform.directionCompass} · Towards ${nextPlatform.towards}).`,
+      'Take the lift or escalator up to the Middle Floor and exit gates.',
+      'Walk ~150 m across the covered footbridge and buy a Pink Line ticket.',
+      `Board Platform ${nextPlatform.platformNumber} towards ${nextPlatform.towards}.`,
     ],
-    escalatorLiftNote: 'Separate ticket required when transferring from Purple Line to Pink Line (Line 3).',
+    escalatorLiftNote: 'Separate ticket needed for Pink Line.',
     separateTicketRequired: true,
     nextPlatform,
   };

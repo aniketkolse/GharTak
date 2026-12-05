@@ -61,6 +61,7 @@ export interface UserGeoLocation {
   lat: number;
   lng: number;
   accuracy: number;
+  heading?: number | null;
 }
 
 export type GeoStatus = 'idle' | 'locating' | 'active' | 'denied' | 'unavailable';
@@ -598,6 +599,9 @@ interface AppContextValue {
   officialAllowlistEntry: OfficialAllowlistEntry | null;
   activeDoorToDoorPlan: DoorToDoorPlan | null;
   setActiveDoorToDoorPlan: (plan: DoorToDoorPlan | null) => void;
+  isTripNavigating: boolean;
+  setIsTripNavigating: (val: boolean) => void;
+  startActiveTrip: () => void;
   dispatchAppActions: (actions: AssistantAction[]) => void;
   applyVoicePlanPayload: (payload: {
     plan: TripPlanResponsePayload;
@@ -752,6 +756,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     lat: number;
     lng: number;
     accuracy: number;
+    heading?: number | null;
     ts: number;
   } | null>(null);
   const reverseGeocodeSeqRef = useRef<number>(0);
@@ -813,13 +818,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     null
   );
   const [activeDoorToDoorPlan, setActiveDoorToDoorPlan] = useState<DoorToDoorPlan | null>(null);
+  const [isTripNavigating, setIsTripNavigating] = useState<boolean>(false);
 
   const navigate = useCallback((nextPath: string) => {
     const clean = nextPath.startsWith('/') ? nextPath : `/${nextPath}`;
     const normalized =
       clean === '/night' || clean === '/extra-help' || clean === '/onboarding/extra-help'
         ? '/'
-        : clean;
+        : clean === '/trip/arrived'
+          ? '/map'
+          : clean;
     setRoutePath(normalized);
     if (typeof window !== 'undefined' && window.location.pathname !== normalized) {
       window.history.pushState({}, '', normalized);
@@ -834,6 +842,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const p = window.location.pathname || '/';
       if (p === '/night' || p === '/extra-help' || p === '/onboarding/extra-help') {
         setRoutePath('/');
+      } else if (p === '/trip/arrived') {
+        setRoutePath('/map');
       } else {
         setRoutePath(p);
       }
@@ -1093,11 +1103,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
+    let computedHeading: number | null =
+      typeof pos.coords.heading === 'number' && Number.isFinite(pos.coords.heading) && pos.coords.heading >= 0
+        ? pos.coords.heading
+        : prev?.heading ?? null;
+
+    if (
+      (typeof pos.coords.heading !== 'number' || !Number.isFinite(pos.coords.heading) || pos.coords.heading < 0) &&
+      prev
+    ) {
+      const moveKm = haversineKm(prev.lat, prev.lng, latitude, longitude);
+      if (moveKm >= 0.008) {
+        const latMid = ((prev.lat + latitude) * Math.PI) / 360;
+        const dy = latitude - prev.lat;
+        const dx = (longitude - prev.lng) * Math.cos(latMid);
+        computedHeading = Math.round(((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360);
+      }
+    }
+
     // Update best lock reference whenever fix is accepted
     bestGeoLockRef.current = {
       lat: latitude,
       lng: longitude,
       accuracy,
+      heading: computedHeading,
       ts: now,
     };
 
@@ -1105,6 +1134,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       lat: latitude,
       lng: longitude,
       accuracy,
+      heading: computedHeading,
     });
     setGeoStatus('active');
   }, []);
@@ -1804,7 +1834,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [setActiveView]
   );
 
+  const startActiveTrip = useCallback(() => {
+    setIsTripNavigating(true);
+    setMetroAiMinimized(true);
+    navigate('/map');
+    showToast(
+      lang === 'mr'
+        ? 'लाइव्ह नेव्हिगेशन सुरू झाले.'
+        : lang === 'hi'
+          ? 'लाइव नेविगेशन शुरू हुआ।'
+          : 'Live navigation started.'
+    );
+  }, [lang, navigate, showToast]);
+
   const endActiveTrip = useCallback(() => {
+    setIsTripNavigating(false);
     setActiveDoorToDoorPlan(null);
     setLatestTripResult(null);
     setFocusedStreetPoint(null);
@@ -2006,6 +2050,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     officialAllowlistEntry,
     activeDoorToDoorPlan,
     setActiveDoorToDoorPlan,
+    isTripNavigating,
+    setIsTripNavigating,
+    startActiveTrip,
     dispatchAppActions,
     applyVoicePlanPayload,
     endActiveTrip,

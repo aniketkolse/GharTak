@@ -11,7 +11,7 @@ import {
   ScanEye,
   Loader2,
   PhoneOff,
-  Power,
+  CircleStop,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { blurFacesOnDevice } from '../lib/privacyBlur';
@@ -403,7 +403,7 @@ export const GuideCamera: React.FC = () => {
                   onClick={() => endActiveTrip()}
                   className="min-h-[38px] px-3 rounded-full bg-[var(--red)] text-[var(--white)] border border-[var(--white)]/25 text-xs font-extrabold inline-flex items-center gap-1 shadow-[var(--shadow-hard-small)]"
                 >
-                  <Power className="w-3.5 h-3.5" />
+                  <CircleStop className="w-3.5 h-3.5" />
                   <span>{endTripLabel}</span>
                 </button>
               )}
@@ -511,7 +511,7 @@ export const GuideCamera: React.FC = () => {
                   onClick={() => endActiveTrip()}
                   className="min-h-[38px] px-2.5 rounded-full bg-[var(--red)] text-[var(--white)] text-xs font-extrabold inline-flex items-center gap-1"
                 >
-                  <Power className="w-3.5 h-3.5" />
+                  <CircleStop className="w-3.5 h-3.5" />
                   <span>{endTripLabel}</span>
                 </button>
               )}

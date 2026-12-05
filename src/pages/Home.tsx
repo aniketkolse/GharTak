@@ -20,6 +20,7 @@ import { safeFetchJson } from '../lib/api';
 import { fetchPlaceDetails, fetchPlacesAutocomplete, type PlaceSuggestion } from '../lib/transitApi';
 import { formatDistance } from '../lib/distance';
 import { Lang } from '../data/i18n';
+import { RoutePlanningLoader } from '../components/RoutePlanningLoader';
 import type { DoorToDoorPlan } from '../types/doorToDoor';
 
 const LANG_OPTIONS: Array<{ code: Lang; short: string; label: string; native: string }> = [
@@ -616,6 +617,16 @@ export const Home: React.FC = () => {
               <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
               <span>{t.footerDisclaimer}</span>
             </p>
+          </div>
+        </div>
+      )}
+      {goingSavedTrip && (
+        <div className="fixed inset-0 z-50 bg-[var(--cream)]/92 backdrop-blur-sm flex items-center justify-center p-5">
+          <div className="w-full max-w-[360px]">
+            <RoutePlanningLoader
+              lang={lang}
+              destination={savedDailyTrip?.destinationName || undefined}
+            />
           </div>
         </div>
       )}

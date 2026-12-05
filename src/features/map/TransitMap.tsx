@@ -39,6 +39,8 @@ interface Props {
   onSelectStation?: (stationId: string, lineId: string) => void;
   doorToDoorPlan?: DoorToDoorPlan | null;
   userLocation?: LatLng | null;
+  userHeading?: number | null;
+  isNavigating?: boolean;
   alertPins?: MapAlertPin[];
   liveTrains?: LiveTrainVehicleItem[];
   liveBuses?: LivePmpmlBus[];
@@ -111,8 +113,8 @@ function readCanvasPalette(): CanvasPalette {
     pink: readTokenColor('--pink') || 'rgb(214, 20, 110)',
     pinkMid: readTokenColor('--pink-mid') || 'rgb(236, 72, 153)',
     violet: readTokenColor('--violet') || 'rgb(91, 59, 224)',
-    aqua: readTokenColor('--aqua-line') || 'rgb(14, 116, 144)',
-    blue: readTokenColor('--blue') || 'rgb(29, 99, 216)',
+    aqua: readTokenColor('--aqua-line') || 'rgb(56, 189, 248)',
+    blue: readTokenColor('--nav-blue') || 'rgb(26, 86, 219)',
     line: readTokenColor('--line') || 'rgb(230, 224, 229)',
     track: readTokenColor('--track') || 'rgb(242, 239, 243)',
   };
@@ -511,18 +513,10 @@ function drawIsometricMetro3D(
   const halfW = 5.1 * scale;
   const height = 7.8 * scale;
 
-  const corridorMain =
-    lineId === 'purple'
-      ? 'rgb(138, 43, 226)'
-      : lineId === 'aqua'
-        ? 'rgb(6, 166, 206)'
-        : 'rgb(214, 24, 114)';
-  const corridorSide =
-    lineId === 'purple'
-      ? 'rgb(96, 30, 178)'
-      : lineId === 'aqua'
-        ? 'rgb(10, 126, 158)'
-        : 'rgb(168, 16, 88)';
+  // Unified signature Pink Pune Metro trainset livery across every corridor
+  void lineId;
+  const corridorMain = 'rgb(214, 20, 110)';
+  const corridorSide = 'rgb(168, 16, 88)';
   const edgeStroke = selected ? p.yellow : 'rgba(15, 23, 42, 0.65)';
 
   // 3 articulated coaches: +1 (lead), 0 (center), -1 (rear). Sort back-to-front by screen Y!
@@ -894,6 +888,11 @@ const CanvasVehiclesOverlay: React.FC<{
       seen.add(tr.id);
       const track = indexedTracks[tr.lineId];
       const proj = track ? projectOntoTrack(track, { lat: tr.lat, lng: tr.lng }, tr.bearingDeg) : null;
+      const isNightParked =
+        tr.speedKmh <= 0 &&
+        tr.status === 'STOPPED_AT' &&
+        (tr.distanceToNextKm ?? 0) === 0;
+      const effectiveSpeed = isNightParked ? 0 : Math.max(24, tr.speedKmh || 34);
       const prev = store.get(tr.id);
 
       if (!prev) {
@@ -904,7 +903,7 @@ const CanvasVehiclesOverlay: React.FC<{
           toAlongKm: along,
           curAlongKm: along,
           dirSign: proj?.dirSign ?? 1,
-          speedKmh: Math.max(24, tr.speedKmh || 34),
+          speedKmh: effectiveSpeed,
           changedAtMs: now,
           curLat: tr.lat,
           curLng: tr.lng,
@@ -915,6 +914,27 @@ const CanvasVehiclesOverlay: React.FC<{
           toLng: tr.lng,
           toBearing: tr.bearingDeg,
         });
+        continue;
+      }
+
+      if (isNightParked) {
+        prev.fromLat = tr.lat;
+        prev.fromLng = tr.lng;
+        prev.toLat = tr.lat;
+        prev.toLng = tr.lng;
+        prev.curLat = tr.lat;
+        prev.curLng = tr.lng;
+        prev.curBearing = tr.bearingDeg;
+        prev.toBearing = tr.bearingDeg;
+        if (proj) {
+          prev.fromAlongKm = proj.alongKm;
+          prev.toAlongKm = proj.alongKm;
+          prev.curAlongKm = proj.alongKm;
+          prev.dirSign = proj.dirSign;
+        }
+        prev.lineId = tr.lineId;
+        prev.speedKmh = 0;
+        prev.changedAtMs = now;
         continue;
       }
 
@@ -936,7 +956,7 @@ const CanvasVehiclesOverlay: React.FC<{
         prev.toBearing = tr.bearingDeg;
       }
       prev.lineId = tr.lineId;
-      prev.speedKmh = Math.max(24, tr.speedKmh || 34);
+      prev.speedKmh = effectiveSpeed;
       prev.changedAtMs = now;
     }
 
@@ -1018,6 +1038,13 @@ const CanvasVehiclesOverlay: React.FC<{
     ): TrainMotionState | undefined => {
       const m = trainMotionRef.current.get(id);
       if (!m) return undefined;
+      // Night parked terminal trains remain completely stationary
+      if (m.speedKmh <= 0) {
+        m.curLat = m.toLat;
+        m.curLng = m.toLng;
+        m.curBearing = m.toBearing;
+        return m;
+      }
       const elapsedSec = Math.max(0, (nowMs - m.changedAtMs) / 1000);
       const track = tracks[m.lineId];
 
@@ -1339,19 +1366,22 @@ const CanvasVehiclesOverlay: React.FC<{
             palette
           );
 
-          // Auto-format distance: < 1 km -> meters (e.g. 450 m), >= 1 km -> km (e.g. 1.8 km)
+          const isParked =
+            item.tr.speedKmh <= 0 &&
+            item.tr.status === 'STOPPED_AT' &&
+            (item.tr.distanceToNextKm ?? 0) === 0;
           const rawDistKm =
             typeof item.tr.distanceToNextKm === 'number'
               ? item.tr.distanceToNextKm
               : item.tr.etaMinutes * 0.55;
-          const distLabel = formatDistance(rawDistKm, { lang: snap.lang, compact: true });
-          const badgeBg = item.selected
-            ? palette.yellow
-            : item.tr.lineId === 'purple'
-              ? palette.violet
-              : item.tr.lineId === 'aqua'
-                ? palette.aqua
-                : palette.pink;
+          const distLabel = isParked
+            ? snap.lang === 'mr'
+              ? 'थांबलेली'
+              : snap.lang === 'hi'
+                ? 'पार्क'
+                : 'Parked'
+            : formatDistance(rawDistKm, { lang: snap.lang, compact: true });
+          const badgeBg = item.selected ? palette.yellow : palette.pink;
 
           drawMetroDistanceBadge(
             ctx,
@@ -1699,30 +1729,39 @@ function RoutePolylinesLayer({
     const created: google.maps.Polyline[] = [];
 
     const pinkColor = readTokenColor('--pink') || readTokenColor('--color-metro-pink');
+    const pinkActiveColor = readTokenColor('--pink-active') || pinkColor;
     const violetColor = readTokenColor('--violet') || pinkColor;
+    const violetActiveColor = readTokenColor('--violet-active') || violetColor;
     const aquaColor = readTokenColor('--aqua-line') || readTokenColor('--blue');
-    const blueColor = readTokenColor('--blue') || readTokenColor('--color-metro-blue');
-    const orangeColor = readTokenColor('--orange') || readTokenColor('--color-auto-orange');
+    const aquaActiveColor = readTokenColor('--aqua-line-active') || aquaColor;
+    const navBlueColor = readTokenColor('--nav-blue') || readTokenColor('--blue');
     const greenColor = readTokenColor('--green') || readTokenColor('--color-senior-green');
     const whiteColor = readTokenColor('--white') || 'rgb(255, 255, 255)';
 
-    const lineColorFor = (lineId: 'pink' | 'purple' | 'aqua') =>
-      lineId === 'purple' ? violetColor : lineId === 'aqua' ? aquaColor : pinkColor;
+    const lineActiveColorFor = (lineId: 'pink' | 'purple' | 'aqua') =>
+      lineId === 'purple' ? violetActiveColor : lineId === 'aqua' ? aquaActiveColor : pinkActiveColor;
 
-    // 1. Base Pune Metro lines (Blue Line (Aqua), Purple Line, Pink Line) using curved corridorPath
+    // 1. Base Pune Metro lines (light sky-blue Aqua, Purple, Pink) — muted when an active trip highlights specific segments
     for (const line of lines) {
       const sourcePts =
         line.corridorPath && line.corridorPath.length >= 2 ? line.corridorPath : line.stations;
       const path = sourcePts.map((s) => ({ lat: s.lat, lng: s.lng }));
       if (path.length < 2) continue;
-      const strokeColor = readTokenColor(tokenToCssVar(line.colorVar)) || pinkColor;
+      const strokeColor =
+        line.id === 'aqua'
+          ? aquaColor
+          : line.id === 'purple'
+            ? violetColor
+            : line.id === 'pink'
+              ? pinkColor
+              : readTokenColor(tokenToCssVar(line.colorVar)) || pinkColor;
       created.push(
         new google.maps.Polyline({
           map,
           path,
           strokeColor,
-          strokeWeight: 5,
-          strokeOpacity: hasFocusOverlay ? 0.3 : 0.88,
+          strokeWeight: hasFocusOverlay ? 4.5 : 5.2,
+          strokeOpacity: hasFocusOverlay ? 0.32 : 0.9,
           zIndex: line.id === 'pink' ? 12 : 10,
         })
       );
@@ -1742,45 +1781,42 @@ function RoutePolylinesLayer({
       );
     }
 
-    // 3. Active multi-leg door-to-door route (First Mile + Per-Corridor Metro Segments + Last Mile)
+    // 3. Active multi-leg door-to-door route (Google Navigation Blue road first/last mile + selective darker Metro slices)
     if (activeRoute && !activeRoute.skipMetro && activeRoute.metroLeg) {
-      // Leg 1: First Mile road/walk path (origin -> boarding station)
+      // Leg 1: First Mile road-snapped route (origin -> boarding station) in Google Navigation blue
       if (firstMilePolyline && firstMilePolyline.length >= 2) {
         created.push(
           new google.maps.Polyline({
             map,
             path: firstMilePolyline,
-            strokeColor: blueColor,
-            strokeOpacity: 0,
-            strokeWeight: 4,
+            strokeColor: whiteColor,
+            strokeWeight: 8.5,
+            strokeOpacity: 0.9,
+            zIndex: 29,
+          })
+        );
+        created.push(
+          new google.maps.Polyline({
+            map,
+            path: firstMilePolyline,
+            strokeColor: navBlueColor,
+            strokeWeight: 5.5,
+            strokeOpacity: 0.96,
             zIndex: 30,
-            icons: [
-              {
-                icon: {
-                  path: 'M 0,-1 0,1',
-                  strokeOpacity: 0.95,
-                  strokeColor: blueColor,
-                  scale: 3.2,
-                },
-                offset: '0',
-                repeat: '12px',
-              },
-            ],
           })
         );
       }
 
-      // Leg 2: Station-by-station Metro Corridor segments colored accurately per Blue/Purple/Pink line
+      // Leg 2: ONLY the exact travelled station-to-station Metro slices rendered in darker active corridor shade
       for (const seg of activeMetroSegments) {
         if (seg.path.length < 2) continue;
-        // Crisp white outer halo so the active metro route stands out clearly
         created.push(
           new google.maps.Polyline({
             map,
             path: seg.path,
             strokeColor: whiteColor,
-            strokeWeight: 11,
-            strokeOpacity: 0.92,
+            strokeWeight: 12,
+            strokeOpacity: 0.95,
             zIndex: 31,
           })
         );
@@ -1788,8 +1824,8 @@ function RoutePolylinesLayer({
           new google.maps.Polyline({
             map,
             path: seg.path,
-            strokeColor: lineColorFor(seg.lineId),
-            strokeWeight: 7.5,
+            strokeColor: lineActiveColorFor(seg.lineId),
+            strokeWeight: 8,
             strokeOpacity: 1,
             zIndex: 32,
           })
@@ -1797,27 +1833,37 @@ function RoutePolylinesLayer({
       }
     }
 
-    // Leg 3A: Last Mile road auto route (alighting exit -> destination)
+    // Leg 3A: Last Mile road-snapped route (alighting exit -> destination) in Google Navigation blue
     if (autoPolyline && autoPolyline.length >= 2) {
       created.push(
         new google.maps.Polyline({
           map,
           path: autoPolyline,
-          strokeColor: orangeColor,
-          strokeWeight: 5,
-          strokeOpacity: 0.95,
+          strokeColor: whiteColor,
+          strokeWeight: 8.5,
+          strokeOpacity: 0.9,
+          zIndex: 27,
+        })
+      );
+      created.push(
+        new google.maps.Polyline({
+          map,
+          path: autoPolyline,
+          strokeColor: navBlueColor,
+          strokeWeight: 5.5,
+          strokeOpacity: 0.96,
           zIndex: 28,
         })
       );
     }
 
-    // Leg 3B: Last Mile PMPML drop -> destination walk path
+    // Leg 3B: Optional PMPML drop -> destination final walk dots in Navigation blue
     if (busWalkPolyline && busWalkPolyline.length >= 2) {
       created.push(
         new google.maps.Polyline({
           map,
           path: busWalkPolyline,
-          strokeColor: greenColor,
+          strokeColor: navBlueColor,
           strokeOpacity: 0,
           strokeWeight: 4,
           zIndex: 29,
@@ -1825,12 +1871,12 @@ function RoutePolylinesLayer({
             {
               icon: {
                 path: 'M 0,-1 0,1',
-                strokeOpacity: 0.95,
-                strokeColor: greenColor,
-                scale: 3,
+                strokeOpacity: 0.92,
+                strokeColor: navBlueColor,
+                scale: 2.8,
               },
               offset: '0',
-              repeat: '12px',
+              repeat: '11px',
             },
           ],
         })
@@ -1857,6 +1903,8 @@ function MapCameraController({
   selectedLiveBus,
   selectedStationId,
   focusedStreetPoint,
+  isNavigating,
+  userLocation,
 }: {
   lines: MapLinePayload[];
   activeRoute: DoorToDoorPlan | null;
@@ -1864,6 +1912,8 @@ function MapCameraController({
   selectedLiveBus: LivePmpmlBus | null;
   selectedStationId?: string | null;
   focusedStreetPoint?: { lat: number; lng: number; label: string } | null;
+  isNavigating?: boolean;
+  userLocation?: LatLng | null;
 }) {
   const map = useMap();
 
@@ -1873,9 +1923,22 @@ function MapCameraController({
   const busRouteKey = selectedBusRoute ? `${selectedBusRoute.routeNumber}:${selectedBusRoute.polyline.length}` : '';
   const busIdKey = selectedLiveBus ? selectedLiveBus.id : '';
   const streetKey = focusedStreetPoint ? `${focusedStreetPoint.lat.toFixed(4)},${focusedStreetPoint.lng.toFixed(4)}` : '';
+  const navFocusDoneRef = useRef<string>('');
 
   useEffect(() => {
     if (!map || typeof google === 'undefined' || !google.maps?.LatLngBounds) return;
+
+    if (isNavigating && activeRoute) {
+      const targetKey = `${routeKey}:nav`;
+      if (navFocusDoneRef.current !== targetKey) {
+        navFocusDoneRef.current = targetKey;
+        const focusOrigin = userLocation ?? activeRoute.origin.coords;
+        map.panTo(focusOrigin);
+        map.setZoom(15);
+      }
+      return;
+    }
+    navFocusDoneRef.current = '';
 
     if (activeRoute) {
       const bounds = new google.maps.LatLngBounds();
@@ -1926,7 +1989,7 @@ function MapCameraController({
         }
       }
     }
-  }, [map, lines, routeKey, busRouteKey, busIdKey, streetKey, selectedStationId]);
+  }, [map, lines, routeKey, busRouteKey, busIdKey, streetKey, selectedStationId, isNavigating, userLocation?.lat, userLocation?.lng]);
 
   return null;
 }
@@ -1938,6 +2001,8 @@ export const TransitMap: React.FC<Props> = ({
   onSelectStation,
   doorToDoorPlan,
   userLocation,
+  userHeading = null,
+  isNavigating = false,
   alertPins = [],
   liveTrains = [],
   liveBuses = [],
@@ -2186,9 +2251,11 @@ export const TransitMap: React.FC<Props> = ({
   return (
     <div
       className={`w-full ${heightClass} overflow-hidden relative ${
-        isFullBleed
-          ? 'rounded-[22px] border border-[var(--line)] shadow-[var(--shadow-sm)]'
-          : 'rounded-[var(--radius-lg)] border border-[var(--line)] shadow-[var(--shadow-sm)]'
+        isFullBleed && isNavigating
+          ? 'rounded-none border-y border-[var(--line)]'
+          : isFullBleed
+            ? 'rounded-[18px] border border-[var(--line)] shadow-[var(--shadow-sm)]'
+            : 'rounded-[var(--radius-lg)] border border-[var(--line)] shadow-[var(--shadow-sm)]'
       }`}
     >
       <APIProvider
@@ -2241,6 +2308,8 @@ export const TransitMap: React.FC<Props> = ({
             selectedLiveBus={selectedLiveBus}
             selectedStationId={selectedStationId}
             focusedStreetPoint={focusedStreetPoint}
+            isNavigating={isNavigating}
+            userLocation={userLocation}
           />
 
           {/* 1. Pune Metro Stations across Blue (Aqua), Purple & Pink */}
@@ -2326,20 +2395,69 @@ export const TransitMap: React.FC<Props> = ({
               </TransitMapMarker>
             ))}
 
-          {/* 4. User Live GPS Blue Dot */}
-          {(activeRoute?.origin.coords || userLocation) && (
-            <TransitMapMarker
-              position={activeRoute?.origin.coords ?? userLocation!}
-              zIndex={60}
-              title={activeRoute?.origin.label || 'Your current location'}
-              useAdvancedMarker={useAdvancedMarkers}
-            >
-              <div className="relative flex items-center justify-center w-7 h-7">
-                <span className="absolute inset-0 rounded-full bg-[var(--blue)] opacity-25 animate-ping" />
-                <span className="w-4 h-4 rounded-full bg-[var(--blue)] border-[2.5px] border-[var(--white)] shadow-md" />
-              </div>
-            </TransitMapMarker>
-          )}
+          {/* 4. Google-Style Blue Live GPS Location Marker with Directional Heading Arrow */}
+          {(userLocation || activeRoute?.origin.coords) && (() => {
+            const livePos = userLocation ?? activeRoute!.origin.coords;
+            let arrowBearing: number | null =
+              typeof userHeading === 'number' && Number.isFinite(userHeading) ? userHeading : null;
+            if (arrowBearing === null && activeRoute) {
+              const nextTarget =
+                firstMilePolyline && firstMilePolyline.length >= 2
+                  ? firstMilePolyline[1]
+                  : activeRoute.metroLeg
+                    ? {
+                        lat: activeRoute.metroLeg.boardingStation.lat,
+                        lng: activeRoute.metroLeg.boardingStation.lng,
+                      }
+                    : activeRoute.destination.coords;
+              arrowBearing = segmentBearingDeg(livePos, nextTarget);
+            }
+            return (
+              <TransitMapMarker
+                position={livePos}
+                zIndex={64}
+                title={activeRoute?.origin.label || 'Your current location'}
+                useAdvancedMarker={useAdvancedMarkers}
+              >
+                <div className="relative flex items-center justify-center w-14 h-14 pointer-events-none">
+                  {/* Soft Google-style live blue accuracy halo */}
+                  <span className="absolute w-10 h-10 rounded-full bg-[var(--nav-blue)] opacity-20 animate-ping" />
+                  {/* Directional blue heading cone rotated to live bearing */}
+                  {arrowBearing !== null && (
+                    <svg
+                      width="56"
+                      height="56"
+                      viewBox="0 0 56 56"
+                      className="absolute inset-0 transition-transform duration-300"
+                      style={{ transform: `rotate(${Math.round(arrowBearing)}deg)` }}
+                      aria-hidden="true"
+                    >
+                      <defs>
+                        <linearGradient id="gt-nav-beam" x1="28" y1="28" x2="28" y2="2" gradientUnits="userSpaceOnUse">
+                          <stop offset="0%" stopColor="var(--nav-blue)" stopOpacity="0.48" />
+                          <stop offset="100%" stopColor="var(--nav-blue)" stopOpacity="0.02" />
+                        </linearGradient>
+                      </defs>
+                      <path d="M28 28 L14 6 A24 24 0 0 1 42 6 Z" fill="url(#gt-nav-beam)" />
+                    </svg>
+                  )}
+                  {/* Crisp Google Maps blue core marker (navigation chevron when active, blue dot otherwise) */}
+                  {isNavigating && arrowBearing !== null ? (
+                    <div
+                      className="relative w-7 h-7 rounded-full bg-[var(--nav-blue)] border-[2.5px] border-[var(--white)] shadow-md flex items-center justify-center transition-transform duration-300"
+                      style={{ transform: `rotate(${Math.round(arrowBearing)}deg)` }}
+                    >
+                      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <path d="M8 2L13 13L8 10.4L3 13L8 2Z" fill="var(--white)" />
+                      </svg>
+                    </div>
+                  ) : (
+                    <span className="relative w-4 h-4 rounded-full bg-[var(--nav-blue)] border-[2.5px] border-[var(--white)] shadow-md" />
+                  )}
+                </div>
+              </TransitMapMarker>
+            );
+          })()}
 
           {/* 5. Focused Street or Landmark Pin */}
           {focusedStreetPoint && (
@@ -2366,8 +2484,10 @@ export const TransitMap: React.FC<Props> = ({
             </TransitMapMarker>
           )}
 
-          {/* 6. PMPML Bus Drop Stop Marker for Active Plan */}
-          {topBus && (
+          {/* 6. PMPML Bus Drop Stop Marker for Active Plan (hidden if right on destination pin) */}
+          {topBus &&
+            activeRoute &&
+            haversineKmFast(topBus.dropStopCoords, activeRoute.destination.coords) > 0.08 && (
             <TransitMapMarker
               position={topBus.dropStopCoords}
               zIndex={52}
@@ -2445,7 +2565,7 @@ export const TransitMap: React.FC<Props> = ({
                 })
               }
             >
-              <div className="px-2 py-0.5 rounded-full bg-[var(--green)] text-[var(--white)] border-2 border-[var(--white)] shadow-md inline-flex items-center gap-1 text-[10px] font-extrabold whitespace-nowrap">
+              <div className="px-2 py-0.5 rounded-full bg-[var(--pink)] text-[var(--white)] border-2 border-[var(--white)] shadow-md inline-flex items-center gap-1 text-[10px] font-extrabold whitespace-nowrap">
                 <MapPin className="w-3 h-3 shrink-0" />
                 <span className="max-w-[100px] truncate">{activeRoute.destination.name}</span>
               </div>
