@@ -161,6 +161,13 @@ export interface PmpmlRouteDetail {
   polyline: LatLng[];
 }
 
+export interface PmpmlMapStop {
+  id: string;
+  name: string;
+  lat: number;
+  lng: number;
+}
+
 export interface PlaceSuggestion {
   placeId: string;
   mainText: string;
@@ -308,6 +315,20 @@ export function fetchLivePmpmlBuses(params?: {
 
 export function fetchPmpmlRouteDetail(routeNumber: string): Promise<PmpmlRouteDetail> {
   return getJson<PmpmlRouteDetail>(`/api/pmpml/route/${encodeURIComponent(routeNumber)}`);
+}
+
+export function fetchPmpmlStopsInBounds(
+  bounds: MapViewportBounds,
+  limit = 220
+): Promise<{ stops: PmpmlMapStop[] }> {
+  const qs = new URLSearchParams({
+    south: bounds.south.toFixed(5),
+    west: bounds.west.toFixed(5),
+    north: bounds.north.toFixed(5),
+    east: bounds.east.toFixed(5),
+    limit: String(limit),
+  });
+  return getJson<{ stops: PmpmlMapStop[] }>(`/api/pmpml/stops?${qs.toString()}`);
 }
 
 let activePlacesSessionToken: unknown = null;

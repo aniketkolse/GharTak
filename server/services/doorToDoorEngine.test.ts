@@ -20,6 +20,8 @@ test('calculatePuneAutoFare: 4.0 km daytime equals ₹80 (₹30 + 2.5 × ₹20)'
   assert.equal(fare.isNightWindow, false);
   assert.equal(fare.nightSurchargeInr, 0);
   assert.equal(fare.finalFareInr, 80);
+  assert.equal(fare.approxMinInr, 60);
+  assert.equal(fare.approxMaxInr, 100);
   assert.match(fare.breakdownText, /₹30.*₹50.*₹80/);
 });
 
@@ -40,6 +42,16 @@ test('calculatePuneAutoFare: luggage adds ₹3 per large bag', () => {
   assert.equal(fare.extraFareInr, 0);
   assert.equal(fare.luggageFeeInr, 6);
   assert.equal(fare.finalFareInr, 36);
+  assert.equal(fare.approxMinInr, 30);
+  assert.equal(fare.approxMaxInr, 56);
+});
+
+test('calculatePuneAutoFare: minimum ₹30 fare floors approx range at ₹30–₹50', () => {
+  const daytimeDate = new Date('2026-12-05T09:00:00Z');
+  const fare = calculatePuneAutoFare(1.0, { currentTimeIST: daytimeDate });
+  assert.equal(fare.finalFareInr, 30);
+  assert.equal(fare.approxMinInr, 30);
+  assert.equal(fare.approxMaxInr, 50);
 });
 
 test('loadMetroStations: 53 total stations, Pink Line has 19 OPEN and 4 CLOSED', () => {
@@ -243,7 +255,7 @@ test('planDoorToDoorTrip: Garware College returns walk-only <=350m exit without 
   assert.equal(plan.pmpmlOption.matches.length, 0);
 });
 
-test('planDoorToDoorTrip: Karve Nagar -> Garware College surfaces Direct PMPML Bus alongside Metro', async () => {
+test('planDoorToDoorTrip: Karve Nagar -> Garware College groups all direct PMPML buses at official ₹10 fare and enforces <=350m walk rule', async () => {
   const plan = await planDoorToDoorTrip({
     destinationQuery: 'Garware College',
     userCoords: { lat: 18.4910, lng: 73.8165 }, // Karve Nagar
@@ -252,10 +264,67 @@ test('planDoorToDoorTrip: Karve Nagar -> Garware College surfaces Direct PMPML B
 
   assert.equal(plan.status, 'ok');
   assert.ok(plan.directBusOption, 'Expected directBusOption to be evaluated');
-  assert.equal(plan.directBusOption.available, true, 'Expected a direct or 1-transfer PMPML bus from Karve Nagar to Garware College');
+  assert.equal(plan.directBusOption.available, true, 'Expected direct PMPML buses from Karve Nagar to Garware College');
   assert.ok(plan.directBusOption.itineraries.length >= 1);
-  assert.ok(plan.directBusOption.itineraries[0].totalFareInr <= 40);
-  assert.ok(plan.directAutoWalkOption, 'Expected directAutoWalkOption alongside Metro and Direct Bus');
+
+  const primaryDirect = plan.directBusOption.itineraries[0];
+  assert.equal(primaryDirect.kind, 'direct');
+  assert.equal(primaryDirect.totalFareInr, 10, `Expected official ₹10 PMPML fare (0-5 km), got ₹${primaryDirect.totalFareInr}`);
+
+  const groupedNumbers = primaryDirect.allRouteNumbers ?? [];
+  assert.ok(groupedNumbers.length >= 10, `Expected >=10 grouped direct buses, got ${groupedNumbers.length}: ${groupedNumbers.join(', ')}`);
+  for (const expectedRoute of ['64', '98', '104', '107', '202', '281', '282']) {
+    assert.ok(
+      groupedNumbers.includes(expectedRoute),
+      `Expected Karve Nagar direct bus ${expectedRoute} in grouped list: ${groupedNumbers.join(', ')}`
+    );
+  }
+  assert.equal(
+    groupedNumbers.some((n) => n.toUpperCase().includes('RATRANI')),
+    false,
+    'Daytime plan should not include overnight RATRANI night buses'
+  );
+
+  // Strict <=350m walk-only rule: Karve Nagar -> Vanaz Metro (>350m) must NOT be walkOnly,
+  // while Garware College Metro -> Garware College (<=350m) MUST be walkOnly.
+  assert.ok(plan.firstMile);
+  assert.equal(plan.firstMile.walkOnly, false);
+  assert.ok(plan.lastMileWalk);
+  assert.equal(plan.lastMileWalk.walkOnly, true);
+
+  // Direct Auto/Walk option must not prefer walk at ~4-5 km and must include ±₹20 approx range
+  assert.ok(plan.directAutoWalkOption);
+  assert.equal(plan.directAutoWalkOption.preferWalk, false);
+  assert.ok(plan.directAutoWalkOption.auto.approxMinInr >= 30);
+  assert.equal(
+    plan.directAutoWalkOption.auto.approxMaxInr,
+    plan.directAutoWalkOption.auto.finalFareInr + 20
+  );
+});
+
+test('calculatePmpmlStageFare: enforces official 11-stage uniform PMPML fare across regular and AC buses', async () => {
+  const { calculatePmpmlStageFare } = await import('./pmpmlLive.js');
+  assert.equal(calculatePmpmlStageFare(3.8, false), 10);
+  assert.equal(calculatePmpmlStageFare(5.0, true), 10);
+  assert.equal(calculatePmpmlStageFare(7.5, false), 20);
+  assert.equal(calculatePmpmlStageFare(12.0, true), 30);
+  assert.equal(calculatePmpmlStageFare(18.0, false), 40);
+  assert.equal(calculatePmpmlStageFare(28.0, false), 60);
+});
+
+test('getPmpmlStopsInBounds: returns official left and right road-side Karve Nagar PMPML stops', async () => {
+  const { getPmpmlStopsInBounds } = await import('./pmpmlLive.js');
+  const stops = getPmpmlStopsInBounds({
+    south: 18.486,
+    west: 73.812,
+    north: 18.496,
+    east: 73.822,
+  });
+  assert.ok(stops.length >= 4, `Expected multiple official Karve Nagar stops, got ${stops.length}`);
+  assert.ok(
+    stops.some((s) => /karve nagar/i.test(s.name)),
+    `Expected official Karve Nagar stop name in results: ${stops.map((s) => s.name).join(', ')}`
+  );
 });
 
 test('getLivePmpmlBuses: filters all Pune corridors within padded viewport bounds and includes fixEpochSec', async () => {

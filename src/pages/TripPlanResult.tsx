@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Volume2,
+  VolumeX,
   BusFront,
   CarFront,
   Footprints,
@@ -22,7 +23,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { speakWithGeminiOrBrowser } from '../lib/audio';
+import { speakWithGeminiOrBrowser, stopActiveSpeech } from '../lib/audio';
 import { formatDistance } from '../lib/distance';
 import type { TopRouteMode } from '../types/doorToDoor';
 
@@ -67,6 +68,14 @@ export const TripPlanResult: React.FC = () => {
     setSelectedStationId,
     liveReports,
     startActiveTrip,
+    metroAiOpen,
+    setMetroAiOpen,
+    setMetroAiMinimized,
+    metroAiLiveActive,
+    setMetroAiLiveActive,
+    metroAiSpeaking,
+    setMetroAiSpeaking,
+    openMetroAiSession,
     showToast,
   } = useApp();
 
@@ -87,7 +96,6 @@ export const TripPlanResult: React.FC = () => {
   const [selectedDirectBusIdx, setSelectedDirectBusIdx] = useState<number>(
     latestTripResult?.selectedDirectBusIndex ?? 0
   );
-  const [speaking, setSpeaking] = useState(false);
   const [speakingFare, setSpeakingFare] = useState(false);
   const [savedAsTrip, setSavedAsTrip] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -154,6 +162,14 @@ export const TripPlanResult: React.FC = () => {
       : 0;
   const activeDirectBus = directBusItineraries[safeBusIdx] ?? null;
 
+  const activeDirectBusNumbers = activeDirectBus
+    ? activeDirectBus.allRouteNumbers && activeDirectBus.allRouteNumbers.length > 0
+      ? activeDirectBus.allRouteNumbers
+      : activeDirectBus.legs[0]?.allRouteNumbers && activeDirectBus.legs[0].allRouteNumbers.length > 0
+        ? activeDirectBus.legs[0].allRouteNumbers
+        : [activeDirectBus.legs[0].routeNumber]
+    : [];
+
   const directAutoWalk = structuredPlan?.directAutoWalkOption ?? null;
   const recommendedTopMode: TopRouteMode =
     structuredPlan?.recommendedTopMode || (structuredPlan?.skipMetro ? 'auto_walk' : 'metro');
@@ -164,16 +180,35 @@ export const TripPlanResult: React.FC = () => {
   );
 
   const fareInr = autoOpt?.finalFareInr ?? plan.fair_fare.estimated_inr;
+  const fareApproxMin = autoOpt?.approxMinInr ?? Math.max(30, fareInr - 20);
+  const fareApproxMax = autoOpt?.approxMaxInr ?? fareInr + 20;
   const roadKm = autoOpt?.distanceKm ?? plan.fair_fare.distance_km;
   const walkExitKm = lastMileWalk?.distanceKm ?? roadKm;
   const walkExitMin = lastMileWalk?.durationMin ?? Math.max(1, Math.round(walkExitKm * 12));
+  const showLastMileWalkChoice = isLastMileWalkOnly || walkExitKm <= 1.0;
+  const resolvedLastMileChoice: LastMileChoice =
+    !showLastMileWalkChoice && effectiveLastMileChoice === 'walk'
+      ? topBus
+        ? 'bus'
+        : 'auto'
+      : effectiveLastMileChoice;
+
+  const firstMileAutoInr = firstMile?.estimatedAutoInr ?? 30;
+  const firstMileAutoMin = firstMile?.estimatedAutoApproxMinInr ?? Math.max(30, firstMileAutoInr - 20);
+  const firstMileAutoMax = firstMile?.estimatedAutoApproxMaxInr ?? firstMileAutoInr + 20;
+  const firstMileWalkFeasible = Boolean(firstMile && firstMile.distanceKm <= 1.0);
 
   const directWalkKm = directAutoWalk?.walk.distanceKm ?? roadKm;
   const directWalkMin = directAutoWalk?.walk.durationMin ?? Math.max(1, Math.round(directWalkKm * 12));
   const directAutoFareInr = directAutoWalk?.auto.finalFareInr ?? fareInr;
+  const directAutoApproxMin =
+    directAutoWalk?.auto.approxMinInr ?? Math.max(30, directAutoFareInr - 20);
+  const directAutoApproxMax =
+    directAutoWalk?.auto.approxMaxInr ?? directAutoFareInr + 20;
   const directAutoKm = directAutoWalk?.auto.distanceKm ?? roadKm;
   const directAutoMin = directAutoWalk?.auto.durationMin ?? Math.max(4, Math.round(directAutoKm * 3.5));
   const directPrefersWalk = Boolean(directAutoWalk?.preferWalk);
+  const showDirectWalkCard = directPrefersWalk || directWalkKm <= 1.0;
 
   const alightingId = metro?.alightingStation?.id || plan.destination_station.id;
   const stationAlertCount = liveReports.filter((r) => r.stationId === alightingId).length;
@@ -188,33 +223,40 @@ export const TripPlanResult: React.FC = () => {
   const hasLineSwitch =
     linesUsed.length > 1 || Boolean(metro?.interchangeNote || plan.interchange_note);
 
+  const firstMileEffectiveMin = !firstMile
+    ? 5
+    : firstMile.walkOnly
+      ? firstMile.walkMin
+      : Math.max(4, Math.round(firstMile.distanceKm * 3.5));
+
   // Per-tab summary metrics for upfront tab previews and KPI bar
   const metroTotalMinutes = structuredPlan?.skipMetro
     ? directPrefersWalk
       ? directWalkMin
       : directAutoMin
     : (metro?.estimatedRideMin ?? 12) +
-      (firstMile?.walkMin ?? 5) +
-      (effectiveLastMileChoice === 'walk'
+      firstMileEffectiveMin +
+      (resolvedLastMileChoice === 'walk'
         ? walkExitMin
-        : effectiveLastMileChoice === 'bus' && topBus
+        : resolvedLastMileChoice === 'bus' && topBus
           ? Math.max(5, Math.round(topBus.busDistanceKm * 3 + topBus.walkToDestinationMin))
           : autoOpt?.durationMin ?? 6);
 
   const metroTotalDistanceKm =
     (firstMile?.distanceKm ?? 0) +
     (metro ? Math.max(1.2, (metro.stopsCount || 1) * 1.15) : 0) +
-    (effectiveLastMileChoice === 'walk' ? walkExitKm : roadKm);
+    (resolvedLastMileChoice === 'walk' ? walkExitKm : roadKm);
 
   const metroTotalFareNum = isLastMileWalkOnly
-    ? metro?.estimatedMetroFareInr ?? 20
+    ? (metro?.estimatedMetroFareInr ?? 20) +
+      (firstMile && !firstMile.walkOnly ? (firstMileBuses.length > 0 ? 10 : firstMileAutoInr) : 0)
     : combinedFares
-      ? effectiveLastMileChoice === 'bus'
+      ? resolvedLastMileChoice === 'bus'
         ? combinedFares.busTotalInr
-        : effectiveLastMileChoice === 'walk'
+        : resolvedLastMileChoice === 'walk'
           ? metro?.estimatedMetroFareInr ?? 20
           : combinedFares.autoTotalInr
-      : (metro?.estimatedMetroFareInr ?? 0) + (effectiveLastMileChoice === 'auto' ? fareInr : 0);
+      : (metro?.estimatedMetroFareInr ?? 0) + (resolvedLastMileChoice === 'auto' ? fareInr : 0);
 
   // Active tab KPI values
   const activeKpiCorridorLabel =
@@ -238,10 +280,10 @@ export const TripPlanResult: React.FC = () => {
               ? 'सीधा पैदल मार्ग'
               : 'Direct Pedestrian Walk'
           : lang === 'mr'
-            ? 'थेट रिक्षा / चालत'
+            ? 'थेट रिक्षा (आरटीए मीटर)'
             : lang === 'hi'
-              ? 'सीधा ऑटो / पैदल'
-              : 'Direct Auto / Walk'
+              ? 'सीधा ऑटो (आरटीए मीटर)'
+              : 'Direct Fair Auto'
         : structuredPlan?.skipMetro
           ? lang === 'mr'
             ? 'जवळचे अंतर · मेट्रो टाळली'
@@ -271,6 +313,11 @@ export const TripPlanResult: React.FC = () => {
               : 'Free'
           : `₹${directAutoFareInr}`
         : `₹${metroTotalFareNum}`;
+
+  const activeKpiFareSub =
+    selectedTopMode === 'auto_walk' && !directPrefersWalk
+      ? `₹${directAutoApproxMin}–₹${directAutoApproxMax}`
+      : null;
 
   const activeKpiDistanceKm =
     selectedTopMode === 'direct_bus' && activeDirectBus
@@ -310,7 +357,9 @@ export const TripPlanResult: React.FC = () => {
     selectedTopMode === 'direct_bus' && activeDirectBus
       ? activeDirectBus.kind === 'one_transfer'
         ? `${activeDirectBus.legs[0].routeNumber}→${activeDirectBus.legs[1]?.routeNumber ?? ''}`
-        : activeDirectBus.legs[0].routeNumber
+        : activeDirectBusNumbers.length > 1
+          ? `${activeDirectBusNumbers.length}`
+          : activeDirectBus.legs[0].routeNumber
       : selectedTopMode === 'auto_walk'
         ? directPrefersWalk
           ? lang === 'mr'
@@ -361,46 +410,38 @@ export const TripPlanResult: React.FC = () => {
     persistSelection('direct_bus', effectiveLastMileChoice, idx);
   };
 
-  const handleSpeak = async () => {
-    if (speaking) return;
-    setSpeaking(true);
-    try {
-      let spoken = replyText || plan.spoken_summary;
-      if (selectedTopMode === 'direct_bus' && activeDirectBus) {
-        const leg1 = activeDirectBus.legs[0];
-        const leg2 = activeDirectBus.legs[1];
-        spoken =
-          activeDirectBus.kind === 'one_transfer' && leg2
-            ? lang === 'mr'
-              ? `थेट बस मार्ग: ${leg1.boardingStopName} येथून पीएमपीएमएल बस ${leg1.routeNumber} पकडा, ${activeDirectBus.transferStopName} येथे उतरून बस ${leg2.routeNumber} घ्या. एकूण भाडे सुमारे ${activeDirectBus.totalFareInr} रुपये आणि वेळ ${activeDirectBus.totalDurationMin} मिनिटे.`
-              : lang === 'hi'
-                ? `बस रूट: ${leg1.boardingStopName} से पीएमपीएमएल बस ${leg1.routeNumber} लें, ${activeDirectBus.transferStopName} पर उतरकर बस ${leg2.routeNumber} पकड़ें। कुल किराया लगभग ${activeDirectBus.totalFareInr} रुपये और समय ${activeDirectBus.totalDurationMin} मिनट है।`
-                : `PMPML 1-transfer bus route: Board bus ${leg1.routeNumber} at ${leg1.boardingStopName}, switch at ${activeDirectBus.transferStopName} to bus ${leg2.routeNumber}. Total fare about ₹${activeDirectBus.totalFareInr}, around ${activeDirectBus.totalDurationMin} minutes.`
-            : lang === 'mr'
-              ? `थेट बस उपलब्ध आहे: ${leg1.boardingStopName} येथून पीएमपीएमएल बस ${leg1.routeNumber} थेट ${leg1.dropStopName} पर्यंत जाते. भाडे फक्त ${activeDirectBus.totalFareInr} रुपये आणि वेळ सुमारे ${activeDirectBus.totalDurationMin} मिनिटे.`
-              : lang === 'hi'
-                ? `सीधी बस उपलब्ध है: ${leg1.boardingStopName} से पीएमपीएमएल बस ${leg1.routeNumber} सीधे ${leg1.dropStopName} जाती है। किराया लगभग ${activeDirectBus.totalFareInr} रुपये और समय ${activeDirectBus.totalDurationMin} मिनट है।`
-                : `Direct PMPML bus ${leg1.routeNumber} goes straight from ${leg1.boardingStopName} to ${leg1.dropStopName} for about ₹${activeDirectBus.totalFareInr} in roughly ${activeDirectBus.totalDurationMin} minutes.`;
-      } else if (selectedTopMode === 'auto_walk') {
-        spoken = directPrefersWalk
-          ? lang === 'mr'
-            ? `हे अंतर फक्त ${formatDistance(directWalkKm, { lang })} आहे. तुम्ही सुमारे ${directWalkMin} मिनिटांत चालत पोहोचू शकता.`
-            : lang === 'hi'
-              ? `यह दूरी सिर्फ ${formatDistance(directWalkKm, { lang })} है। आप लगभग ${directWalkMin} मिनट में पैदल पहुंच सकते हैं।`
-              : `Your destination is just ${formatDistance(directWalkKm, { lang })} away — an easy ${directWalkMin} minute walk.`
-          : lang === 'mr'
-            ? `पुणे आरटीए मीटरप्रमाणे रिक्षाचे योग्य भाडे ${directAutoFareInr} रुपये आहे (${formatDistance(directAutoKm, { lang })}).`
-            : lang === 'hi'
-              ? `पुणे आरटीए मीटर के अनुसार ऑटो का सही किराया ${directAutoFareInr} रुपये है (${formatDistance(directAutoKm, { lang })})।`
-              : `Official Pune RTA fair meter auto fare is ₹${directAutoFareInr} for ${formatDistance(directAutoKm, { lang })}.`;
-      }
-      await speakWithGeminiOrBrowser({
-        text: spoken,
-        lang,
-      });
-    } finally {
-      setSpeaking(false);
+  const isMetroAiVoiceActive = metroAiOpen || metroAiLiveActive || metroAiSpeaking;
+
+  const handleToggleMetroAiVoice = () => {
+    if (isMetroAiVoiceActive) {
+      stopActiveSpeech();
+      setMetroAiOpen(false);
+      setMetroAiMinimized(false);
+      setMetroAiLiveActive(false);
+      setMetroAiSpeaking(false);
+      showToast(
+        lang === 'mr'
+          ? 'मेट्रो AI थांबले — पुन्हा ऐकण्यासाठी आणि बोलण्यासाठी स्पीकरवर टॅप करा'
+          : lang === 'hi'
+            ? 'मेट्रो AI रुका — फिर से सुनने और बात करने के लिए स्पीकर पर टैप करें'
+            : 'Metro AI paused — tap speaker again to listen & talk'
+      );
+      return;
     }
+
+    stopActiveSpeech();
+    openMetroAiSession({
+      autoMic: true,
+      mode: 'plan',
+      minimized: true,
+    });
+    showToast(
+      lang === 'mr'
+        ? 'मेट्रो AI सुरू झाले — आता तुम्ही बोलू शकता'
+        : lang === 'hi'
+          ? 'मेट्रो AI शुरू हुआ — अब आप बात कर सकते हैं'
+          : 'Metro AI listening — you can talk now'
+    );
   };
 
   const handleSpeakFareInMarathi = async (amountInr: number, distKm: number) => {
@@ -530,11 +571,32 @@ export const TripPlanResult: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => void handleSpeak()}
-            aria-label={t.speakAloudBtn}
-            className="gt-icon-btn !bg-[var(--pink-soft)] !text-[var(--pink-active)] !border-[var(--pink-border-soft)]"
+            onClick={handleToggleMetroAiVoice}
+            aria-pressed={isMetroAiVoiceActive}
+            aria-label={
+              isMetroAiVoiceActive
+                ? lang === 'mr'
+                  ? 'मेट्रो AI आवाज थांबवा'
+                  : lang === 'hi'
+                    ? 'मेट्रो AI आवाज़ रोकें'
+                    : 'Pause Metro AI background voice'
+                : lang === 'mr'
+                  ? 'मेट्रो AI आवाज पुन्हा सुरू करा'
+                  : lang === 'hi'
+                    ? 'मेट्रो AI आवाज़ फिर से शुरू करें'
+                    : 'Resume Metro AI background voice'
+            }
+            className={`gt-icon-btn transition-all ${
+              isMetroAiVoiceActive
+                ? '!bg-[var(--pink-soft)] !text-[var(--pink-active)] !border-[var(--pink-border-soft)] ring-2 ring-[var(--pink)]/25'
+                : '!bg-[var(--cream)] !text-[var(--muted)] !border-[var(--line)]'
+            }`}
           >
-            <Volume2 className={`w-4 h-4 ${speaking ? 'animate-pulse' : ''}`} />
+            {isMetroAiVoiceActive ? (
+              <Volume2 className={`w-4 h-4 ${metroAiSpeaking || metroAiLiveActive ? 'animate-pulse' : ''}`} />
+            ) : (
+              <VolumeX className="w-4 h-4" />
+            )}
           </button>
         </div>
       </header>
@@ -630,7 +692,9 @@ export const TripPlanResult: React.FC = () => {
               }`}
             >
               {hasDirectBus && activeDirectBus
-                ? `${activeDirectBus.legs[0].routeNumber} · ₹${activeDirectBus.totalFareInr}`
+                ? activeDirectBusNumbers.length > 1
+                  ? `${activeDirectBusNumbers.length} Buses · ₹${activeDirectBus.totalFareInr}`
+                  : `${activeDirectBus.legs[0].routeNumber} · ₹${activeDirectBus.totalFareInr}`
                 : lang === 'mr'
                   ? 'नाही'
                   : lang === 'hi'
@@ -683,7 +747,7 @@ export const TripPlanResult: React.FC = () => {
             <span className="text-[10px] font-bold text-[var(--muted)] gt-num leading-tight truncate max-w-full">
               {directPrefersWalk
                 ? `${lang === 'mr' ? 'मोफत' : lang === 'hi' ? 'मुफ़्त' : 'Free'} · ~${directWalkMin}m`
-                : `₹${directAutoFareInr} · ~${directAutoMin}m`}
+                : `₹${directAutoFareInr} (${directAutoApproxMin}–${directAutoApproxMax})`}
             </span>
           </button>
         </div>
@@ -702,11 +766,17 @@ export const TripPlanResult: React.FC = () => {
               <div className="min-w-0">
                 <div className="text-xs font-extrabold text-[var(--ink)] leading-tight">
                   {activeDirectBus.kind === 'direct'
-                    ? lang === 'mr'
-                      ? `थेट बस ${activeDirectBus.legs[0].routeNumber} उपलब्ध (फक्त ₹${activeDirectBus.totalFareInr})`
-                      : lang === 'hi'
-                        ? `सीधी बस ${activeDirectBus.legs[0].routeNumber} उपलब्ध (सिर्फ ₹${activeDirectBus.totalFareInr})`
-                        : `Direct Bus ${activeDirectBus.legs[0].routeNumber} goes straight there (₹${activeDirectBus.totalFareInr})`
+                    ? activeDirectBusNumbers.length > 1
+                      ? lang === 'mr'
+                        ? `${activeDirectBusNumbers.length} थेट बसेस उपलब्ध: ${activeDirectBusNumbers.slice(0, 4).join(', ')}${activeDirectBusNumbers.length > 4 ? '…' : ''} (फक्त ₹${activeDirectBus.totalFareInr})`
+                        : lang === 'hi'
+                          ? `${activeDirectBusNumbers.length} सीधी बसें उपलब्ध: ${activeDirectBusNumbers.slice(0, 4).join(', ')}${activeDirectBusNumbers.length > 4 ? '…' : ''} (सिर्फ ₹${activeDirectBus.totalFareInr})`
+                          : `${activeDirectBusNumbers.length} Direct Buses: ${activeDirectBusNumbers.slice(0, 4).join(', ')}${activeDirectBusNumbers.length > 4 ? ` +${activeDirectBusNumbers.length - 4}` : ''} (₹${activeDirectBus.totalFareInr})`
+                      : lang === 'mr'
+                        ? `थेट बस ${activeDirectBus.legs[0].routeNumber} उपलब्ध (फक्त ₹${activeDirectBus.totalFareInr})`
+                        : lang === 'hi'
+                          ? `सीधी बस ${activeDirectBus.legs[0].routeNumber} उपलब्ध (सिर्फ ₹${activeDirectBus.totalFareInr})`
+                          : `Direct Bus ${activeDirectBus.legs[0].routeNumber} goes straight there (₹${activeDirectBus.totalFareInr})`
                     : lang === 'mr'
                       ? `PMPML बस ${activeDirectBus.legs[0].routeNumber} → ${activeDirectBus.legs[1]?.routeNumber ?? ''} उपलब्ध (₹${activeDirectBus.totalFareInr})`
                       : lang === 'hi'
@@ -716,10 +786,10 @@ export const TripPlanResult: React.FC = () => {
                 <div className="text-[11px] font-semibold text-[var(--muted)] truncate mt-0.5">
                   ~{activeDirectBus.totalDurationMin} min ·{' '}
                   {lang === 'mr'
-                    ? 'थेट बस पाहण्यासाठी टॅप करा'
+                    ? 'सर्व थेट बसेस पाहण्यासाठी टॅप करा'
                     : lang === 'hi'
-                      ? 'बस रूट देखने के लिए टैप करें'
-                      : 'Tap to compare without taking Metro'}
+                      ? 'सभी सीधी बसें देखने के लिए टैप करें'
+                      : 'Tap to see all direct buses without Metro'}
                 </div>
               </div>
             </div>
@@ -788,6 +858,11 @@ export const TripPlanResult: React.FC = () => {
               >
                 {activeKpiFare}
               </div>
+              {activeKpiFareSub && (
+                <div className="text-[9.5px] font-bold text-[var(--muted)] gt-num leading-tight mt-0.5">
+                  {activeKpiFareSub}
+                </div>
+              )}
             </div>
 
             <div className="px-2 py-2.5 text-center">
@@ -893,10 +968,14 @@ export const TripPlanResult: React.FC = () => {
               </div>
             ) : (
               <div className="relative pl-6 ml-3 border-l-2 border-[var(--line)] flex flex-col gap-3.5">
-                {/* STEP 1 — START / FIRST MILE */}
+                {/* STEP 1 — START / FIRST MILE (Strict <=350m Walk-Only; Bus/Auto beyond 350m) */}
                 <div className="relative">
                   <span className="absolute -left-[37px] top-0 w-7 h-7 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] border-2 border-[var(--white)] shadow-sm flex items-center justify-center">
-                    <Footprints className="w-3.5 h-3.5" />
+                    {firstMile?.walkOnly ? (
+                      <Footprints className="w-3.5 h-3.5" />
+                    ) : (
+                      <CarFront className="w-3.5 h-3.5" />
+                    )}
                   </span>
                   <div className="rounded-[14px] bg-[var(--cream)] border border-[var(--line)] px-3 py-2.5 space-y-2">
                     <div className="flex items-center justify-between gap-2">
@@ -935,33 +1014,38 @@ export const TripPlanResult: React.FC = () => {
                       </div>
                     ) : (
                       <div className="space-y-1.5">
-                        <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                          <div className="rounded-[10px] bg-[var(--white)] border border-[var(--line)] px-2.5 py-1.5 flex items-center justify-between">
-                            <span className="font-extrabold text-[var(--blue)] inline-flex items-center gap-1">
-                              <Footprints className="w-3 h-3" />
-                              <span>{lang === 'mr' ? 'चालत' : lang === 'hi' ? 'पैदल' : 'Walk'}</span>
+                        <div className={`grid ${firstMileWalkFeasible ? 'grid-cols-2' : 'grid-cols-1'} gap-1.5 text-[11px]`}>
+                          <div className="rounded-[10px] bg-[var(--yellow-soft)] border border-[var(--yellow)] px-2.5 py-1.5 flex items-center justify-between gap-2">
+                            <span className="font-extrabold text-[var(--ink)] inline-flex items-center gap-1">
+                              <CarFront className="w-3.5 h-3.5 text-[var(--ink)]" />
+                              <span>{lang === 'mr' ? 'योग्य रिक्षा' : lang === 'hi' ? 'सही ऑटो' : 'Fair Auto'}</span>
                             </span>
-                            <span className="font-bold text-[var(--ink)] gt-num">
-                              {firstMile ? `${firstMile.walkMin} min` : '5–8 min'}
+                            <span className="font-extrabold text-[var(--ink)] gt-num text-right">
+                              ₹{firstMileAutoInr}{' '}
+                              <span className="text-[10px] font-bold text-[var(--muted)]">
+                                (₹{firstMileAutoMin}–₹{firstMileAutoMax})
+                              </span>
                             </span>
                           </div>
 
-                          <div className="rounded-[10px] bg-[var(--yellow-soft)] border border-[var(--yellow)] px-2.5 py-1.5 flex items-center justify-between">
-                            <span className="font-extrabold text-[var(--ink)] inline-flex items-center gap-1">
-                              <CarFront className="w-3 h-3 text-[var(--ink)]" />
-                              <span>{lang === 'mr' ? 'रिक्षा' : lang === 'hi' ? 'ऑटो' : 'Auto'}</span>
-                            </span>
-                            <span className="font-extrabold text-[var(--ink)] gt-num">
-                              {firstMile ? `~₹${firstMile.estimatedAutoInr}` : '~₹30'}
-                            </span>
-                          </div>
+                          {firstMileWalkFeasible && firstMile && (
+                            <div className="rounded-[10px] bg-[var(--white)] border border-[var(--line)] px-2.5 py-1.5 flex items-center justify-between">
+                              <span className="font-extrabold text-[var(--blue)] inline-flex items-center gap-1">
+                                <Footprints className="w-3 h-3" />
+                                <span>{lang === 'mr' ? 'चालत' : lang === 'hi' ? 'पैदल' : 'Walk'}</span>
+                              </span>
+                              <span className="font-bold text-[var(--ink)] gt-num">
+                                ~{firstMile.walkMin} min
+                              </span>
+                            </div>
+                          )}
                         </div>
 
                         {firstMileBuses.length > 0 && (
                           <div className="rounded-[10px] bg-[var(--white)] border border-[var(--line)] px-2.5 py-1.5 flex flex-wrap items-center gap-1">
                             <span className="text-[10.5px] font-extrabold text-[var(--green)] inline-flex items-center gap-1 mr-1">
                               <BusFront className="w-3 h-3" />
-                              <span>PMPML</span>
+                              <span>PMPML (₹10)</span>
                             </span>
                             {firstMileBuses.map((b) => (
                               <span
@@ -1186,31 +1270,33 @@ export const TripPlanResult: React.FC = () => {
                         {structuredPlan?.destination?.name || plan.destination_station.name}
                       </div>
 
-                      {/* Inline Walk | PMPML Bus | Fair Auto Selector */}
-                      <div className="grid grid-cols-3 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleSelectLastMile('walk')}
-                          className={`min-h-[68px] rounded-[12px] border px-2 py-1.5 flex flex-col items-center justify-center gap-0.5 text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ink)] ${
-                            effectiveLastMileChoice === 'walk'
-                              ? 'bg-[var(--blue-soft)] border-[var(--blue)] ring-1 ring-[var(--blue)]'
-                              : 'bg-[var(--white)] border-[var(--line)]'
-                          }`}
-                        >
-                          <Footprints className="w-4 h-4 text-[var(--blue)]" />
-                          <span className="text-[11.5px] font-extrabold text-[var(--ink)]">
-                            {lang === 'mr' ? 'चालत' : lang === 'hi' ? 'पैदल' : 'Walk'}
-                          </span>
-                          <span className="text-[10.5px] font-bold text-[var(--muted)] gt-num">
-                            {formatDistance(walkExitKm, { lang, compact: true })}
-                          </span>
-                        </button>
+                      {/* Inline Mode Selector (Hide Walk when >1km; always show PMPML Bus & Fair Auto with ±₹20 range) */}
+                      <div className={`grid ${showLastMileWalkChoice ? 'grid-cols-3' : 'grid-cols-2'} gap-2`}>
+                        {showLastMileWalkChoice && (
+                          <button
+                            type="button"
+                            onClick={() => handleSelectLastMile('walk')}
+                            className={`min-h-[68px] rounded-[12px] border px-2 py-1.5 flex flex-col items-center justify-center gap-0.5 text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ink)] ${
+                              resolvedLastMileChoice === 'walk'
+                                ? 'bg-[var(--blue-soft)] border-[var(--blue)] ring-1 ring-[var(--blue)]'
+                                : 'bg-[var(--white)] border-[var(--line)]'
+                            }`}
+                          >
+                            <Footprints className="w-4 h-4 text-[var(--blue)]" />
+                            <span className="text-[11.5px] font-extrabold text-[var(--ink)]">
+                              {lang === 'mr' ? 'चालत' : lang === 'hi' ? 'पैदल' : 'Walk'}
+                            </span>
+                            <span className="text-[10.5px] font-bold text-[var(--muted)] gt-num">
+                              {formatDistance(walkExitKm, { lang, compact: true })}
+                            </span>
+                          </button>
+                        )}
 
                         <button
                           type="button"
                           onClick={() => handleSelectLastMile('bus')}
                           className={`min-h-[68px] rounded-[12px] border px-2 py-1.5 flex flex-col items-center justify-center gap-0.5 text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ink)] ${
-                            effectiveLastMileChoice === 'bus'
+                            resolvedLastMileChoice === 'bus'
                               ? 'bg-[var(--green-soft)] border-[var(--green)] ring-1 ring-[var(--green)]'
                               : 'bg-[var(--white)] border-[var(--line)]'
                           }`}
@@ -1234,7 +1320,7 @@ export const TripPlanResult: React.FC = () => {
                           type="button"
                           onClick={() => handleSelectLastMile('auto')}
                           className={`min-h-[68px] rounded-[12px] border px-2 py-1.5 flex flex-col items-center justify-center gap-0.5 text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ink)] ${
-                            effectiveLastMileChoice === 'auto'
+                            resolvedLastMileChoice === 'auto'
                               ? 'bg-[var(--yellow-soft)] border-[var(--yellow)] ring-2 ring-[var(--yellow)]'
                               : 'bg-[var(--yellow-soft)]/55 border-[var(--yellow)]/60'
                           }`}
@@ -1243,23 +1329,24 @@ export const TripPlanResult: React.FC = () => {
                           <span className="text-[11.5px] font-extrabold text-[var(--ink)]">
                             {lang === 'mr' ? 'योग्य रिक्षा' : lang === 'hi' ? 'सही ऑटो' : 'Fair Auto'}
                           </span>
-                          <span className="text-[10.5px] font-extrabold text-[var(--ink)] gt-num">
-                            ~₹{fareInr} meter
+                          <span className="text-[10.5px] font-extrabold text-[var(--ink)] gt-num leading-tight">
+                            ₹{fareInr} (₹{fareApproxMin}–{fareApproxMax})
                           </span>
                         </button>
                       </div>
 
                       <div className="rounded-[12px] bg-[var(--white)] border border-[var(--line)] px-3 py-2 text-xs font-semibold text-[var(--ink)] leading-snug gt-num space-y-1.5">
-                        {effectiveLastMileChoice === 'bus' && topBus ? (
+                        {resolvedLastMileChoice === 'bus' && topBus ? (
                           <div>
                             PMPML <strong>{topBus.routeNumber}</strong>: {topBus.boardingStopName} →{' '}
-                            <strong>{topBus.dropStopName}</strong> (~₹{topBus.estimatedFareInr} ·{' '}
+                            <strong>{topBus.dropStopName}</strong> (₹{topBus.estimatedFareInr} ·{' '}
                             {formatDistance(topBus.walkToDestinationKm, { lang })} walk).
                           </div>
-                        ) : effectiveLastMileChoice === 'auto' ? (
+                        ) : resolvedLastMileChoice === 'auto' ? (
                           <div className="space-y-2">
                             <div>
-                              Fair RTA meter: <strong>₹{fareInr}</strong> ({formatDistance(roadKm, { lang })} · ₹30 first 1.5 km + ₹20/km, +25% only 12AM–5AM).
+                              Fair RTA meter: <strong>₹{fareInr}</strong> · Approx range{' '}
+                              <strong>₹{fareApproxMin}–₹{fareApproxMax}</strong> ({formatDistance(roadKm, { lang })} · ₹30 first 1.5 km + ₹20/km, +25% only 12AM–5AM).
                             </div>
                             <button
                               type="button"
@@ -1375,15 +1462,23 @@ export const TripPlanResult: React.FC = () => {
               </div>
             ) : (
               <>
-                {/* Route Option Switcher Pills when multiple direct/transfer bus itineraries exist */}
+                {/* Route Option Switcher Pills when multiple direct/transfer stop groups exist */}
                 {directBusItineraries.length > 1 && (
                   <div className="flex flex-wrap gap-1.5">
                     {directBusItineraries.map((itin, idx) => {
                       const active = idx === safeBusIdx;
+                      const itinNums =
+                        itin.allRouteNumbers && itin.allRouteNumbers.length > 0
+                          ? itin.allRouteNumbers
+                          : itin.legs[0]?.allRouteNumbers && itin.legs[0].allRouteNumbers.length > 0
+                            ? itin.legs[0].allRouteNumbers
+                            : [itin.legs[0].routeNumber];
                       const label =
                         itin.kind === 'one_transfer' && itin.legs[1]
                           ? `${itin.legs[0].routeNumber} → ${itin.legs[1].routeNumber}`
-                          : `Bus ${itin.legs[0].routeNumber}`;
+                          : itinNums.length > 1
+                            ? `${itin.legs[0].boardingStopName} (${itinNums.length} buses)`
+                            : `Bus ${itinNums[0]}`;
                       return (
                         <button
                           key={`${itin.kind}-${itin.legs.map((l) => l.routeNumber).join('-')}-${idx}`}
@@ -1395,7 +1490,7 @@ export const TripPlanResult: React.FC = () => {
                               : 'bg-[var(--white)] text-[var(--ink)] border-[var(--line)] hover:bg-[var(--green-soft)]'
                           }`}
                         >
-                          {label} · ₹{itin.totalFareInr} · ~{itin.totalDurationMin}m
+                          {label} · ₹{itin.totalFareInr}
                         </button>
                       );
                     })}
@@ -1403,7 +1498,7 @@ export const TripPlanResult: React.FC = () => {
                 )}
 
                 <div className="relative pl-6 ml-3 border-l-2 border-[var(--line)] flex flex-col gap-3.5">
-                  {/* BUS STEP 1 — WALK TO BOARDING STOP */}
+                  {/* BUS STEP 1 — REACH BOARDING STOP */}
                   <div className="relative">
                     <span className="absolute -left-[37px] top-0 w-7 h-7 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] border-2 border-[var(--white)] shadow-sm flex items-center justify-center">
                       <Footprints className="w-3.5 h-3.5" />
@@ -1411,11 +1506,17 @@ export const TripPlanResult: React.FC = () => {
                     <div className="rounded-[14px] bg-[var(--cream)] border border-[var(--line)] px-3 py-2.5">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--blue)]">
-                          {lang === 'mr'
-                            ? 'थांब्यापर्यंत चालत जा'
-                            : lang === 'hi'
-                              ? 'बस स्टॉप तक पैदल जाएं'
-                              : 'Walk to Bus Stop'}
+                          {activeDirectBus.walkToFirstStopKm <= 0.35
+                            ? lang === 'mr'
+                              ? 'थांब्यापर्यंत चालत जा'
+                              : lang === 'hi'
+                                ? 'बस स्टॉप तक पैदल जाएं'
+                                : 'Walk to Bus Stop'
+                            : lang === 'mr'
+                              ? 'जवळचा बस थांबा'
+                              : lang === 'hi'
+                                ? 'नज़दीकी बस स्टॉप'
+                                : 'Nearest Bus Stop'}
                         </span>
                         <span className="text-[11px] font-extrabold text-[var(--ink)] gt-num">
                           {formatDistance(activeDirectBus.walkToFirstStopKm, { lang })} · ~
@@ -1428,15 +1529,21 @@ export const TripPlanResult: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* BUS STEP 2 — BOARD BUS LEG 1 */}
+                  {/* BUS STEP 2 — BOARD ANY MATCHING DIRECT PMPML BUS (GROUPED CHIPS) */}
                   <div className="relative">
                     <span className="absolute -left-[37px] top-0 w-7 h-7 rounded-full bg-[var(--green)] text-[var(--white)] border-2 border-[var(--white)] shadow-sm flex items-center justify-center">
                       <BusFront className="w-3.5 h-3.5" />
                     </span>
-                    <div className="rounded-[14px] bg-[var(--green-soft)] border border-[var(--green)]/35 px-3 py-2.5 space-y-1.5">
+                    <div className="rounded-[14px] bg-[var(--green-soft)] border border-[var(--green)]/35 px-3 py-2.5 space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <span className="px-2 py-0.5 rounded-md bg-[var(--green)] text-[var(--white)] text-[11px] font-extrabold gt-num">
-                          PMPML {activeDirectBus.legs[0].routeNumber}
+                          {activeDirectBusNumbers.length > 1
+                            ? lang === 'mr'
+                              ? `${activeDirectBusNumbers.length} थेट PMPML बसेस`
+                              : lang === 'hi'
+                                ? `${activeDirectBusNumbers.length} सीधी PMPML बसें`
+                                : `${activeDirectBusNumbers.length} Direct PMPML Buses`
+                            : `PMPML ${activeDirectBus.legs[0].routeNumber}`}
                         </span>
                         <span className="text-[11px] font-extrabold text-[var(--ink)] gt-num">
                           {activeDirectBus.legs[0].stopsCount} stops · ~{activeDirectBus.legs[0].estimatedRideMin} min · ₹
@@ -1446,9 +1553,31 @@ export const TripPlanResult: React.FC = () => {
                       <div className="text-xs font-extrabold text-[var(--ink)]">
                         {activeDirectBus.legs[0].boardingStopName} → {activeDirectBus.legs[0].dropStopName}
                       </div>
+
+                      {/* All Matching PMPML Bus Numbers as Scannable Chips */}
+                      <div className="rounded-[10px] bg-[var(--white)] border border-[var(--green)]/25 p-2 space-y-1.5">
+                        <div className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--green)]">
+                          {lang === 'mr'
+                            ? 'यापैकी कोणतीही बस पकडा'
+                            : lang === 'hi'
+                              ? 'इनमें से कोई भी बस पकड़ें'
+                              : 'Board any of these buses'}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {activeDirectBusNumbers.map((num) => (
+                            <span
+                              key={num}
+                              className="px-2 py-0.5 rounded-md bg-[var(--green-soft)] text-[var(--green)] border border-[var(--green)]/30 text-[11px] font-extrabold gt-num"
+                            >
+                              {num}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+
                       <div className="text-[11px] font-semibold text-[var(--muted)]">
                         {activeDirectBus.legs[0].frequencyText}
-                        {activeDirectBus.legs[0].isAc ? ' · AC / e-Bus' : ''}
+                        {activeDirectBus.legs[0].isAc ? ' · AC / e-Bus (Same PMPML fare)' : ''}
                       </div>
                     </div>
                   </div>
@@ -1504,7 +1633,7 @@ export const TripPlanResult: React.FC = () => {
                     </>
                   )}
 
-                  {/* BUS STEP 3 — WALK TO DESTINATION */}
+                  {/* BUS STEP 3 — REACH DESTINATION */}
                   <div className="relative">
                     <span className="absolute -left-[37px] top-0 w-7 h-7 rounded-full bg-[var(--pink)] text-[var(--white)] border-2 border-[var(--white)] shadow-sm flex items-center justify-center">
                       <Flag className="w-3.5 h-3.5" />
@@ -1512,11 +1641,17 @@ export const TripPlanResult: React.FC = () => {
                     <div className="rounded-[14px] bg-[var(--pink-soft)]/50 border border-[var(--pink)]/25 px-3 py-2.5">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--pink)]">
-                          {lang === 'mr'
-                            ? 'थांब्यावरून चालत जा'
-                            : lang === 'hi'
-                              ? 'स्टॉप से पैदल पहुंचें'
-                              : 'Walk to Destination'}
+                          {activeDirectBus.walkFromLastStopKm <= 0.35
+                            ? lang === 'mr'
+                              ? 'थांब्यावरून चालत जा'
+                              : lang === 'hi'
+                                ? 'स्टॉप से पैदल पहुंचें'
+                                : 'Walk to Destination'
+                            : lang === 'mr'
+                              ? 'शेवटचे अंतर'
+                              : lang === 'hi'
+                                ? 'अंतिम दूरी'
+                                : 'Reach Destination'}
                         </span>
                         <span className="text-[11px] font-extrabold text-[var(--ink)] gt-num">
                           {formatDistance(activeDirectBus.walkFromLastStopKm, { lang })} · ~
@@ -1532,10 +1667,10 @@ export const TripPlanResult: React.FC = () => {
 
                 <div className="rounded-[12px] bg-[var(--cream)] border border-[var(--line)] px-3 py-2 text-[11px] font-semibold text-[var(--muted)] leading-snug">
                   {lang === 'mr'
-                    ? 'कंडक्टरकडे UPI किंवा रोख तिकीट काढा. पीक वेळेत बस दर ५–१५ मिनिटांनी येतात.'
+                    ? 'PMPML अधिकृत तिकीट दर: ०–५ किमी ₹१०, ५–१० किमी ₹२० (साधी व AC बस समान दर). कंडक्टरकडे UPI किंवा रोख तिकीट काढा.'
                     : lang === 'hi'
-                      ? 'कंडक्टर को UPI या नकद किराया दें। व्यस्त समय में बस हर 5–15 मिनट में मिलती हैं।'
-                      : 'Pay conductor via UPI or cash inside the bus. Buses run roughly every 5–15 min in peak hours.'}
+                      ? 'PMPML आधिकारिक किराया: 0–5 किमी ₹10, 5–10 किमी ₹20 (साधारण और AC बस समान दर)। कंडक्टर को UPI या नकद दें।'
+                      : 'Official PMPML fare: ₹10 (0–5 km), ₹20 (5–10 km), uniform across regular & AC/e-Buses. Pay conductor via UPI or cash.'}
                 </div>
               </>
             )}
@@ -1553,65 +1688,61 @@ export const TripPlanResult: React.FC = () => {
           >
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-xs font-extrabold uppercase tracking-wider text-[var(--muted)] m-0">
-                {lang === 'mr'
-                  ? 'थेट चालत आणि योग्य रिक्षा पर्याय'
-                  : lang === 'hi'
-                    ? 'सीधा पैदल और सही ऑटो विकल्प'
-                    : 'Direct Walk & Pune RTA Fair Auto'}
+                {directPrefersWalk
+                  ? lang === 'mr'
+                    ? 'थेट चालत आणि योग्य रिक्षा पर्याय'
+                    : lang === 'hi'
+                      ? 'सीधा पैदल और सही ऑटो विकल्प'
+                      : 'Direct Walk & Pune RTA Fair Auto'
+                  : lang === 'mr'
+                    ? 'पुणे आरटीए योग्य रिक्षा भाडे'
+                    : lang === 'hi'
+                      ? 'पुणे आरटीए सही ऑटो किराया'
+                      : 'Direct Pune RTA Fair Meter Auto'}
               </h2>
             </div>
 
-            {/* Direct Pedestrian Walk Card */}
-            <div
-              className={`rounded-[16px] border p-3.5 space-y-2 ${
-                directPrefersWalk
-                  ? 'bg-[var(--blue-soft)]/75 border-[var(--blue)] ring-1 ring-[var(--blue)]'
-                  : 'bg-[var(--cream)] border-[var(--line)]'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[var(--blue)]">
-                  <Footprints className="w-4 h-4" />
-                  <span>
-                    {lang === 'mr'
-                      ? 'थेट चालत मार्ग'
-                      : lang === 'hi'
-                        ? 'सीधा पैदल मार्ग'
-                        : 'Direct Walk'}
+            {/* Direct Pedestrian Walk Card (Shown FIRST only when <=350m; hidden when >1km) */}
+            {showDirectWalkCard && directPrefersWalk && (
+              <div className="rounded-[16px] border p-3.5 space-y-2 bg-[var(--blue-soft)]/75 border-[var(--blue)] ring-1 ring-[var(--blue)]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[var(--blue)]">
+                    <Footprints className="w-4 h-4" />
+                    <span>
+                      {lang === 'mr'
+                        ? 'थेट चालत मार्ग'
+                        : lang === 'hi'
+                          ? 'सीधा पैदल मार्ग'
+                          : 'Direct Walk'}
+                    </span>
                   </span>
-                </span>
-                <span className="px-2.5 py-0.5 rounded-full bg-[var(--blue)] text-[var(--white)] text-[11px] font-extrabold gt-num">
-                  {lang === 'mr' ? 'मोफत' : lang === 'hi' ? 'मुफ़्त' : 'Free'} · ~{directWalkMin} min
-                </span>
-              </div>
+                  <span className="px-2.5 py-0.5 rounded-full bg-[var(--blue)] text-[var(--white)] text-[11px] font-extrabold gt-num">
+                    {lang === 'mr' ? 'मोफत' : lang === 'hi' ? 'मुफ़्त' : 'Free'} · ~{directWalkMin} min
+                  </span>
+                </div>
 
-              <div className="text-xs font-extrabold text-[var(--ink)]">
-                {structuredPlan?.origin?.label || plan.origin_station.name} →{' '}
-                {structuredPlan?.destination?.name || plan.destination_station.name} (
-                {formatDistance(directWalkKm, { lang })})
-              </div>
+                <div className="text-xs font-extrabold text-[var(--ink)]">
+                  {structuredPlan?.origin?.label || plan.origin_station.name} →{' '}
+                  {structuredPlan?.destination?.name || plan.destination_station.name} (
+                  {formatDistance(directWalkKm, { lang })})
+                </div>
 
-              <div className="text-[11.5px] font-semibold text-[var(--muted)] leading-snug">
-                {directAutoWalk?.walk.guidanceNote ||
-                  (directPrefersWalk
-                    ? lang === 'mr'
-                      ? 'जवळचे अंतर आहे — चालत जाणे सर्वात सोपे आणि जलद आहे.'
+                <div className="text-[11.5px] font-semibold text-[var(--muted)] leading-snug">
+                  {directAutoWalk?.walk.guidanceNote ||
+                    (lang === 'mr'
+                      ? '३५० मीटरच्या आतच आहे — चालत जाणे सर्वात सोपे आणि जलद आहे.'
                       : lang === 'hi'
-                        ? 'दूरी कम है — पैदल जाना सबसे आसान और तेज़ है।'
-                        : 'Short distance — walking is the quickest, zero-wait way to get there.'
-                    : lang === 'mr'
-                      ? 'चालत मार्ग उपलब्ध आहे, पण अंतर जास्त असल्याने रिक्षा किंवा बस अधिक आरामदायी ठरेल.'
-                      : lang === 'hi'
-                        ? 'पैदल रास्ता उपलब्ध है, लेकिन दूरी के कारण ऑटो या बस ज़्यादा आरामदायक होगी।'
-                        : 'Pedestrian path available, though auto or bus is more comfortable at this distance.')}
+                        ? '350 मीटर के भीतर है — पैदल जाना सबसे आसान और तेज़ है।'
+                        : 'Under 350 m — walking is the quickest, zero-wait way to get there.')}
+                </div>
               </div>
-            </div>
+            )}
 
-            {/* Official Pune RTA Fair Meter Auto Card */}
+            {/* Official Pune RTA Fair Meter Auto Card (with Exact Meter + ±₹20 Approx Range Floored at ₹30) */}
             <div className="rounded-[16px] bg-[var(--yellow-soft)] border border-[var(--yellow)] overflow-hidden">
-              <div className="bg-[var(--yellow)] px-3.5 py-2 flex items-center justify-between gap-2">
+              <div className="bg-[var(--yellow)] px-3.5 py-2.5 flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[var(--ink)]">
-                  <CarFront className="w-4 h-4" />
+                  <CarFront className="w-4 h-4 shrink-0" />
                   <span>
                     {lang === 'mr'
                       ? `₹${directAutoFareInr} योग्य मीटर भाडे`
@@ -1620,12 +1751,26 @@ export const TripPlanResult: React.FC = () => {
                         : `₹${directAutoFareInr} Fair Meter Fare`}
                   </span>
                 </span>
-                <span className="text-[11px] font-extrabold text-[var(--ink)] gt-num">
+                <span className="text-[11px] font-extrabold text-[var(--ink)] gt-num shrink-0">
                   {formatDistance(directAutoKm, { lang })} · ~{directAutoMin} min
                 </span>
               </div>
 
               <div className="p-3.5 space-y-2.5 bg-[var(--white)]">
+                {/* Explicit Approx Range Box (Calculated ± ₹20, floored at ₹30 RTA min) */}
+                <div className="rounded-[12px] bg-[var(--yellow-soft)] border border-[var(--yellow)] px-3 py-2 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-[var(--ink)]">
+                    {lang === 'mr'
+                      ? 'अंदाजे रिक्षा खर्च (±₹२० फरक)'
+                      : lang === 'hi'
+                        ? 'अनुमानित ऑटो खर्च (±₹20 अंतर)'
+                        : 'Approx Auto Cost (±₹20 buffer)'}
+                  </span>
+                  <span className="text-sm font-extrabold text-[var(--ink)] gt-num shrink-0">
+                    ₹{directAutoApproxMin}–₹{directAutoApproxMax}
+                  </span>
+                </div>
+
                 <div className="text-xs font-semibold text-[var(--ink)] leading-snug">
                   {directAutoWalk?.auto.nightRuleNote ||
                     'Pune RTA official meter: ₹30 first 1.5 km, ₹20/km after, +25% night surcharge only 12AM–5AM.'}
@@ -1641,6 +1786,34 @@ export const TripPlanResult: React.FC = () => {
                 </button>
               </div>
             </div>
+
+            {/* Secondary Walk Option (only shown if 350m–1.0km; never shown for long 3–5km rides) */}
+            {showDirectWalkCard && !directPrefersWalk && (
+              <div className="rounded-[16px] border p-3.5 space-y-1.5 bg-[var(--cream)] border-[var(--line)]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[var(--blue)]">
+                    <Footprints className="w-4 h-4" />
+                    <span>
+                      {lang === 'mr'
+                        ? 'चालत पर्याय'
+                        : lang === 'hi'
+                          ? 'पैदल विकल्प'
+                          : 'Optional Walk'}
+                    </span>
+                  </span>
+                  <span className="text-xs font-extrabold text-[var(--ink)] gt-num">
+                    {formatDistance(directWalkKm, { lang })} · ~{directWalkMin} min
+                  </span>
+                </div>
+                <div className="text-[11px] font-semibold text-[var(--muted)] leading-snug">
+                  {lang === 'mr'
+                    ? 'अंतर ३५० मीटरपेक्षा जास्त असल्याने रिक्षा किंवा बस अधिक सोयीची ठरेल.'
+                    : lang === 'hi'
+                      ? 'दूरी 350 मीटर से ज़्यादा है, इसलिए ऑटो या बस ज़्यादा आरामदायक होगी।'
+                      : 'Over 350 m — Auto or PMPML bus is more comfortable, though walkable.'}
+                </div>
+              </div>
+            )}
           </section>
         )}
 

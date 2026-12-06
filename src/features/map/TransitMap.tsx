@@ -7,13 +7,14 @@ import {
   useAdvancedMarkerRef,
   useMap,
 } from '@vis.gl/react-google-maps';
-import { AlertTriangle, MapPin, TrainFront } from 'lucide-react';
+import { AlertTriangle, Bus, MapPin, TrainFront } from 'lucide-react';
 import type { LiveTrainVehicleItem, MapTypeOption } from '../../context/AppContext';
 import type { Lang } from '../../data/i18n';
 import type {
   LivePmpmlBus,
   MapLinePayload,
   MapViewportBounds,
+  PmpmlMapStop,
   PmpmlRouteDetail,
 } from '../../lib/transitApi';
 import { readTokenColor } from '../../lib/tokens';
@@ -51,6 +52,10 @@ interface Props {
   selectedLiveTrain?: LiveTrainVehicleItem | null;
   onSelectTrain?: (train: LiveTrainVehicleItem | null) => void;
   selectedBusRoute?: PmpmlRouteDetail | null;
+  pmpmlMapStops?: PmpmlMapStop[];
+  selectedBusStop?: PmpmlMapStop | null;
+  onSelectBusStop?: (stop: PmpmlMapStop | null) => void;
+  onMapBackgroundClick?: () => void;
   focusedStreetPoint?: { lat: number; lng: number; label: string } | null;
   onSelectFocusedPlace?: () => void;
   stationFocusNonce?: number;
@@ -777,6 +782,7 @@ const CanvasVehiclesOverlay: React.FC<{
   showOnlyLiveBuses: boolean;
   onHitBus: (bus: LivePmpmlBus) => void;
   onHitTrain: (train: LiveTrainVehicleItem) => void;
+  onBackgroundClick?: () => void;
 }> = ({
   lines,
   lang,
@@ -787,6 +793,7 @@ const CanvasVehiclesOverlay: React.FC<{
   showOnlyLiveBuses,
   onHitBus,
   onHitTrain,
+  onBackgroundClick,
 }) => {
   const map = useMap();
 
@@ -810,6 +817,7 @@ const CanvasVehiclesOverlay: React.FC<{
     showOnlyLiveBuses,
     onHitBus,
     onHitTrain,
+    onBackgroundClick,
   });
   dataRef.current = {
     indexedTracks,
@@ -821,6 +829,7 @@ const CanvasVehiclesOverlay: React.FC<{
     showOnlyLiveBuses,
     onHitBus,
     onHitTrain,
+    onBackgroundClick,
   };
 
   const busMotionRef = useRef<Map<string, BusMotionState>>(new Map());
@@ -1677,6 +1686,8 @@ const CanvasVehiclesOverlay: React.FC<{
     const onPointerUp = (e: PointerEvent) => {
       if (performance.now() - downAt > 480) return;
       if (Math.hypot(e.clientX - downX, e.clientY - downY) > 12) return;
+      const targetEl = e.target as HTMLElement | null;
+      if (targetEl?.closest?.('[data-gt-marker="true"]')) return;
       const rect = mapDiv.getBoundingClientRect();
       const px = e.clientX - rect.left;
       const py = e.clientY - rect.top;
@@ -1691,7 +1702,12 @@ const CanvasVehiclesOverlay: React.FC<{
       if (!projection) return;
       const clickPt = projection.fromLatLngToContainerPixel(ev.latLng);
       if (!clickPt) return;
-      resolveHitAtContainerPoint(clickPt.x, clickPt.y);
+      const nowClick = performance.now();
+      if (nowClick - lastHitHandledMs < 240) return;
+      const hit = resolveHitAtContainerPoint(clickPt.x, clickPt.y);
+      if (!hit) {
+        dataRef.current.onBackgroundClick?.();
+      }
     });
 
     return () => {
@@ -1996,39 +2012,10 @@ function RoutePolylinesLayer({
     const aquaColor = readTokenColor('--aqua-line') || readTokenColor('--blue');
     const aquaActiveColor = readTokenColor('--aqua-line-active') || aquaColor;
     const navBlueColor = readTokenColor('--nav-blue') || readTokenColor('--blue');
-    const greenColor = readTokenColor('--green') || readTokenColor('--color-senior-green');
     const whiteColor = readTokenColor('--white') || 'rgb(255, 255, 255)';
 
     const lineActiveColorFor = (lineId: 'pink' | 'purple' | 'aqua') =>
       lineId === 'purple' ? violetActiveColor : lineId === 'aqua' ? aquaActiveColor : pinkActiveColor;
-
-    const pushDottedWalk = (path: LatLng[], zIndex: number) => {
-      if (path.length < 2) return;
-      created.push(
-        new google.maps.Polyline({
-          map,
-          path,
-          strokeColor: navBlueColor,
-          strokeOpacity: 0,
-          strokeWeight: 4.5,
-          zIndex,
-          icons: [
-            {
-              icon: {
-                path: google.maps.SymbolPath.CIRCLE,
-                fillColor: navBlueColor,
-                fillOpacity: 0.95,
-                strokeColor: whiteColor,
-                strokeWeight: 1,
-                scale: 3.1,
-              },
-              offset: '0',
-              repeat: '12px',
-            },
-          ],
-        })
-      );
-    };
 
     const pushSolidRoad = (path: LatLng[], color: string, zIndex: number) => {
       if (path.length < 2) return;
@@ -2037,8 +2024,8 @@ function RoutePolylinesLayer({
           map,
           path,
           strokeColor: whiteColor,
-          strokeWeight: 8.5,
-          strokeOpacity: 0.92,
+          strokeWeight: 9,
+          strokeOpacity: 0.94,
           zIndex: zIndex - 1,
         })
       );
@@ -2047,8 +2034,8 @@ function RoutePolylinesLayer({
           map,
           path,
           strokeColor: color,
-          strokeWeight: 5.5,
-          strokeOpacity: 0.97,
+          strokeWeight: 5.8,
+          strokeOpacity: 0.98,
           zIndex,
         })
       );
@@ -2080,17 +2067,17 @@ function RoutePolylinesLayer({
       );
     }
 
-    // 2. Selected live PMPML bus GTFS route trace (when tapping a bus on map)
+    // 2. Selected live PMPML bus GTFS route trace (unified Google Maps solid dark blue)
     if (selectedBusRoute && selectedBusRoute.polyline.length >= 2) {
-      pushSolidRoad(selectedBusRoute.polyline, greenColor, 26);
+      pushSolidRoad(selectedBusRoute.polyline, navBlueColor, 26);
     }
 
-    // 3. Strictly ONE chosen active route path (zero conflicting dashed + solid dual paths!)
+    // 3. Strictly ONE chosen active route path in unified Google Maps solid dark blue (zero dotted or green lines!)
     if (activeRoute) {
       if (pathSpec.firstMileRoad) {
         pushSolidRoad(pathSpec.firstMileRoad, navBlueColor, 30);
       } else if (pathSpec.firstMileWalk) {
-        pushDottedWalk(pathSpec.firstMileWalk, 30);
+        pushSolidRoad(pathSpec.firstMileWalk, navBlueColor, 30);
       }
 
       for (const seg of pathSpec.metroSegments) {
@@ -2118,13 +2105,13 @@ function RoutePolylinesLayer({
       }
 
       for (const busPath of pathSpec.busCorridorPaths) {
-        pushSolidRoad(busPath, greenColor, 31);
+        pushSolidRoad(busPath, navBlueColor, 31);
       }
 
       if (pathSpec.finalRoad) {
         pushSolidRoad(pathSpec.finalRoad, navBlueColor, 29);
       } else if (pathSpec.finalWalk) {
-        pushDottedWalk(pathSpec.finalWalk, 33);
+        pushSolidRoad(pathSpec.finalWalk, navBlueColor, 33);
       }
     }
 
@@ -2302,6 +2289,10 @@ export const TransitMap: React.FC<Props> = ({
   selectedLiveTrain = null,
   onSelectTrain,
   selectedBusRoute = null,
+  pmpmlMapStops = [],
+  selectedBusStop = null,
+  onSelectBusStop,
+  onMapBackgroundClick,
   focusedStreetPoint = null,
   onSelectFocusedPlace,
   stationFocusNonce = 0,
@@ -2733,6 +2724,7 @@ export const TransitMap: React.FC<Props> = ({
                     }}
                   >
                     <div
+                      data-gt-marker="true"
                       className={`rounded-full transition-transform ${
                         isRouteStop
                           ? `w-5 h-5 ${bgClass} border-[3px] border-[var(--white)] ring-2 ring-[var(--ink)] shadow-md`
@@ -2748,6 +2740,42 @@ export const TransitMap: React.FC<Props> = ({
               })
             )}
 
+          {/* 1b. Zoomed-In Official PMPML Bus Stops (Both Outgoing & Incoming Road Sides) */}
+          {pmpmlMapStops.length > 0 &&
+            pmpmlMapStops.map((stop) => {
+              const isSelectedStop = selectedBusStop?.id === stop.id;
+              return (
+                <TransitMapMarker
+                  key={`pmpml-stop-${stop.id}`}
+                  position={{ lat: stop.lat, lng: stop.lng }}
+                  zIndex={isSelectedStop ? 48 : 20}
+                  title={stop.name}
+                  useAdvancedMarker={useAdvancedMarkers}
+                  onClickWithAnchor={() => {
+                    onSelectBusStop?.(isSelectedStop ? null : stop);
+                  }}
+                >
+                  <div
+                    data-gt-marker="true"
+                    className="w-7 h-7 flex items-center justify-center cursor-pointer"
+                  >
+                    <div
+                      className={`rounded-full flex items-center justify-center transition-transform ${
+                        isSelectedStop
+                          ? 'w-6 h-6 bg-[var(--ink)] border-2 border-[var(--white)] ring-2 ring-[var(--nav-blue)] shadow-md scale-110'
+                          : 'w-5 h-5 bg-[var(--muted)] border-[1.5px] border-[var(--white)] shadow-sm hover:scale-110'
+                      }`}
+                    >
+                      <Bus
+                        className={isSelectedStop ? 'w-3.5 h-3.5 text-[var(--white)]' : 'w-3 h-3 text-[var(--white)]'}
+                        strokeWidth={2.4}
+                      />
+                    </div>
+                  </div>
+                </TransitMapMarker>
+              );
+            })}
+
           {/* 2. Single 60fps Canvas Layer in floatPane (ABOVE all polylines) for Isometric 3D Buses & Metro Trains */}
           <CanvasVehiclesOverlay
             lines={lines}
@@ -2759,6 +2787,7 @@ export const TransitMap: React.FC<Props> = ({
             showOnlyLiveBuses={showOnlyLiveBuses}
             onHitBus={handleHitBus}
             onHitTrain={handleHitTrain}
+            onBackgroundClick={onMapBackgroundClick}
           />
 
           {/* 3. Selected PMPML Bus Route Stops */}
@@ -2770,8 +2799,19 @@ export const TransitMap: React.FC<Props> = ({
                 zIndex={27}
                 title={stop.name}
                 useAdvancedMarker={useAdvancedMarkers}
+                onClickWithAnchor={() => {
+                  onSelectBusStop?.({
+                    id: stop.id,
+                    name: stop.name,
+                    lat: stop.lat,
+                    lng: stop.lng,
+                  });
+                }}
               >
-                <div className="w-2.5 h-2.5 rounded-full bg-[var(--white)] border-2 border-[var(--green)] shadow-sm" />
+                <div
+                  data-gt-marker="true"
+                  className="w-3 h-3 rounded-full bg-[var(--white)] border-2 border-[var(--nav-blue)] shadow-sm"
+                />
               </TransitMapMarker>
             ))}
 
@@ -2855,17 +2895,22 @@ export const TransitMap: React.FC<Props> = ({
             </TransitMapMarker>
           )}
 
-          {/* 6. Active Bus Stop Markers (ONLY shown when Bus mode or Direct Bus tab is active — zero stray yellow dots!) */}
+          {/* 6. Active Bus Stop Markers (Unified dark blue pins for Bus mode or Direct Bus tab) */}
           {effectiveTopMode === 'direct_bus' && activeDirectBus && (
             <>
               <TransitMapMarker
                 position={activeDirectBus.legs[0].boardingStopCoords}
                 zIndex={52}
-                title={`Board Bus ${activeDirectBus.legs[0].routeNumber}: ${activeDirectBus.legs[0].boardingStopName}`}
+                title={activeDirectBus.legs[0].boardingStopName}
                 useAdvancedMarker={useAdvancedMarkers}
               >
-                <div className="px-1.5 py-0.5 rounded-full bg-[var(--green)] text-[var(--white)] border-2 border-[var(--white)] shadow-sm text-[9.5px] font-extrabold whitespace-nowrap">
-                  Bus {activeDirectBus.legs[0].routeNumber}
+                <div
+                  data-gt-marker="true"
+                  className="px-2 py-0.5 rounded-full bg-[var(--nav-blue)] text-[var(--white)] border-2 border-[var(--white)] shadow-sm text-[9.5px] font-extrabold whitespace-nowrap"
+                >
+                  {activeDirectBus.allRouteNumbers && activeDirectBus.allRouteNumbers.length > 1
+                    ? `Bus ${activeDirectBus.allRouteNumbers[0]} +${activeDirectBus.allRouteNumbers.length - 1}`
+                    : `Bus ${activeDirectBus.legs[0].routeNumber}`}
                 </div>
               </TransitMapMarker>
 
@@ -2873,10 +2918,13 @@ export const TransitMap: React.FC<Props> = ({
                 <TransitMapMarker
                   position={activeDirectBus.transferStopCoords}
                   zIndex={54}
-                  title={`Switch to Bus ${activeDirectBus.legs[1]?.routeNumber}: ${activeDirectBus.transferStopName}`}
+                  title={activeDirectBus.transferStopName}
                   useAdvancedMarker={useAdvancedMarkers}
                 >
-                  <div className="px-1.5 py-0.5 rounded-full bg-[var(--yellow)] text-[var(--ink)] border-2 border-[var(--ink)] shadow-sm text-[9.5px] font-extrabold whitespace-nowrap">
+                  <div
+                    data-gt-marker="true"
+                    className="px-1.5 py-0.5 rounded-full bg-[var(--yellow)] text-[var(--ink)] border-2 border-[var(--ink)] shadow-sm text-[9.5px] font-extrabold whitespace-nowrap"
+                  >
                     Switch → {activeDirectBus.legs[1]?.routeNumber}
                   </div>
                 </TransitMapMarker>
@@ -2890,10 +2938,13 @@ export const TransitMap: React.FC<Props> = ({
                   <TransitMapMarker
                     position={activeDirectBus.legs[activeDirectBus.legs.length - 1].dropStopCoords}
                     zIndex={52}
-                    title={`Get off at: ${activeDirectBus.legs[activeDirectBus.legs.length - 1].dropStopName}`}
+                    title={activeDirectBus.legs[activeDirectBus.legs.length - 1].dropStopName}
                     useAdvancedMarker={useAdvancedMarkers}
                   >
-                    <div className="w-3.5 h-3.5 rounded-full bg-[var(--green)] border-2 border-[var(--white)] shadow-sm" />
+                    <div
+                      data-gt-marker="true"
+                      className="w-3.5 h-3.5 rounded-full bg-[var(--nav-blue)] border-2 border-[var(--white)] shadow-sm"
+                    />
                   </TransitMapMarker>
                 )}
             </>
@@ -2907,10 +2958,13 @@ export const TransitMap: React.FC<Props> = ({
               <TransitMapMarker
                 position={topBus.dropStopCoords}
                 zIndex={52}
-                title={`Bus ${topBus.routeNumber} Drop: ${topBus.dropStopName}`}
+                title={topBus.dropStopName}
                 useAdvancedMarker={useAdvancedMarkers}
               >
-                <div className="w-3.5 h-3.5 rounded-full bg-[var(--green)] border-2 border-[var(--white)] shadow-sm" />
+                <div
+                  data-gt-marker="true"
+                  className="w-3.5 h-3.5 rounded-full bg-[var(--nav-blue)] border-2 border-[var(--white)] shadow-sm"
+                />
               </TransitMapMarker>
             )}
 

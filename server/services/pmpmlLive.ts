@@ -108,20 +108,23 @@ interface PrevBusTelemetry {
 const prevLiveBusTelemetry = new Map<string, PrevBusTelemetry>();
 
 /**
- * Official Pune PMPML non-AC / general stage fare calculator:
- *   <= 2 km: ₹10 | <= 5 km: ₹15 | <= 10 km: ₹20 | <= 15 km: ₹25 | <= 20 km: ₹30 | <= 30 km: ₹40 | >30 km: ₹50
+ * Official Pune PMPML 11-stage unified distance fare matrix (Non-AC, Regular & AC/e-Bus uniform pricing):
+ *   0–5 km: ₹10 | 5.1–10 km: ₹20 | 10.1–15 km: ₹30 | 15.1–20 km: ₹40 | 20.1–25 km: ₹50
+ *   25.1–30 km: ₹60 | 30.1–40 km: ₹70 | 40.1–50 km: ₹80 | 50.1–60 km: ₹90 | 60.1–70 km: ₹100 | 70+ km: ₹120
  */
-export function calculatePmpmlStageFare(distanceKm: number, isAc = false): number {
-  const km = Math.max(0.5, Number.isFinite(distanceKm) ? distanceKm : 2);
-  let fare = 10;
-  if (km <= 2) fare = 10;
-  else if (km <= 5) fare = 15;
-  else if (km <= 10) fare = 20;
-  else if (km <= 15) fare = 25;
-  else if (km <= 20) fare = 30;
-  else if (km <= 30) fare = 40;
-  else fare = 50;
-  return isAc ? fare + 10 : fare;
+export function calculatePmpmlStageFare(distanceKm: number, _isAc = false): number {
+  const km = Math.max(0.1, Number.isFinite(distanceKm) ? distanceKm : 2);
+  if (km <= 5) return 10;
+  if (km <= 10) return 20;
+  if (km <= 15) return 30;
+  if (km <= 20) return 40;
+  if (km <= 25) return 50;
+  if (km <= 30) return 60;
+  if (km <= 40) return 70;
+  if (km <= 50) return 80;
+  if (km <= 60) return 90;
+  if (km <= 70) return 100;
+  return 120;
 }
 
 function hashString(input: string): number {
@@ -818,4 +821,68 @@ export function getPmpmlRouteDetail(routeIdOrNumber: string): PmpmlRouteDetail |
     stops,
     shape: matched.shape,
   };
+}
+
+export interface PmpmlMapStop {
+  id: string;
+  name: string;
+  lat: number;
+  lng: number;
+}
+
+let cachedAllMapStops: PmpmlMapStop[] | null = null;
+
+/**
+ * Returns official PMPML GTFS bus stops (both outgoing & incoming road sides)
+ * inside the active zoomed-in map viewport. Uses official PMPML stop names and exact coordinates.
+ */
+export function getPmpmlStopsInBounds(
+  bounds: MapViewportBounds,
+  limit = 220
+): PmpmlMapStop[] {
+  if (!cachedAllMapStops) {
+    const gtfs = loadCompiledGtfs();
+    if (!gtfs) return [];
+    cachedAllMapStops = Object.values(gtfs.stops)
+      .filter(
+        (s) =>
+          Boolean(s?.id) &&
+          Boolean(s?.name?.trim()) &&
+          Number.isFinite(s.lat) &&
+          Number.isFinite(s.lng)
+      )
+      .map((s) => ({
+        id: s.id,
+        name: s.name.trim(),
+        lat: s.lat,
+        lng: s.lng,
+      }));
+  }
+
+  const pad = 0.002;
+  const south = bounds.south - pad;
+  const north = bounds.north + pad;
+  const west = bounds.west - pad;
+  const east = bounds.east + pad;
+
+  const hits: PmpmlMapStop[] = [];
+  for (const s of cachedAllMapStops) {
+    if (s.lat >= south && s.lat <= north && s.lng >= west && s.lng <= east) {
+      hits.push(s);
+    }
+  }
+
+  const maxItems = Math.max(20, Math.min(350, limit));
+  if (hits.length <= maxItems) return hits;
+
+  const centerLat = (bounds.south + bounds.north) / 2;
+  const centerLng = (bounds.west + bounds.east) / 2;
+  return hits
+    .sort(
+      (a, b) =>
+        (a.lat - centerLat) ** 2 +
+        (a.lng - centerLng) ** 2 -
+        ((b.lat - centerLat) ** 2 + (b.lng - centerLng) ** 2)
+    )
+    .slice(0, maxItems);
 }

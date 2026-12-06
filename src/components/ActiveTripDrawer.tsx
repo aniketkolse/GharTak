@@ -62,6 +62,8 @@ interface NavStepItem {
   lineId?: string;
   busNumbers?: string[];
   autoFareInr?: number;
+  autoApproxMinInr?: number;
+  autoApproxMaxInr?: number;
   bullets?: string[];
 }
 
@@ -146,11 +148,21 @@ export const ActiveTripDrawer: React.FC = () => {
       const leg2 = chosenBusItin.legs[1];
       const lastLeg = leg2 ?? leg1;
 
+      const leg1Nums =
+        chosenBusItin.allRouteNumbers && chosenBusItin.allRouteNumbers.length > 0
+          ? chosenBusItin.allRouteNumbers
+          : leg1.allRouteNumbers && leg1.allRouteNumbers.length > 0
+            ? leg1.allRouteNumbers
+            : [leg1.routeNumber];
+
       list.push({
         id: 'bus-walk-start',
         kind: 'first-mile',
         badge: lang === 'mr' ? 'पायरी १' : lang === 'hi' ? 'चरण 1' : 'Step 1',
-        title: `Walk to ${leg1.boardingStopName}`,
+        title:
+          chosenBusItin.walkToFirstStopKm <= 0.35
+            ? `Walk to ${leg1.boardingStopName}`
+            : `Reach ${leg1.boardingStopName}`,
         subtitle: `${formatDistance(chosenBusItin.walkToFirstStopKm, { lang })} · ~${chosenBusItin.walkToFirstStopMin} min`,
         targetCoords: leg1.boardingStopCoords,
       });
@@ -158,11 +170,11 @@ export const ActiveTripDrawer: React.FC = () => {
       list.push({
         id: 'bus-leg-1',
         kind: 'bus',
-        badge: `PMPML ${leg1.routeNumber}`,
+        badge: leg1Nums.length > 1 ? `PMPML (${leg1Nums.length} buses)` : `PMPML ${leg1Nums[0]}`,
         title: `${leg1.boardingStopName} → ${leg1.dropStopName}`,
         subtitle: `${leg1.stopsCount} stops · ~${leg1.estimatedRideMin} min · ₹${leg1.estimatedFareInr}`,
         targetCoords: leg1.dropStopCoords,
-        busNumbers: [leg1.routeNumber],
+        busNumbers: leg1Nums,
       });
 
       if (chosenBusItin.kind === 'one_transfer' && leg2) {
@@ -171,7 +183,7 @@ export const ActiveTripDrawer: React.FC = () => {
           kind: 'transfer',
           badge: lang === 'mr' ? 'बस बदला' : lang === 'hi' ? 'बस बदलें' : 'Bus Switch',
           title: `Switch at ${chosenBusItin.transferStopName || leg2.boardingStopName}`,
-          subtitle: `Board PMPML ${leg2.routeNumber} → ${leg2.dropStopName} (~₹${leg2.estimatedFareInr})`,
+          subtitle: `Board PMPML ${leg2.routeNumber} → ${leg2.dropStopName} (₹${leg2.estimatedFareInr})`,
           targetCoords: leg2.boardingStopCoords,
           busNumbers: [leg2.routeNumber],
         });
@@ -182,7 +194,7 @@ export const ActiveTripDrawer: React.FC = () => {
         kind: 'final',
         badge: lang === 'mr' ? 'पोहोचा' : lang === 'hi' ? 'पहुंचें' : 'Arrive',
         title: plan.destination.name,
-        subtitle: `Walk ${formatDistance(chosenBusItin.walkFromLastStopKm, { lang })} (~${chosenBusItin.walkFromLastStopMin} min) from ${lastLeg.dropStopName}`,
+        subtitle: `${chosenBusItin.walkFromLastStopKm <= 0.35 ? 'Walk ' : ''}${formatDistance(chosenBusItin.walkFromLastStopKm, { lang })} (~${chosenBusItin.walkFromLastStopMin} min) from ${lastLeg.dropStopName}`,
         targetCoords: plan.destination.coords,
       });
       return list;
@@ -196,10 +208,12 @@ export const ActiveTripDrawer: React.FC = () => {
       const walkMin = directOpt?.walk.durationMin ?? Math.max(2, Math.round(walkKm * 12));
       const autoKm = directOpt?.auto.distanceKm ?? plan.autoOption.distanceKm;
       const autoFare = directOpt?.auto.finalFareInr ?? plan.autoOption.finalFareInr;
+      const autoMin = directOpt?.auto.approxMinInr ?? Math.max(30, autoFare - 20);
+      const autoMax = directOpt?.auto.approxMaxInr ?? autoFare + 20;
 
       const directSubtitle = preferWalk
         ? `Walk ${formatDistance(walkKm, { lang })} · ~${walkMin} min (Free)`
-        : `${formatDistance(autoKm, { lang })} · Fair Auto ~₹${autoFare}`;
+        : `${formatDistance(autoKm, { lang })} · Fair Auto ₹${autoFare} (Approx ₹${autoMin}–₹${autoMax})`;
 
       list.push({
         id: 'direct',
@@ -211,21 +225,26 @@ export const ActiveTripDrawer: React.FC = () => {
               ? 'सीधा पैदल'
               : 'Direct Walk'
           : lang === 'mr'
-            ? 'थेट मार्ग'
+            ? 'थेट रिक्षा'
             : lang === 'hi'
-              ? 'सीधा मार्ग'
+              ? 'सीधा ऑटो'
               : 'Direct Auto',
         title: plan.destination.name,
         subtitle: directSubtitle,
         targetCoords: plan.destination.coords,
         autoFareInr: preferWalk ? undefined : autoFare,
+        autoApproxMinInr: preferWalk ? undefined : autoMin,
+        autoApproxMaxInr: preferWalk ? undefined : autoMax,
       });
       return list;
     }
 
     // ── MODE C: METRO JOURNEY ──────────────────────────────────────────
-    // 1. First mile to boarding station
+    // 1. First mile to boarding station (strict <=350m walk-only; Bus/Auto beyond 350m)
     const walkOnlyStart = Boolean(firstMile && (firstMile.walkOnly || firstMile.distanceKm <= 0.35));
+    const fmAutoInr = firstMile?.estimatedAutoInr ?? 30;
+    const fmAutoMin = firstMile?.estimatedAutoApproxMinInr ?? Math.max(30, fmAutoInr - 20);
+    const fmAutoMax = firstMile?.estimatedAutoApproxMaxInr ?? fmAutoInr + 20;
     list.push({
       id: 'first-mile',
       kind: 'first-mile',
@@ -236,11 +255,17 @@ export const ActiveTripDrawer: React.FC = () => {
       subtitle: walkOnlyStart
         ? `Walk ${formatDistance(firstMile?.distanceKm ?? 0.15, { lang })} (~${firstMile?.walkMin ?? 2} min) to gate`
         : firstMile
-          ? `${formatDistance(firstMile.distanceKm, { lang })} · Walk ~${firstMile.walkMin}m`
+          ? `${formatDistance(firstMile.distanceKm, { lang })} · ${
+              firstBuses.length > 0
+                ? 'PMPML Bus (₹10) or Fair Auto'
+                : `Fair Auto ₹${fmAutoInr} (₹${fmAutoMin}–₹${fmAutoMax})`
+            }`
           : `Head to ${metro.boardingStation.name}`,
       targetCoords: { lat: metro.boardingStation.lat, lng: metro.boardingStation.lng },
       busNumbers: walkOnlyStart ? undefined : firstBuses,
-      autoFareInr: walkOnlyStart ? undefined : firstMile?.estimatedAutoInr,
+      autoFareInr: walkOnlyStart ? undefined : fmAutoInr,
+      autoApproxMinInr: walkOnlyStart ? undefined : fmAutoMin,
+      autoApproxMaxInr: walkOnlyStart ? undefined : fmAutoMax,
     });
 
     // 2. Metro ride
@@ -307,12 +332,15 @@ export const ActiveTripDrawer: React.FC = () => {
         targetCoords: plan.destination.coords,
       });
     } else {
+      const lastAutoInr = plan.autoOption.finalFareInr;
+      const lastAutoMin = plan.autoOption.approxMinInr ?? Math.max(30, lastAutoInr - 20);
+      const lastAutoMax = plan.autoOption.approxMaxInr ?? lastAutoInr + 20;
       const finalSubtitle =
-        preferredLastMile === 'walk'
+        preferredLastMile === 'walk' && (lastMileWalk?.distanceKm ?? plan.autoOption.distanceKm) <= 1.0
           ? `Walk ${formatDistance(lastMileWalk?.distanceKm ?? plan.autoOption.distanceKm, { lang })}`
           : preferredLastMile === 'bus' && topLastBus
-            ? `Bus ${topLastBus.routeNumber} (~₹${topLastBus.estimatedFareInr})`
-            : `${formatDistance(plan.autoOption.distanceKm, { lang })}`;
+            ? `Bus ${topLastBus.routeNumber} (₹${topLastBus.estimatedFareInr})`
+            : `${formatDistance(plan.autoOption.distanceKm, { lang })} · Auto ₹${lastAutoInr} (₹${lastAutoMin}–₹${lastAutoMax})`;
 
       list.push({
         id: 'final',
@@ -322,7 +350,9 @@ export const ActiveTripDrawer: React.FC = () => {
         subtitle: finalSubtitle,
         targetCoords: plan.destination.coords,
         busNumbers: allLastBuses,
-        autoFareInr: plan.autoOption.finalFareInr,
+        autoFareInr: lastAutoInr,
+        autoApproxMinInr: lastAutoMin,
+        autoApproxMaxInr: lastAutoMax,
       });
     }
 
@@ -459,7 +489,13 @@ export const ActiveTripDrawer: React.FC = () => {
                     {typeof activeStep.autoFareInr === 'number' && (
                       <span className="px-2 py-0.5 rounded bg-[var(--yellow-soft)] border border-[var(--yellow)] text-[var(--ink)] text-[10px] font-extrabold inline-flex items-center gap-1 gt-num">
                         <CarFront className="w-3 h-3" />
-                        <span>₹{activeStep.autoFareInr}</span>
+                        <span>
+                          ₹{activeStep.autoFareInr}
+                          {typeof activeStep.autoApproxMinInr === 'number' &&
+                          typeof activeStep.autoApproxMaxInr === 'number'
+                            ? ` (₹${activeStep.autoApproxMinInr}–₹${activeStep.autoApproxMaxInr})`
+                            : ''}
+                        </span>
                       </span>
                     )}
                     {activeStep.busNumbers && activeStep.busNumbers.length > 0 && (
@@ -573,7 +609,11 @@ export const ActiveTripDrawer: React.FC = () => {
                     }`}
                   >
                     {step.kind === 'first-mile' ? (
-                      <Footprints className="w-3 h-3" />
+                      typeof step.autoFareInr === 'number' ? (
+                        <CarFront className="w-3 h-3" />
+                      ) : (
+                        <Footprints className="w-3 h-3" />
+                      )
                     ) : step.kind === 'metro' ? (
                       <TrainFront className="w-3 h-3" />
                     ) : step.kind === 'bus' ? (
@@ -628,7 +668,13 @@ export const ActiveTripDrawer: React.FC = () => {
                         {typeof step.autoFareInr === 'number' && (
                           <span className="px-2 py-0.5 rounded bg-[var(--yellow-soft)] border border-[var(--yellow)] text-[var(--ink)] text-[10px] font-extrabold inline-flex items-center gap-1 gt-num">
                             <CarFront className="w-3 h-3" />
-                            <span>₹{step.autoFareInr}</span>
+                            <span>
+                              ₹{step.autoFareInr}
+                              {typeof step.autoApproxMinInr === 'number' &&
+                              typeof step.autoApproxMaxInr === 'number'
+                                ? ` (₹${step.autoApproxMinInr}–₹${step.autoApproxMaxInr})`
+                                : ''}
+                            </span>
                           </span>
                         )}
                         {step.busNumbers && step.busNumbers.length > 0 && (

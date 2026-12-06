@@ -22,9 +22,11 @@ import { safeFetchJson } from '../lib/api';
 import {
   fetchPlaceDetails,
   fetchPlacesAutocomplete,
+  fetchPmpmlStopsInBounds,
   getInstantLocalPlaceSuggestions,
   type MapLinePayload,
   type PlaceSuggestion,
+  type PmpmlMapStop,
 } from '../lib/transitApi';
 import { formatDistance } from '../lib/distance';
 import { ActiveTripDrawer } from '../components/ActiveTripDrawer';
@@ -78,6 +80,10 @@ export const LiveMap: React.FC = () => {
   const [placeSheetOpen, setPlaceSheetOpen] = useState(false);
   const [stationFocusNonce, setStationFocusNonce] = useState(0);
   const [recenterNonce, setRecenterNonce] = useState(0);
+  const [zoomedBusStops, setZoomedBusStops] = useState<PmpmlMapStop[]>([]);
+  const [selectedBusStop, setSelectedBusStop] = useState<PmpmlMapStop | null>(null);
+  const lastStopsViewportKeyRef = React.useRef<string>('');
+  const stopsReqSeqRef = React.useRef<number>(0);
 
   // Live-sync selected train and bus by ID so bottom card updates smoothly without ever blinking or closing
   const liveSelectedTrain = useMemo(() => {
@@ -246,6 +252,7 @@ export const LiveMap: React.FC = () => {
       if (typeof lat === 'number' && typeof lng === 'number') {
         void selectBusForRouteTrace(null);
         setSelectedTrain(null);
+        setSelectedBusStop(null);
         setStationSheetOpen(false);
         setFocusedStreetPoint({ lat, lng, label });
         setPlaceSheetOpen(true);
@@ -297,6 +304,7 @@ export const LiveMap: React.FC = () => {
         const label = res.data.location.label || q;
         void selectBusForRouteTrace(null);
         setSelectedTrain(null);
+        setSelectedBusStop(null);
         setStationSheetOpen(false);
         setFocusedStreetPoint({
           lat: res.data.location.lat,
@@ -490,6 +498,7 @@ export const LiveMap: React.FC = () => {
             setFocusedStreetPoint(null);
             void selectBusForRouteTrace(null);
             setSelectedTrain(null);
+            setSelectedBusStop(null);
             setSelectedStationId(stId);
             setStationFocusNonce((n) => n + 1);
             setStationSheetOpen(true);
@@ -515,6 +524,11 @@ export const LiveMap: React.FC = () => {
             setSelectedTrain(null);
             setStationSheetOpen(false);
             setPlaceSheetOpen(false);
+            setSelectedBusStop(null);
+            if (bus && selectedLiveBus?.id === bus.id) {
+              void selectBusForRouteTrace(null);
+              return;
+            }
             void selectBusForRouteTrace(bus);
           }}
           selectedLiveTrain={liveSelectedTrain}
@@ -522,24 +536,97 @@ export const LiveMap: React.FC = () => {
             void selectBusForRouteTrace(null);
             setStationSheetOpen(false);
             setPlaceSheetOpen(false);
+            setSelectedBusStop(null);
+            if (tr && selectedTrain?.id === tr.id) {
+              setSelectedTrain(null);
+              return;
+            }
             setSelectedTrain(tr);
           }}
           selectedBusRoute={selectedBusRoute}
+          pmpmlMapStops={zoomedBusStops}
+          selectedBusStop={selectedBusStop}
+          onSelectBusStop={(stop) => {
+            if (stop) {
+              setSelectedTrain(null);
+              setStationSheetOpen(false);
+              setPlaceSheetOpen(false);
+            }
+            setSelectedBusStop(stop);
+          }}
+          onMapBackgroundClick={() => {
+            if (selectedLiveBus) void selectBusForRouteTrace(null);
+            if (selectedTrain) setSelectedTrain(null);
+            if (selectedBusStop) setSelectedBusStop(null);
+          }}
           focusedStreetPoint={focusedStreetPoint}
           onSelectFocusedPlace={() => {
             void selectBusForRouteTrace(null);
             setSelectedTrain(null);
+            setSelectedBusStop(null);
             setStationSheetOpen(false);
             setPlaceSheetOpen(true);
           }}
           mapTypeId={mapTypeId}
           mapsQuotaExceeded={mapsQuotaExceeded}
           showOnlyLiveBuses={false}
-          onViewportChange={(bounds, center) => {
+          onViewportChange={(bounds, center, zoom) => {
             void refreshLiveBuses({ bounds, lat: center.lat, lng: center.lng, limit: 160 });
+            if (zoom >= 15) {
+              const bboxKey = [
+                bounds.south.toFixed(4),
+                bounds.west.toFixed(4),
+                bounds.north.toFixed(4),
+                bounds.east.toFixed(4),
+              ].join(',');
+              if (bboxKey !== lastStopsViewportKeyRef.current) {
+                lastStopsViewportKeyRef.current = bboxKey;
+                const seq = ++stopsReqSeqRef.current;
+                void fetchPmpmlStopsInBounds(bounds, 220)
+                  .then((res) => {
+                    if (seq === stopsReqSeqRef.current) {
+                      setZoomedBusStops(res.stops);
+                    }
+                  })
+                  .catch(() => {
+                    // Retain last loaded stops on transient network blip
+                  });
+              }
+            } else if (lastStopsViewportKeyRef.current !== '') {
+              lastStopsViewportKeyRef.current = '';
+              stopsReqSeqRef.current += 1;
+              setZoomedBusStops([]);
+              setSelectedBusStop(null);
+            }
           }}
           heightClass="h-full"
         />
+
+        {/* Official PMPML Bus Stop Name Pill (Exact Official PMPML Stop Name Only) */}
+        {selectedBusStop && (
+          <div className="absolute left-3 right-16 bottom-4 z-20 flex justify-center pointer-events-none">
+            <div
+              role="status"
+              aria-live="polite"
+              className="pointer-events-auto max-w-full inline-flex items-center gap-2 pl-2.5 pr-1.5 py-1.5 rounded-full bg-[var(--white)] border border-[var(--line)] shadow-[var(--shadow-md)]"
+            >
+              <span className="w-6 h-6 rounded-full bg-[var(--muted)] text-[var(--white)] flex items-center justify-center shrink-0">
+                <Bus className="w-3.5 h-3.5" strokeWidth={2.3} />
+              </span>
+              <span className="text-xs font-extrabold text-[var(--ink)] truncate">
+                {selectedBusStop.name}
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedBusStop(null)}
+                aria-label="Close bus stop name"
+                className="w-7 h-7 rounded-full flex items-center justify-center text-[var(--muted)] hover:bg-[var(--track)] shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Map Layer & Locate Controls */}
         <div className="absolute right-4 bottom-4 z-20 flex flex-col gap-2">

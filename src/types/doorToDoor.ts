@@ -42,6 +42,8 @@ export interface DoorToDoorAutoFare {
   nightSurchargeInr: number;
   luggageFeeInr: number;
   finalFareInr: number;
+  approxMinInr: number;
+  approxMaxInr: number;
   breakdownText: string;
   nightRuleNote: string;
   distanceSource: 'google_routes' | 'osrm' | 'estimated_haversine';
@@ -83,6 +85,7 @@ export interface DoorToDoorPmpmlMatch {
 
 export interface DirectBusLeg {
   routeNumber: string;
+  allRouteNumbers?: string[];
   routeName: string;
   isAc?: boolean;
   isMetroFeeder: boolean;
@@ -101,6 +104,8 @@ export interface DirectBusLeg {
 export interface DirectBusItinerary {
   kind: 'direct' | 'one_transfer';
   headline: string;
+  allRouteNumbers?: string[];
+  busCount?: number;
   legs: DirectBusLeg[];
   transferStopName?: string;
   transferStopCoords?: LatLng;
@@ -171,6 +176,8 @@ export interface DoorToDoorPlan {
     walkMin: number;
     walkOnly?: boolean;
     estimatedAutoInr: number;
+    estimatedAutoApproxMinInr?: number;
+    estimatedAutoApproxMaxInr?: number;
     buses: DoorToDoorPmpmlMatch[];
     routeGeometry?: [number, number][];
     walkGeometry?: [number, number][];

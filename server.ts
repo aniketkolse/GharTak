@@ -69,7 +69,11 @@ import {
   placesAutocompletePune,
   placeDetailsPune,
 } from './server/services/geo';
-import { getLivePmpmlBuses, getPmpmlRouteDetail } from './server/services/pmpmlLive';
+import {
+  getLivePmpmlBuses,
+  getPmpmlRouteDetail,
+  getPmpmlStopsInBounds,
+} from './server/services/pmpmlLive';
 import { computeTimetableProjectedTrains, getLiveMetroTrains } from './server/services/liveTrains';
 import { executeVoiceToolCall, VOICE_FUNCTION_DECLARATIONS } from './server/services/voiceTools';
 
@@ -590,6 +594,25 @@ async function startServer() {
       frequencyText: detail.frequencyMin ? `Every ~${detail.frequencyMin} min` : undefined,
       polyline: detail.shape.map(([lat, lng]) => ({ lat, lng })),
     });
+  });
+
+  // 4d-2b. Official PMPML GTFS left/right road-side bus stops inside zoomed-in viewport
+  app.get('/api/pmpml/stops', (req, res) => {
+    const south = Number(req.query.south);
+    const west = Number(req.query.west);
+    const north = Number(req.query.north);
+    const east = Number(req.query.east);
+    const limit = Number(req.query.limit) || 220;
+    if (
+      !Number.isFinite(south) ||
+      !Number.isFinite(west) ||
+      !Number.isFinite(north) ||
+      !Number.isFinite(east)
+    ) {
+      return res.status(400).json({ error: 'Valid south, west, north, east bounds are required.', stops: [] });
+    }
+    const stops = getPmpmlStopsInBounds({ south, west, north, east }, limit);
+    return res.json({ stops });
   });
 
   // 4d-3. Google Places (New) Autocomplete & Details for Pune destinations/origins
