@@ -343,7 +343,7 @@ export const MyTrips: React.FC = () => {
         <button
           type="button"
           onClick={() => setAdding(true)}
-          className="min-h-[44px] px-4 rounded-[14px] bg-[var(--pink)] text-[var(--white)] text-xs font-extrabold inline-flex items-center gap-1.5 shadow-[var(--shadow-hard-pink)] shrink-0 active:scale-95 transition-transform"
+          className="min-h-[44px] px-4 rounded-[14px] bg-[var(--pink-soft)] text-[var(--pink-active)] border border-[var(--pink-border-soft)] text-xs font-extrabold inline-flex items-center gap-1.5 shadow-[var(--shadow-hard-small)] shrink-0 active:scale-95 transition-transform"
         >
           <Plus className="w-4 h-4" />
           <span>{lang === 'mr' ? 'नवीन ट्रिप' : lang === 'hi' ? 'नई ट्रिप' : 'Add Trip'}</span>
@@ -442,7 +442,7 @@ export const MyTrips: React.FC = () => {
                     type="button"
                     onClick={() => void handleGoTrip(trip)}
                     disabled={isRunning}
-                    className="min-h-[42px] px-3.5 rounded-[12px] bg-[var(--pink)] text-[var(--white)] text-xs font-extrabold inline-flex items-center gap-1 shadow-[var(--shadow-hard-pink)] active:scale-95 transition-transform"
+                    className="min-h-[42px] px-3.5 rounded-[12px] bg-[var(--pink-soft)] text-[var(--pink-active)] border border-[var(--pink-border-soft)] text-xs font-extrabold inline-flex items-center gap-1 shadow-[var(--shadow-hard-small)] active:scale-95 transition-transform"
                   >
                     {isRunning ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />

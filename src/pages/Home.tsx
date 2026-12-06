@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   MapPin,
   Mic,
@@ -24,6 +24,7 @@ import {
 } from '../lib/transitApi';
 import { formatDistance } from '../lib/distance';
 import { RoutePlanningLoader } from '../components/RoutePlanningLoader';
+import { fetchPlanWithProgress, type PlanProgressStep } from '../lib/planStream';
 import { TakuMascot } from '../components/TakuMascot';
 import type { DoorToDoorPlan } from '../types/doorToDoor';
 
@@ -59,7 +60,7 @@ export const Home: React.FC = () => {
     manualOriginCoords,
     setManualOriginCoords,
     liveReports,
-    savedDailyTrip,
+    lastPlannedTrip,
     savedTripsList,
     setPrefillPlanQuery,
     setLatestTripResult,
@@ -74,6 +75,10 @@ export const Home: React.FC = () => {
 
   const [locationSheetOpen, setLocationSheetOpen] = useState(false);
   const [goingSavedTrip, setGoingSavedTrip] = useState(false);
+  const [savedTripPct, setSavedTripPct] = useState(8);
+  const [savedTripStage, setSavedTripStage] = useState<PlanProgressStep>('intent');
+  const [savedTripCompleted, setSavedTripCompleted] = useState(false);
+  const savedTripFinishRef = useRef<(() => void) | null>(null);
   const [originDraft, setOriginDraft] = useState(manualOriginText);
   const [originSuggestions, setOriginSuggestions] = useState<PlaceSuggestion[]>([]);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -123,35 +128,50 @@ export const Home: React.FC = () => {
     return hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
   };
 
-  const handleGoSavedTrip = async () => {
-    if (!savedDailyTrip || goingSavedTrip) return;
+  const handleGoLastPlannedTrip = async () => {
+    if (!lastPlannedTrip || goingSavedTrip) return;
     setGoingSavedTrip(true);
+    setSavedTripPct(8);
+    setSavedTripStage('intent');
+    setSavedTripCompleted(false);
     try {
       const originCoords =
         manualOriginCoords || (userLocation ? { lat: userLocation.lat, lng: userLocation.lng } : null);
-      const { ok, data } = await safeFetchJson<{
-        plan?: unknown;
-        replyText?: string;
-        structuredPlan?: DoorToDoorPlan | null;
-      }>('/api/plan', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          query: savedDailyTrip.query,
+      const { ok, data } = await fetchPlanWithProgress({
+        body: {
+          query: lastPlannedTrip.query,
           lang,
           userCoords: originCoords,
-          originText: manualOriginText || savedDailyTrip.originName,
+          originText: manualOriginText || lastPlannedTrip.originName,
           activeAlerts: liveReports,
-        }),
+        },
+        onProgress: (pct, step) => {
+          setSavedTripPct(pct);
+          setSavedTripStage(step);
+        },
       });
       if (ok && data.plan) {
         setActiveDoorToDoorPlan(data.structuredPlan ?? null);
         setLatestTripResult({
-          query: savedDailyTrip.query,
+          query: lastPlannedTrip.query,
           replyText: data.replyText || '',
           plan: data.plan as never,
           structuredPlan: data.structuredPlan ?? null,
           updatedAtMs: Date.now(),
+        });
+        setSavedTripPct(100);
+        setSavedTripStage('ready');
+        setSavedTripCompleted(true);
+        await new Promise<void>((resolve) => {
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            savedTripFinishRef.current = null;
+            resolve();
+          };
+          savedTripFinishRef.current = finish;
+          window.setTimeout(finish, 2400);
         });
         navigate('/plan/result');
         return;
@@ -159,9 +179,11 @@ export const Home: React.FC = () => {
     } catch {
       // Fallback below
     } finally {
+      savedTripFinishRef.current = null;
       setGoingSavedTrip(false);
+      setSavedTripCompleted(false);
     }
-    setPrefillPlanQuery(savedDailyTrip.query);
+    setPrefillPlanQuery(lastPlannedTrip.query);
     navigate('/plan');
   };
 
@@ -231,23 +253,22 @@ export const Home: React.FC = () => {
 
   return (
     <div className="h-full min-h-0 flex flex-col bg-[var(--cream)] overflow-hidden">
-      {/* Minimal Dark Tri-Line Banner: Clean Purple · Pink · Blue (Aqua) Circles */}
-      <header className="gt-navy-header px-5 pt-5 pb-5 shrink-0 relative overflow-hidden">
-        {/* Three Minimal Soft Circular Accents (Purple, Blue Aqua, Pink) — zero busy lines */}
+      {/* Balanced Luxury Header: Tri-Line Accent + Brand Logo + Current Location */}
+      <header className="gt-navy-header px-4 pt-3.5 pb-3.5 shrink-0 relative overflow-hidden">
         <div
           aria-hidden="true"
-          className="absolute -right-8 -top-10 w-32 h-32 rounded-full bg-[var(--violet)] opacity-20 pointer-events-none"
+          className="absolute -right-8 -top-10 w-30 h-30 rounded-full bg-[var(--violet)] opacity-20 pointer-events-none"
         />
         <div
           aria-hidden="true"
-          className="absolute right-10 -bottom-10 w-24 h-24 rounded-full bg-[var(--pink)] opacity-18 pointer-events-none"
+          className="absolute right-10 -bottom-10 w-22 h-22 rounded-full bg-[var(--pink)] opacity-20 pointer-events-none"
         />
         <div
           aria-hidden="true"
-          className="absolute -right-2 -bottom-8 w-20 h-20 rounded-full bg-[var(--aqua-line)] opacity-22 pointer-events-none"
+          className="absolute -right-2 -bottom-8 w-18 h-18 rounded-full bg-[var(--aqua-line)] opacity-22 pointer-events-none"
         />
 
-        <div className="relative z-10 flex items-start justify-between gap-2.5">
+        <div className="relative z-10 flex items-center justify-between gap-2.5">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2.5 min-w-0">
               <span
@@ -256,7 +277,7 @@ export const Home: React.FC = () => {
               >
                 <TakuMascot variant="pink-happy" size="xs" className="w-7 h-7" />
               </span>
-              <h1 className="text-[20px] sm:text-[22px] font-extrabold text-[var(--white)] leading-tight truncate m-0 tracking-tight">
+              <h1 className="text-[19px] sm:text-[20px] font-extrabold text-[var(--white)] leading-tight truncate m-0 tracking-tight">
                 {getGreeting()}
               </h1>
             </div>
@@ -267,10 +288,10 @@ export const Home: React.FC = () => {
                 setOriginDraft(manualOriginText);
                 setLocationSheetOpen(true);
               }}
-              className="mt-2 inline-flex items-center gap-2 text-xs font-semibold text-[var(--navy-muted)] hover:text-[var(--white)] transition-colors min-h-[36px] max-w-full text-left"
+              className="mt-1.5 inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--navy-muted)] hover:text-[var(--white)] transition-colors min-h-[32px] max-w-full text-left"
             >
-              <span className="w-6 h-6 rounded-full bg-[var(--navy-surface)] border border-[var(--navy-line)] flex items-center justify-center shrink-0">
-                <MapPin className="w-3.5 h-3.5 text-[var(--yellow)]" />
+              <span className="w-5.5 h-5.5 rounded-full bg-[var(--navy-surface)] border border-[var(--navy-line)] flex items-center justify-center shrink-0">
+                <MapPin className="w-3 h-3 text-[var(--yellow)]" />
               </span>
               <span className="truncate gt-num text-[var(--white)] font-bold">
                 {currentLocationLabel}
@@ -288,13 +309,12 @@ export const Home: React.FC = () => {
             type="button"
             onClick={() => navigate('/settings')}
             aria-label={t.menuBtnLabel}
-            className="w-[44px] h-[44px] rounded-[14px] bg-[var(--navy-surface)]/95 border border-[var(--navy-line)] text-[var(--white)] inline-flex items-center justify-center active:scale-95 transition-transform shrink-0 shadow-[var(--shadow-hard-small)]"
+            className="w-[42px] h-[42px] rounded-[13px] bg-[var(--navy-surface)]/95 border border-[var(--navy-line)] text-[var(--white)] inline-flex items-center justify-center active:scale-95 transition-transform shrink-0 shadow-[var(--shadow-hard-small)]"
           >
             <Menu className="w-5 h-5 text-[var(--white)]" />
           </button>
         </div>
 
-        {/* Precision Tri-Corridor Accent Strip (Purple · Pink · Blue Aqua) */}
         <div
           aria-hidden="true"
           className="absolute bottom-0 inset-x-0 h-[3px] grid grid-cols-3 pointer-events-none"
@@ -305,20 +325,20 @@ export const Home: React.FC = () => {
         </div>
       </header>
 
-      {/* Spacious Consumer Cards: Plan, Guide, Report & My Trip (Active Planned Trip replaces My Trip when active) */}
-      <div className="gt-scroll-body gt-no-scrollbar px-4 pt-5 pb-6 flex flex-col gap-4">
-        {/* 1. Primary Plan Card + Metro AI Mic */}
+      {/* Balanced Zero-Scroll Home Stack: Blue Plan · Pink Guide + Orange Report · Purple My Trip */}
+      <div className="flex-1 min-h-0 overflow-y-auto gt-no-scrollbar px-4 pt-3.5 pb-3 flex flex-col gap-3">
+        {/* 1. Primary Plan Card (Blue) + Metro AI Mic */}
         <section
           aria-label={t.planTitle}
-          className="gt-card p-5 border-t-[4px] border-t-[var(--blue)] flex flex-col gap-3.5 shrink-0"
+          className="gt-card p-4 border-t-[4px] border-t-[var(--blue)] flex flex-col gap-2.5 shrink-0"
         >
-          <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center justify-between gap-2.5">
             <div className="min-w-0">
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[var(--blue)]">
+              <div className="inline-flex items-center gap-1 text-[10.5px] font-extrabold uppercase tracking-wider text-[var(--blue)]">
                 <Navigation className="w-3.5 h-3.5" />
                 <span>{t.planTitle}</span>
               </div>
-              <h2 className="text-xl font-extrabold text-[var(--ink)] leading-snug mt-0.5 m-0">
+              <h2 className="text-[19px] font-extrabold text-[var(--ink)] leading-snug mt-0.5 m-0">
                 {t.whereToGoLabel}
               </h2>
             </div>
@@ -327,7 +347,7 @@ export const Home: React.FC = () => {
               type="button"
               onClick={() => openMetroAiSession({ autoMic: true, mode: 'plan' })}
               aria-label={t.tapMicToSpeak}
-              className="w-12 h-12 rounded-full bg-[var(--blue)] text-[var(--white)] shadow-[var(--shadow-hard-small)] flex items-center justify-center hover:bg-[var(--blue-deep)] active:scale-95 transition-all shrink-0"
+              className="w-[46px] h-[46px] rounded-full bg-[var(--blue-soft)] text-[var(--blue-deep)] border border-[var(--blue-border-soft)] shadow-[var(--shadow-hard-small)] flex items-center justify-center hover:border-[var(--blue)] active:scale-95 transition-all shrink-0"
             >
               <Mic className="w-5 h-5" />
             </button>
@@ -336,16 +356,16 @@ export const Home: React.FC = () => {
           <button
             type="button"
             onClick={() => navigate('/plan')}
-            className="w-full min-h-[52px] px-4 rounded-[16px] bg-[var(--blue-soft)]/75 border border-[var(--blue)]/25 flex items-center justify-between gap-2 text-left hover:border-[var(--blue)] transition-colors"
+            className="w-full min-h-[48px] px-4 rounded-[15px] bg-[var(--blue-soft)]/75 border border-[var(--blue)]/25 flex items-center justify-between gap-2 text-left hover:border-[var(--blue)] transition-colors"
           >
-            <span className="inline-flex items-center gap-2.5 text-sm font-semibold text-[var(--slate)] truncate">
+            <span className="inline-flex items-center gap-2.5 text-[13.5px] font-semibold text-[var(--slate)] truncate">
               <Search className="w-4 h-4 text-[var(--blue)] shrink-0" />
               <span className="truncate">{t.whereToGoPlaceholder}</span>
             </span>
             <ArrowRight className="w-4 h-4 text-[var(--blue)] shrink-0" />
           </button>
 
-          <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted)] gt-num">
+          <div className="flex items-center justify-between gap-2 text-[11.5px] text-[var(--muted)] gt-num">
             <span className="truncate font-semibold">
               {nearestStation
                 ? `${t.nearestStationLabel}: ${nearestStation.name[lang] || nearestStation.name.en} (${nearestLineLabel})`
@@ -357,26 +377,26 @@ export const Home: React.FC = () => {
           </div>
         </section>
 
-        {/* 2. Spacious Guide Camera & 3-Second Report Cards */}
-        <div className="grid grid-cols-2 gap-3.5 shrink-0">
+        {/* 2. Balanced 2-Up Guide Camera & 3-Second Report Cards */}
+        <div className="grid grid-cols-2 gap-3 shrink-0">
           <button
             type="button"
             onClick={() => navigate('/guide')}
-            className="gt-card-compact p-4 border-t-[4px] border-t-[var(--pink)] flex flex-col justify-between text-left min-h-[138px] hover:bg-[var(--pink-soft)]/45 active:scale-[0.98] transition-all"
+            className="gt-card-compact p-3.5 border-t-[4px] border-t-[var(--pink)] flex flex-col justify-between text-left min-h-[120px] hover:bg-[var(--pink-soft)]/45 active:scale-[0.98] transition-all"
           >
-            <div className="flex items-center justify-between gap-2 w-full">
-              <div className="w-11 h-11 rounded-[13px] bg-[var(--pink-soft)] text-[var(--pink)] flex items-center justify-center">
+            <div className="flex items-center justify-between gap-1.5 w-full">
+              <div className="w-10 h-10 rounded-[12px] bg-[var(--pink-soft)] text-[var(--pink)] flex items-center justify-center">
                 <ScanLine className="w-5 h-5" />
               </div>
               <span className="text-[11px] font-bold text-[var(--pink)] whitespace-nowrap">
                 AI Vision
               </span>
             </div>
-            <div className="mt-3">
-              <div className="text-base font-extrabold text-[var(--ink)] leading-tight">
+            <div className="mt-2.5">
+              <div className="text-[15.5px] font-extrabold text-[var(--ink)] leading-tight">
                 {t.guideActionBtn}
               </div>
-              <div className="text-xs font-semibold text-[var(--muted)] mt-1 leading-snug">
+              <div className="text-[11.5px] font-semibold text-[var(--muted)] mt-1 leading-snug line-clamp-2">
                 {t.guideCardSub}
               </div>
             </div>
@@ -385,176 +405,193 @@ export const Home: React.FC = () => {
           <button
             type="button"
             onClick={() => navigate('/report')}
-            className="gt-card-compact p-4 border-t-[4px] border-t-[var(--orange)] flex flex-col justify-between text-left min-h-[138px] hover:bg-[var(--orange-soft)]/50 active:scale-[0.98] transition-all"
+            className="gt-card-compact p-3.5 border-t-[4px] border-t-[var(--orange)] flex flex-col justify-between text-left min-h-[120px] hover:bg-[var(--orange-soft)]/50 active:scale-[0.98] transition-all"
           >
-            <div className="flex items-center justify-between gap-2 w-full">
-              <div className="w-11 h-11 rounded-[13px] bg-[var(--orange-soft)] text-[var(--orange)] flex items-center justify-center">
+            <div className="flex items-center justify-between gap-1.5 w-full">
+              <div className="w-10 h-10 rounded-[12px] bg-[var(--orange-soft)] text-[var(--orange)] flex items-center justify-center">
                 <Megaphone className="w-5 h-5" />
               </div>
               <span className="text-[11px] font-bold text-[var(--orange-ink)] whitespace-nowrap">
                 3s Tap
               </span>
             </div>
-            <div className="mt-3">
-              <div className="text-base font-extrabold text-[var(--ink)] leading-tight">
+            <div className="mt-2.5">
+              <div className="text-[15.5px] font-extrabold text-[var(--ink)] leading-tight">
                 {t.reportTitle}
               </div>
-              <div className="text-xs font-semibold text-[var(--muted)] mt-1 leading-snug">
+              <div className="text-[11.5px] font-semibold text-[var(--muted)] mt-1 leading-snug line-clamp-2">
                 {t.reportCardSub}
               </div>
             </div>
           </button>
         </div>
 
-        {/* 3. Bottom My Trip Slot — Active Planned Trip replaces saved My Trip until ended */}
+        {/* 3. Bottom My Trip Slot (Light Purple) — Active Trip -> Last Planned Trip -> Clean First-Trip Prompt */}
         {hasActivePlan && activeDoorToDoorPlan ? (
           <section
             aria-label={isTripNavigating ? t.resumeTripTitle : t.planReadyTitle}
-            className={`gt-card-compact p-4 flex flex-col gap-3 shrink-0 border ${
-              isTripNavigating
-                ? 'border-[var(--pink)]/35 bg-[var(--pink-soft)]/45'
-                : 'border-[var(--violet)]/35 bg-[var(--violet-soft)]/45'
-            }`}
+            className="gt-card-compact p-3.5 border-t-[4px] border-t-[var(--violet)] bg-[var(--white)] flex flex-col gap-2.5 shrink-0"
           >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 min-w-0">
-                {isTripNavigating && (
-                  <span
-                    aria-hidden="true"
-                    className="w-2 h-2 rounded-full bg-[var(--pink)] animate-pulse motion-reduce:animate-none shrink-0"
-                  />
-                )}
+            <div className="flex items-center gap-1.5 min-w-0">
+              {isTripNavigating && (
                 <span
-                  className={`text-[11px] font-extrabold uppercase tracking-wider truncate ${
-                    isTripNavigating ? 'text-[var(--pink)]' : 'text-[var(--violet)]'
-                  }`}
-                >
-                  {t.myTripTitle} · {isTripNavigating ? t.resumeTripTitle : t.planReadyTitle}
-                </span>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => navigate('/trips')}
-                className="min-h-[32px] px-2.5 rounded-[10px] bg-[var(--white)]/90 border border-[var(--line)] text-[11px] font-extrabold text-[var(--ink)] inline-flex items-center gap-1 shrink-0 hover:bg-[var(--white)] transition-colors"
-              >
-                <span>{t.allTripsLinkLabel}</span>
-                <ChevronRight className="w-3 h-3 text-[var(--muted)]" />
-              </button>
+                  aria-hidden="true"
+                  className="w-2 h-2 rounded-full bg-[var(--violet)] animate-pulse motion-reduce:animate-none shrink-0"
+                />
+              )}
+              <span className="text-[11px] font-extrabold uppercase tracking-wider truncate text-[var(--violet)]">
+                {t.myTripTitle} · {isTripNavigating ? t.resumeTripTitle : t.planReadyTitle}
+              </span>
             </div>
 
-            <div className="flex items-center gap-3">
-              <span
-                className={`w-11 h-11 rounded-[13px] flex items-center justify-center shrink-0 ${
-                  isTripNavigating
-                    ? 'bg-[var(--pink)] text-[var(--white)]'
-                    : 'bg-[var(--violet)] text-[var(--white)]'
-                }`}
-              >
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="w-10 h-10 rounded-[12px] bg-[var(--violet-soft)] text-[var(--violet)] flex items-center justify-center shrink-0">
                 <Navigation className="w-5 h-5" />
               </span>
 
               <div className="min-w-0 flex-1">
-                <div className="text-sm font-extrabold text-[var(--ink)] truncate">
-                  {activeDoorToDoorPlan.origin?.label || currentLocationLabel} →{' '}
+                <div className="text-[14.5px] font-extrabold text-[var(--ink)] truncate">
                   {activeDoorToDoorPlan.destination.name}
                 </div>
-                {resumeSubtitle && (
-                  <div className="text-xs font-semibold text-[var(--muted)] truncate mt-0.5">
-                    {resumeSubtitle}
-                  </div>
-                )}
+                <div className="text-[11.5px] font-semibold text-[var(--muted)] truncate mt-0.5">
+                  {t.fromLabel}: {activeDoorToDoorPlan.origin?.label || currentLocationLabel}
+                  {resumeSubtitle ? ` · ${resumeSubtitle}` : ''}
+                </div>
               </div>
 
-              {isTripNavigating ? (
+              {!isTripNavigating && (
                 <button
                   type="button"
-                  onClick={handleResumeActiveTrip}
-                  className="min-h-[42px] px-3.5 rounded-[12px] bg-[var(--pink)] text-[var(--white)] text-xs font-extrabold inline-flex items-center gap-1 shrink-0 active:scale-95 transition-transform"
+                  onClick={() => {
+                    setActiveDoorToDoorPlan(null);
+                    setLatestTripResult(null);
+                  }}
+                  aria-label={t.resumeDismissLabel}
+                  className="w-8 h-8 rounded-full bg-[var(--cream)] border border-[var(--line)] text-[var(--muted)] flex items-center justify-center shrink-0 active:scale-95 transition-transform"
                 >
-                  <span>{t.resumeTripButton}</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
+                  <X className="w-3.5 h-3.5" />
                 </button>
-              ) : (
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={handleResumeActiveTrip}
-                    className="min-h-[42px] px-3.5 rounded-[12px] bg-[var(--violet)] text-[var(--white)] text-xs font-extrabold inline-flex items-center gap-1 active:scale-95 transition-transform"
-                  >
-                    <span>{t.planReadyButton}</span>
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveDoorToDoorPlan(null);
-                      setLatestTripResult(null);
-                    }}
-                    aria-label={t.resumeDismissLabel}
-                    className="w-9 h-9 rounded-full bg-[var(--white)] border border-[var(--line)] text-[var(--muted)] flex items-center justify-center shrink-0 active:scale-95 transition-transform"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
               )}
             </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => navigate('/trips')}
+                className="min-h-[38px] px-3 rounded-[11px] bg-[var(--cream)] border border-[var(--line)] text-[12px] font-bold text-[var(--ink)] inline-flex items-center justify-center gap-1 hover:bg-[var(--violet-soft)]/50 active:scale-[0.98] transition-all"
+              >
+                <span>{t.allTripsLinkLabel}</span>
+                <ChevronRight className="w-3.5 h-3.5 text-[var(--muted)]" />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleResumeActiveTrip}
+                className="min-h-[38px] px-3 rounded-[11px] bg-[var(--violet-soft)] border border-[var(--violet-border-soft)] text-[12px] font-extrabold text-[var(--violet)] inline-flex items-center justify-center gap-1 shadow-[var(--shadow-hard-small)] hover:bg-[var(--violet-hover)] active:scale-[0.98] transition-all"
+              >
+                <span>{isTripNavigating ? t.resumeTripButton : t.planReadyButton}</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </section>
-        ) : savedDailyTrip ? (
+        ) : lastPlannedTrip ? (
+          <section
+            aria-label={t.lastPlannedTripLabel}
+            className="gt-card-compact p-3.5 border-t-[4px] border-t-[var(--violet)] bg-[var(--white)] flex flex-col gap-2.5 shrink-0"
+          >
+            <span className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--violet)] truncate">
+              {t.myTripTitle} · {t.lastPlannedTripLabel}
+            </span>
+
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-[12px] bg-[var(--violet-soft)] text-[var(--violet)] flex items-center justify-center shrink-0">
+                <TrainFront className="w-5 h-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-[14.5px] font-extrabold text-[var(--ink)] truncate">
+                  {lastPlannedTrip.destinationName}
+                </div>
+                <div className="text-[11.5px] font-semibold text-[var(--muted)] truncate mt-0.5 gt-num">
+                  {[
+                    lastPlannedTrip.originName ? `${t.fromLabel}: ${lastPlannedTrip.originName}` : null,
+                    lastPlannedTrip.estimatedMinutes
+                      ? `~${lastPlannedTrip.estimatedMinutes} ${t.metroMinutesUnit}`
+                      : null,
+                    lastPlannedTrip.estimatedFareInr
+                      ? `₹${lastPlannedTrip.estimatedFareInr}`
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => navigate('/trips')}
+                className="min-h-[38px] px-3 rounded-[11px] bg-[var(--cream)] border border-[var(--line)] text-[12px] font-bold text-[var(--ink)] inline-flex items-center justify-center gap-1 hover:bg-[var(--violet-soft)]/50 active:scale-[0.98] transition-all"
+              >
+                <span>{t.allTripsLinkLabel}</span>
+                <ChevronRight className="w-3.5 h-3.5 text-[var(--muted)]" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleGoLastPlannedTrip()}
+                disabled={goingSavedTrip}
+                className="min-h-[38px] px-3 rounded-[11px] bg-[var(--violet-soft)] border border-[var(--violet-border-soft)] text-[12px] font-extrabold text-[var(--violet)] inline-flex items-center justify-center gap-1 shadow-[var(--shadow-hard-small)] hover:bg-[var(--violet-hover)] active:scale-[0.98] transition-all"
+              >
+                <span>{goingSavedTrip ? '…' : t.planAgainBtn}</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </section>
+        ) : (
           <section
             aria-label={t.myTripTitle}
-            className="gt-card-compact p-4 border border-[var(--line)] flex items-center justify-between gap-3 shrink-0"
+            className="gt-card-compact p-3.5 border-t-[4px] border-t-[var(--violet)] bg-[var(--white)] flex flex-col gap-2.5 shrink-0"
           >
             <button
               type="button"
-              onClick={() => navigate('/trips')}
-              className="flex items-center gap-3.5 min-w-0 flex-1 text-left"
+              onClick={() => navigate('/plan')}
+              className="flex items-center gap-3 min-w-0 w-full text-left"
             >
-              <div className="w-11 h-11 rounded-[13px] bg-[var(--violet-soft)] flex items-center justify-center shrink-0">
-                <TrainFront className="w-5 h-5 text-[var(--violet)]" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-xs font-bold text-[var(--violet)]">
-                  {t.myTripTitle}
+              <span className="w-10 h-10 rounded-[12px] bg-[var(--violet-soft)] text-[var(--violet)] flex items-center justify-center shrink-0">
+                <Bookmark className="w-5 h-5" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="text-[14.5px] font-extrabold text-[var(--ink)] leading-tight truncate">
+                  {t.planFirstTripTitle}
                 </div>
-                <div className="text-sm font-extrabold text-[var(--ink)] truncate mt-0.5">
-                  {savedDailyTrip.originName} → {savedDailyTrip.destinationName}
+                <div className="text-[11.5px] font-semibold text-[var(--muted)] mt-0.5 truncate">
+                  {t.planFirstTripSub}
                 </div>
               </div>
             </button>
 
-            <button
-              type="button"
-              onClick={() => void handleGoSavedTrip()}
-              disabled={goingSavedTrip}
-              className="min-h-[44px] px-4 rounded-[12px] bg-[var(--violet)] text-[var(--white)] text-xs font-extrabold shrink-0 active:scale-95 transition-transform"
-            >
-              {goingSavedTrip ? '…' : 'Go'}
-            </button>
-          </section>
-        ) : (
-          <button
-            type="button"
-            onClick={() => navigate('/trips')}
-            className="gt-card-compact p-4 border border-[var(--line)] flex items-center justify-between gap-3.5 text-left min-h-[80px] shrink-0 hover:bg-[var(--violet-soft)]/35 active:scale-[0.99] transition-all"
-          >
-            <div className="flex items-center gap-3.5 min-w-0">
-              <span className="w-11 h-11 rounded-[13px] bg-[var(--violet-soft)] text-[var(--violet)] flex items-center justify-center shrink-0">
-                <Bookmark className="w-5 h-5" />
-              </span>
-              <div className="min-w-0">
-                <div className="text-base font-extrabold text-[var(--ink)] leading-tight truncate">
-                  {t.myTripTitle}
-                </div>
-                <div className="text-xs font-semibold text-[var(--muted)] mt-1 truncate">
-                  {savedTripsList.length > 0
-                    ? `${savedTripsList.length} saved commute${savedTripsList.length === 1 ? '' : 's'} · 1-tap routing`
-                    : 'Save your daily Pune commute for 1-tap routing'}
-                </div>
-              </div>
+            <div className={`grid gap-2 ${savedTripsList.length > 0 ? 'grid-cols-2' : 'grid-cols-1'}`}>
+              {savedTripsList.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/trips')}
+                  className="min-h-[38px] px-3 rounded-[11px] bg-[var(--cream)] border border-[var(--line)] text-[12px] font-bold text-[var(--ink)] inline-flex items-center justify-center gap-1 hover:bg-[var(--violet-soft)]/50 active:scale-[0.98] transition-all"
+                >
+                  <span>{t.allTripsLinkLabel}</span>
+                  <ChevronRight className="w-3.5 h-3.5 text-[var(--muted)]" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => navigate('/plan')}
+                className="min-h-[38px] px-3 rounded-[11px] bg-[var(--violet-soft)] border border-[var(--violet-border-soft)] text-[12px] font-extrabold text-[var(--violet)] inline-flex items-center justify-center gap-1 shadow-[var(--shadow-hard-small)] hover:bg-[var(--violet-hover)] active:scale-[0.98] transition-all"
+              >
+                <span>{t.startPlanningBtn}</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
             </div>
-            <ChevronRight className="w-5 h-5 text-[var(--violet)] shrink-0" />
-          </button>
+          </section>
         )}
       </div>
 
@@ -589,7 +626,7 @@ export const Home: React.FC = () => {
                 requestLocation();
                 setLocationSheetOpen(false);
               }}
-              className="gt-btn gt-btn-green w-full mb-3 text-xs"
+              className="gt-btn gt-btn-pink w-full mb-3 text-xs"
             >
               <Navigation className="w-4 h-4" />
               <span>{t.d2dUseLiveGpsBtn}</span>
@@ -640,7 +677,7 @@ export const Home: React.FC = () => {
                   }
                   setLocationSheetOpen(false);
                 }}
-                className="min-h-[44px] px-4 rounded-[14px] bg-[var(--pink)] text-[var(--white)] font-bold text-xs"
+                className="gt-btn gt-btn-pink !min-h-[44px] px-4 text-xs"
               >
                 Apply
               </button>
@@ -704,7 +741,11 @@ export const Home: React.FC = () => {
           <div className="w-full max-w-[360px]">
             <RoutePlanningLoader
               lang={lang}
-              destination={savedDailyTrip?.destinationName || undefined}
+              destination={lastPlannedTrip?.destinationName || undefined}
+              serverProgressPct={savedTripPct}
+              serverStage={savedTripStage}
+              completed={savedTripCompleted}
+              onFinishAnimation={() => savedTripFinishRef.current?.()}
             />
           </div>
         </div>

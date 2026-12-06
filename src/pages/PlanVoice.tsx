@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Mic, Keyboard, Sparkles, MapPin, Navigation, ArrowRight } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { TakuMascot } from '../components/TakuMascot';
 import { RoutePlanningLoader } from '../components/RoutePlanningLoader';
-import { safeFetchJson } from '../lib/api';
+import { fetchPlanWithProgress, type PlanProgressStep } from '../lib/planStream';
 import {
   fetchPlaceDetails,
   fetchPlacesAutocomplete,
@@ -42,6 +42,10 @@ export const PlanVoice: React.FC = () => {
   const [destinationCoords, setDestinationCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [typingMode, setTypingMode] = useState<boolean>(true);
   const [planning, setPlanning] = useState<boolean>(false);
+  const [planProgressPct, setPlanProgressPct] = useState<number>(8);
+  const [planStage, setPlanStage] = useState<PlanProgressStep>('intent');
+  const [planCompleted, setPlanCompleted] = useState<boolean>(false);
+  const finishResolverRef = useRef<(() => void) | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [editingOrigin, setEditingOrigin] = useState<boolean>(false);
   const [destSuggestions, setDestSuggestions] = useState<PlaceSuggestion[]>([]);
@@ -154,6 +158,9 @@ export const PlanVoice: React.FC = () => {
       return;
     }
     setPlanning(true);
+    setPlanProgressPct(8);
+    setPlanStage('intent');
+    setPlanCompleted(false);
     setErrorMsg(null);
     setPrefillPlanQuery(query);
 
@@ -161,22 +168,19 @@ export const PlanVoice: React.FC = () => {
       manualOriginCoords || (userLocation ? { lat: userLocation.lat, lng: userLocation.lng } : null);
 
     try {
-      const { ok, data } = await safeFetchJson<{
-        plan?: unknown;
-        replyText?: string;
-        structuredPlan?: DoorToDoorPlan | null;
-        error?: string;
-      }>('/api/plan', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const { ok, data } = await fetchPlanWithProgress({
+        body: {
           query,
           lang,
           userCoords: effectiveOriginCoords,
           originText: manualOriginText || undefined,
           destinationCoords: destinationCoords || undefined,
           activeAlerts: liveReports,
-        }),
+        },
+        onProgress: (pct, step) => {
+          setPlanProgressPct(pct);
+          setPlanStage(step);
+        },
       });
       if (!ok || !data.plan) {
         throw new Error(data.error || 'Could not compute route right now.');
@@ -203,13 +207,29 @@ export const PlanVoice: React.FC = () => {
         structuredPlan: data.structuredPlan ?? null,
         updatedAtMs: Date.now(),
       });
+      setPlanProgressPct(100);
+      setPlanStage('ready');
+      setPlanCompleted(true);
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          finishResolverRef.current = null;
+          resolve();
+        };
+        finishResolverRef.current = finish;
+        window.setTimeout(finish, 2400);
+      });
       navigate('/plan/result');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to plan trip right now.';
       setErrorMsg(msg);
       showToast(msg);
     } finally {
+      finishResolverRef.current = null;
       setPlanning(false);
+      setPlanCompleted(false);
     }
   };
 
@@ -264,7 +284,14 @@ export const PlanVoice: React.FC = () => {
       {/* Scrollable Workspace */}
       <div className="gt-scroll-body gt-no-scrollbar px-4 pt-4 pb-3 flex flex-col gap-4">
         {planning ? (
-          <RoutePlanningLoader lang={lang} destination={transcript.trim() || undefined} />
+          <RoutePlanningLoader
+            lang={lang}
+            destination={transcript.trim() || undefined}
+            serverProgressPct={planProgressPct}
+            serverStage={planStage}
+            completed={planCompleted}
+            onFinishAnimation={() => finishResolverRef.current?.()}
+          />
         ) : (
         <>
         {/* Route Origin + Destination Card */}
@@ -399,7 +426,7 @@ export const PlanVoice: React.FC = () => {
               type="button"
               onClick={() => openMetroAiSession({ autoMic: true, mode: 'plan' })}
               aria-label={t.tapMicToSpeak}
-              className="relative z-10 w-24 h-24 rounded-full bg-[var(--pink)] text-[var(--white)] shadow-[var(--shadow-hard-pink)] flex items-center justify-center active:scale-95 transition-transform"
+              className="relative z-10 w-24 h-24 rounded-full bg-[var(--pink-soft)] text-[var(--pink-active)] border-2 border-[var(--pink-border-soft)] shadow-[var(--shadow-hard)] flex items-center justify-center hover:bg-[var(--pink-cheek)] active:scale-95 transition-all"
             >
               <Mic className="w-8 h-8" />
             </button>

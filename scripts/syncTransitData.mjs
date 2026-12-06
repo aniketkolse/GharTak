@@ -256,6 +256,7 @@ function buildGtfsIndexFromFiles({ stopsTxt, routesTxt, tripsTxt, stopTimesTxt }
       numUpper.includes('-F') ||
       meta.routeName.toLowerCase().includes('metro');
     routes.push({
+      routeId,
       routeNumber: meta.routeNumber,
       routeName: meta.routeName,
       isMetroFeeder,

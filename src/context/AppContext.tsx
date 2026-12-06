@@ -183,6 +183,16 @@ export interface SavedDailyTrip {
   savedAtMs: number;
 }
 
+export interface LastPlannedTrip {
+  originName: string;
+  destinationName: string;
+  query: string;
+  destinationStationId?: string;
+  estimatedMinutes?: number | null;
+  estimatedFareInr?: number | null;
+  plannedAtMs: number;
+}
+
 export interface TripPlanResponsePayload {
   spoken_summary: string;
   origin_station: { id: string; name: string; status: string; warning?: string | null };
@@ -262,6 +272,7 @@ export interface MetroAiChatMessage {
 }
 
 const DAILY_TRIP_STORAGE_KEY = 'ghartak_my_trip_v1';
+const LAST_PLANNED_TRIP_STORAGE_KEY = 'ghartak_last_planned_trip_v1';
 const SAVED_TRIPS_LIST_KEY = 'ghartak_saved_trips';
 const ONBOARDED_STORAGE_KEY = 'ghartak_onboarded_v2';
 const LANG_STORAGE_KEY = 'ghartak_lang_v1';
@@ -448,6 +459,42 @@ function loadDemoOfficial(): boolean {
   }
 }
 
+function isNonPuneStaleNashik(text?: string | null): boolean {
+  if (!text) return false;
+  return /\bnashik\b/i.test(text) && !/nashik\s*phata/i.test(text);
+}
+
+function loadLastPlannedTrip(): LastPlannedTrip | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(LAST_PLANNED_TRIP_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<LastPlannedTrip>;
+    if (!parsed.destinationName || !parsed.query) return null;
+    if (
+      isNonPuneStaleNashik(parsed.originName) ||
+      isNonPuneStaleNashik(parsed.destinationName) ||
+      isNonPuneStaleNashik(parsed.query)
+    ) {
+      window.localStorage.removeItem(LAST_PLANNED_TRIP_STORAGE_KEY);
+      return null;
+    }
+    return {
+      originName: (parsed.originName || 'Pune').trim(),
+      destinationName: parsed.destinationName.trim(),
+      query: parsed.query.trim(),
+      destinationStationId: parsed.destinationStationId,
+      estimatedMinutes:
+        typeof parsed.estimatedMinutes === 'number' ? parsed.estimatedMinutes : null,
+      estimatedFareInr:
+        typeof parsed.estimatedFareInr === 'number' ? parsed.estimatedFareInr : null,
+      plannedAtMs: typeof parsed.plannedAtMs === 'number' ? parsed.plannedAtMs : Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
 function loadSavedDailyTrip(): SavedDailyTrip | null {
   if (typeof window === 'undefined') return null;
   try {
@@ -455,6 +502,14 @@ function loadSavedDailyTrip(): SavedDailyTrip | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SavedDailyTrip>;
     if (!parsed.destinationStationId || !parsed.destinationName || !parsed.query) {
+      return null;
+    }
+    if (
+      isNonPuneStaleNashik(parsed.originName) ||
+      isNonPuneStaleNashik(parsed.destinationName) ||
+      isNonPuneStaleNashik(parsed.query)
+    ) {
+      window.localStorage.removeItem(DAILY_TRIP_STORAGE_KEY);
       return null;
     }
     return {
@@ -610,6 +665,8 @@ interface AppContextValue {
   savedDailyTrip: SavedDailyTrip | null;
   saveDailyTrip: (trip: SavedDailyTrip) => void;
   clearDailyTrip: () => void;
+  lastPlannedTrip: LastPlannedTrip | null;
+  clearLastPlannedTrip: () => void;
   savedTripsList: SavedDailyTrip[];
   addSavedTripToList: (trip: SavedDailyTrip) => void;
   removeSavedTripFromList: (id: string) => void;
@@ -694,7 +751,7 @@ interface AppContextValue {
   clearMetroAiHistory: () => void;
   metroAiAutoStartMode: 'plan' | 'guide' | null;
   consumeMetroAiAutoStart: () => 'plan' | 'guide' | null;
-  openMetroAiSession: (opts?: { autoMic?: boolean; mode?: 'plan' | 'guide' }) => void;
+  openMetroAiSession: (opts?: { autoMic?: boolean; mode?: 'plan' | 'guide'; minimized?: boolean }) => void;
   registerLiveVisionSender: (
     sender: ((base64Jpeg: string, cueText?: string) => boolean) | null
   ) => void;
@@ -766,6 +823,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const [savedDailyTrip, setSavedDailyTrip] = useState<SavedDailyTrip | null>(() =>
     loadSavedDailyTrip()
+  );
+  const [lastPlannedTrip, setLastPlannedTrip] = useState<LastPlannedTrip | null>(() =>
+    loadLastPlannedTrip()
   );
   const [savedTripsList, setSavedTripsList] = useState<SavedDailyTrip[]>(() => loadSavedTripsList());
 
@@ -979,6 +1039,39 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [dpdpConsent.localHistory, isTripNavigating, activeDoorToDoorPlan, latestTripResult, activeTripStartedAtMs]);
 
+  useEffect(() => {
+    if (!activeDoorToDoorPlan || activeDoorToDoorPlan.status !== 'ok') return;
+    const originLabel = (
+      activeDoorToDoorPlan.origin?.label ||
+      manualOriginRef.current.text ||
+      nearestStreet ||
+      'Pune'
+    ).trim();
+    const destName = activeDoorToDoorPlan.destination.name.trim();
+    if (!destName || isNonPuneStaleNashik(originLabel) || isNonPuneStaleNashik(destName)) return;
+    const queryText = latestTripResult?.query?.trim() || `${originLabel} to ${destName}`;
+    const nextLast: LastPlannedTrip = {
+      originName: originLabel,
+      destinationName: destName,
+      query: queryText,
+      destinationStationId: activeDoorToDoorPlan.metroLeg?.alightingStation?.id,
+      estimatedMinutes: activeDoorToDoorPlan.metroLeg?.estimatedRideMin ?? null,
+      estimatedFareInr:
+        activeDoorToDoorPlan.metroLeg?.estimatedMetroFareInr ??
+        activeDoorToDoorPlan.combinedFares?.metroFareInr ??
+        null,
+      plannedAtMs: Date.now(),
+    };
+    setLastPlannedTrip(nextLast);
+    if (typeof window !== 'undefined' && dpdpConsentRef.current.localHistory) {
+      try {
+        window.localStorage.setItem(LAST_PLANNED_TRIP_STORAGE_KEY, JSON.stringify(nextLast));
+      } catch {
+        // Ignore storage failures
+      }
+    }
+  }, [activeDoorToDoorPlan, latestTripResult?.query, nearestStreet]);
+
   const navHistoryRef = useRef<string[]>([routePath]);
   const [canGoBack, setCanGoBack] = useState<boolean>(false);
 
@@ -1099,11 +1192,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const openMetroAiSession = useCallback(
-    (opts?: { autoMic?: boolean; mode?: 'plan' | 'guide' }) => {
+    (opts?: { autoMic?: boolean; mode?: 'plan' | 'guide'; minimized?: boolean }) => {
       const mode = opts?.autoMic ? opts.mode || 'plan' : null;
       metroAiAutoStartRef.current = mode;
       setMetroAiAutoStartMode(mode);
-      setMetroAiMinimized(false);
+      setMetroAiMinimized(Boolean(opts?.minimized));
       setMetroAiOpen(true);
     },
     []
@@ -1211,6 +1304,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setSavedDailyTrip(null);
     try {
       window.localStorage.removeItem(DAILY_TRIP_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const clearLastPlannedTrip = useCallback(() => {
+    setLastPlannedTrip(null);
+    try {
+      window.localStorage.removeItem(LAST_PLANNED_TRIP_STORAGE_KEY);
     } catch {
       // ignore
     }
@@ -1516,6 +1618,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         });
         const list = payload.buses ?? payload.vehicles ?? [];
         setLivePmpmlBuses(list);
+        setSelectedLiveBus((prev) => {
+          if (!prev) return null;
+          const refreshed = list.find((b) => b.id === prev.id);
+          return refreshed ?? prev;
+        });
         if (payload.source) {
           setLivePmpmlSource(payload.source);
         }
@@ -2057,8 +2164,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const startActiveTrip = useCallback(() => {
     setIsTripNavigating(true);
     setActiveTripStartedAtMs((prev) => prev ?? Date.now());
-    setMetroAiOpen(true);
-    setMetroAiMinimized(true);
+    openMetroAiSession({ autoMic: true, mode: 'plan', minimized: true });
     navigate('/map');
     showToast(
       lang === 'mr'
@@ -2067,7 +2173,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           ? 'लाइव नेविगेशन शुरू हुआ।'
           : 'Live navigation started.'
     );
-  }, [lang, navigate, showToast]);
+  }, [lang, navigate, openMetroAiSession, showToast]);
 
   const endActiveTrip = useCallback(() => {
     setIsTripNavigating(false);
@@ -2167,6 +2273,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             window.localStorage.setItem(DPDP_CONSENT_STORAGE_KEY, JSON.stringify(next));
             if (patch.localHistory === false) {
               window.localStorage.removeItem(DAILY_TRIP_STORAGE_KEY);
+              window.localStorage.removeItem(LAST_PLANNED_TRIP_STORAGE_KEY);
               window.localStorage.removeItem(SAVED_TRIPS_LIST_KEY);
               window.localStorage.removeItem(MANUAL_ORIGIN_STORAGE_KEY);
               window.localStorage.removeItem(ACTIVE_TRIP_STORAGE_KEY);
@@ -2271,6 +2378,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     }
     setSavedDailyTrip(null);
+    setLastPlannedTrip(null);
     setSavedTripsList([]);
     setManualOriginTextState('');
     setManualOriginCoordsState(null);
@@ -2342,6 +2450,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     savedDailyTrip,
     saveDailyTrip,
     clearDailyTrip,
+    lastPlannedTrip,
+    clearLastPlannedTrip,
     savedTripsList,
     addSavedTripToList,
     removeSavedTripFromList,

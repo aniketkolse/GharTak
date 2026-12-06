@@ -865,6 +865,116 @@ async function startServer() {
     }
   });
 
+  // 5a. Streaming PLAN Trip (real stage-by-stage NDJSON progress for smooth 0-100% loader)
+  app.post('/api/plan/stream', async (req, res) => {
+    try {
+      const query = typeof req.body?.query === 'string' ? req.body.query.trim() : '';
+      if (query.length < 2 || query.length > 300) {
+        return res.status(400).json({ error: 'Please enter a destination or route between 2 and 300 characters.' });
+      }
+      const lang = normalizeLang(req.body?.lang);
+      const extraHelp = Boolean(req.body?.extraHelp);
+      const nightMode = Boolean(req.body?.nightMode);
+
+      const clientAlerts = Array.isArray(req.body?.activeAlerts)
+        ? (req.body.activeAlerts as LiveReportRecord[])
+        : [];
+      const mergedAlerts = filterActiveReports(
+        [...clientAlerts, ...getActiveSessionReports()],
+        Date.now()
+      );
+
+      const rawCoords = req.body?.userCoords;
+      const userCoords =
+        rawCoords &&
+        typeof rawCoords.lat === 'number' &&
+        typeof rawCoords.lng === 'number' &&
+        Number.isFinite(rawCoords.lat) &&
+        Number.isFinite(rawCoords.lng)
+          ? { lat: rawCoords.lat, lng: rawCoords.lng }
+          : null;
+      const rawDestCoords = req.body?.destinationCoords;
+      const destinationCoords =
+        rawDestCoords &&
+        typeof rawDestCoords.lat === 'number' &&
+        typeof rawDestCoords.lng === 'number' &&
+        Number.isFinite(rawDestCoords.lat) &&
+        Number.isFinite(rawDestCoords.lng)
+          ? { lat: rawDestCoords.lat, lng: rawDestCoords.lng }
+          : null;
+      const originText =
+        typeof req.body?.originText === 'string' && req.body.originText.trim().length > 0
+          ? req.body.originText.trim()
+          : undefined;
+      const luggageCount =
+        typeof req.body?.luggageCount === 'number' && Number.isFinite(req.body.luggageCount)
+          ? req.body.luggageCount
+          : undefined;
+
+      res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.flushHeaders?.();
+
+      const writeLine = (obj: unknown) => {
+        if (!res.writableEnded) {
+          res.write(`${JSON.stringify(obj)}\n`);
+        }
+      };
+
+      try {
+        const { plan, replyText, structuredPlan } = await handleChatPlan({
+          query,
+          lang,
+          userCoords,
+          destinationCoords,
+          originText,
+          luggageCount,
+          extraHelp,
+          nightMode,
+          activeAlerts: mergedAlerts,
+          onStage: ({ pct, step }) => {
+            writeLine({ type: 'progress', pct, step });
+          },
+        });
+
+        if (structuredPlan?.metroLeg?.alightingStation?.id) {
+          recordDemandSignal(
+            structuredPlan.metroLeg.alightingStation.id,
+            structuredPlan.metroLeg.alightingStation.name
+          );
+        } else if (plan.destination_station?.id) {
+          recordDemandSignal(plan.destination_station.id, plan.destination_station.name);
+        } else {
+          const lookup = stationLookup(query);
+          if (lookup.station) {
+            recordDemandSignal(lookup.station.id, lookup.station.name.en);
+          }
+        }
+
+        writeLine({
+          type: 'result',
+          payload: {
+            plan,
+            replyText,
+            structuredPlan,
+            demandSignals: getActiveDemandSignals(),
+          },
+        });
+        return res.end();
+      } catch (err) {
+        const message = formatGeminiError(err, 'Failed to generate trip plan.');
+        console.error('[/api/plan/stream] Error:', message);
+        writeLine({ type: 'error', error: message });
+        return res.end();
+      }
+    } catch (err) {
+      const message = formatGeminiError(err, 'Failed to generate trip plan.');
+      console.error('[/api/plan/stream] Error:', message);
+      return res.status(502).json({ error: message });
+    }
+  });
+
   // 5b. Unified Omnipresent Taku AI Orchestrator across Voice / Camera / Map / Reports / Desk
   app.post('/api/assistant', async (req, res) => {
     try {

@@ -1,6 +1,7 @@
 import React from 'react';
-import { House, Map as MapIcon, Route, Heart } from 'lucide-react';
+import { House, Map as MapIcon, Route, Heart, Mic, Pause } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { stopActiveSpeech } from '../lib/audio';
 import { TakuMascot } from './TakuMascot';
 
 const HIDDEN_BOTTOM_NAV_ROUTES = [
@@ -19,6 +20,7 @@ const HIDDEN_BOTTOM_NAV_ROUTES = [
 
 export const BottomNav: React.FC = () => {
   const {
+    lang,
     t,
     routePath,
     navigate,
@@ -31,6 +33,7 @@ export const BottomNav: React.FC = () => {
     activeDoorToDoorPlan,
     isTripNavigating,
     openMetroAiSession,
+    showToast,
   } = useApp();
 
   if (
@@ -87,12 +90,43 @@ export const BottomNav: React.FC = () => {
     );
   };
 
-  const hasPlanStarted =
-    isTripNavigating || Boolean(activeDoorToDoorPlan && activeDoorToDoorPlan.status === 'ok');
+  const isTripActive =
+    isTripNavigating && Boolean(activeDoorToDoorPlan && activeDoorToDoorPlan.status === 'ok');
+  const isBackgroundActive = isTripActive && metroAiOpen;
+  const isBackgroundPaused = isTripActive && !metroAiOpen;
   const isBackgroundListening =
-    hasPlanStarted && (metroAiLiveActive || metroAiSpeaking);
+    isBackgroundActive && (metroAiLiveActive || metroAiSpeaking);
 
   const handleToggleMetroAi = () => {
+    if (isTripActive) {
+      if (metroAiOpen) {
+        stopActiveSpeech();
+        setMetroAiOpen(false);
+        setMetroAiMinimized(false);
+        showToast(
+          lang === 'mr'
+            ? 'मेट्रो AI आवाज थांबवला — पुन्हा सुरू करण्यासाठी टॅप करा'
+            : lang === 'hi'
+              ? 'मेट्रो AI आवाज़ रुकी — फिर से शुरू करने के लिए टैप करें'
+              : 'Metro AI voice paused — tap to resume'
+        );
+      } else {
+        openMetroAiSession({
+          autoMic: true,
+          mode: 'plan',
+          minimized: true,
+        });
+        showToast(
+          lang === 'mr'
+            ? 'मेट्रो AI पार्श्वभूमीत सुरू झाला'
+            : lang === 'hi'
+              ? 'मेट्रो AI बैकग्राउंड में शुरू हुआ'
+              : 'Metro AI voice active in background'
+        );
+      }
+      return;
+    }
+
     if (metroAiOpen) {
       if (metroAiMinimized) {
         setMetroAiMinimized(false);
@@ -107,6 +141,28 @@ export const BottomNav: React.FC = () => {
     }
   };
 
+  const buttonAriaLabel = isBackgroundActive
+    ? lang === 'mr'
+      ? 'मेट्रो AI आवाज थांबवा'
+      : lang === 'hi'
+        ? 'मेट्रो AI आवाज़ रोकें'
+        : 'Pause Metro AI background voice'
+    : isBackgroundPaused
+      ? lang === 'mr'
+        ? 'मेट्रो AI आवाज सुरू करा'
+        : lang === 'hi'
+          ? 'मेट्रो AI आवाज़ शुरू करें'
+          : 'Resume Metro AI background voice'
+      : t.metroAiBtn;
+
+  const bottomLabel = isBackgroundPaused
+    ? lang === 'mr'
+      ? 'AI थांबले'
+      : lang === 'hi'
+        ? 'AI रुका'
+        : 'AI Paused'
+    : t.metroAiBtn;
+
   return (
     <nav
       aria-label="Rider primary navigation"
@@ -114,17 +170,19 @@ export const BottomNav: React.FC = () => {
     >
       {leftTabs.map(renderTab)}
 
-      {/* Centered Elevated Circular Metro AI Emblem (Animates ONLY when listening in background after a plan starts) */}
+      {/* Centered Elevated Circular Metro AI Emblem: toggles background pause/resume during active trip, opens chat normally otherwise */}
       <div className="flex flex-col items-center justify-center -mt-3.5">
         <button
           type="button"
           onClick={handleToggleMetroAi}
-          aria-label={t.metroAiBtn}
-          aria-pressed={metroAiOpen && !metroAiMinimized}
-          className={`relative w-[52px] h-[52px] rounded-full border-2 border-[var(--white)] flex items-center justify-center transition-transform active:scale-95 ${
-            isBackgroundListening
-              ? 'bg-[var(--pink)] shadow-[var(--shadow-hard-pink)] ring-3 ring-[var(--pink-soft)]'
-              : 'bg-gradient-to-br from-[var(--pink)] to-[var(--pink-mid)] shadow-[var(--shadow-hard-pink)] hover:scale-[1.03]'
+          aria-label={buttonAriaLabel}
+          aria-pressed={isTripActive ? isBackgroundActive : metroAiOpen && !metroAiMinimized}
+          className={`relative w-[52px] h-[52px] rounded-full border-2 flex items-center justify-center transition-all active:scale-95 ${
+            isBackgroundActive
+              ? 'bg-[var(--pink-soft)] border-[var(--pink-border-soft)] shadow-[var(--shadow-hard)] ring-3 ring-[var(--pink-soft)]'
+              : isBackgroundPaused
+                ? 'bg-[var(--cream)] border-[var(--line)] shadow-[var(--shadow-sm)] hover:border-[var(--pink-border-soft)]'
+                : 'bg-gradient-to-br from-[var(--white)] to-[var(--pink-soft)] border-[var(--pink-border-soft)] shadow-[var(--shadow-hard)] hover:scale-[1.03]'
           }`}
         >
           {isBackgroundListening && (
@@ -136,15 +194,35 @@ export const BottomNav: React.FC = () => {
           <TakuMascot
             variant={isBackgroundListening ? 'listening' : 'mini-orb'}
             size="xs"
-            className="w-7 h-7"
+            className={`w-7 h-7 ${isBackgroundPaused ? 'opacity-70' : ''}`}
           />
+          {isTripActive && (
+            <span
+              aria-hidden="true"
+              className={`absolute -bottom-0.5 -right-0.5 w-[18px] h-[18px] rounded-full border shadow-sm flex items-center justify-center ${
+                isBackgroundActive
+                  ? 'bg-[var(--pink)] text-[var(--white)] border-[var(--white)]'
+                  : 'bg-[var(--white)] text-[var(--muted)] border-[var(--line)]'
+              }`}
+            >
+              {isBackgroundActive ? (
+                <Mic className="w-2.5 h-2.5" strokeWidth={2.5} />
+              ) : (
+                <Pause className="w-2.5 h-2.5" strokeWidth={2.5} />
+              )}
+            </span>
+          )}
         </button>
         <span
           className={`text-[11px] font-bold leading-none mt-1 whitespace-nowrap ${
-            isBackgroundListening ? 'text-[var(--pink)]' : 'text-[var(--ink)]'
+            isBackgroundActive
+              ? 'text-[var(--pink)]'
+              : isBackgroundPaused
+                ? 'text-[var(--muted)]'
+                : 'text-[var(--ink)]'
           }`}
         >
-          {t.metroAiBtn}
+          {bottomLabel}
         </span>
       </div>
 

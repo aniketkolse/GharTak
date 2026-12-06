@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import {
   APIProvider,
   AdvancedMarker,
-  InfoWindow,
   Map as GoogleMap,
   useAdvancedMarkerRef,
   useMap,
@@ -50,6 +49,7 @@ interface Props {
   onSelectTrain?: (train: LiveTrainVehicleItem | null) => void;
   selectedBusRoute?: PmpmlRouteDetail | null;
   focusedStreetPoint?: { lat: number; lng: number; label: string } | null;
+  onSelectFocusedPlace?: () => void;
   stationFocusNonce?: number;
   recenterNonce?: number;
   mapTypeId?: MapTypeOption;
@@ -60,15 +60,6 @@ interface Props {
 }
 
 type AdvancedMarkerInstance = google.maps.marker.AdvancedMarkerElement;
-
-type InfoTarget = {
-  kind: 'station' | 'train' | 'bus' | 'alert' | 'place';
-  id: string;
-  title: string;
-  subtitle: string;
-  badge: string;
-  position: LatLng;
-};
 
 const PUNE_CENTER: LatLng = { lat: 18.532, lng: 73.848 };
 
@@ -1126,26 +1117,26 @@ const CanvasVehiclesOverlay: React.FC<{
       ctx.fill();
 
       // Route number rectangle (parallel to bus upper flank)
-      ctx.fillStyle = selected ? palette.yellow : 'rgba(255, 255, 255, 0.97)';
+      ctx.fillStyle = selected ? palette.pink : 'rgba(255, 255, 255, 0.97)';
       drawRoundedRectPath(ctx, bx, by, rectW, rectH, 5);
       ctx.fill();
 
       const accentColor = selected
-        ? palette.ink
+        ? palette.pink
         : isAc
           ? 'rgb(29, 99, 216)'
           : 'rgb(21, 128, 61)';
       ctx.strokeStyle = selected
-        ? palette.ink
+        ? palette.white
         : isAc
           ? 'rgba(29, 99, 216, 0.6)'
           : 'rgba(21, 128, 61, 0.62)';
-      ctx.lineWidth = selected ? 1.25 : 1;
+      ctx.lineWidth = selected ? 1.4 : 1;
       ctx.stroke();
 
       // Bus route number text
       const textX = bx + padX;
-      ctx.fillStyle = selected ? palette.ink : 'rgb(15, 23, 42)';
+      ctx.fillStyle = selected ? palette.white : 'rgb(15, 23, 42)';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillText(routeNum, textX, by + rectH / 2 + 0.4);
@@ -1155,11 +1146,11 @@ const CanvasVehiclesOverlay: React.FC<{
         const acX = textX + numWidth + gap;
         const acY = by + 2.5;
         const acH = rectH - 5;
-        ctx.fillStyle = selected ? 'rgb(15, 23, 42)' : 'rgba(29, 99, 216, 0.14)';
+        ctx.fillStyle = selected ? 'rgba(255, 255, 255, 0.24)' : 'rgba(29, 99, 216, 0.14)';
         drawRoundedRectPath(ctx, acX, acY, acTagW, acH, 3);
         ctx.fill();
         ctx.font = '800 7.5px "Plus Jakarta Sans", system-ui, sans-serif';
-        ctx.fillStyle = selected ? palette.yellow : 'rgb(29, 99, 216)';
+        ctx.fillStyle = selected ? palette.white : 'rgb(29, 99, 216)';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('AC', acX + acTagW / 2, acY + acH / 2 + 0.2);
@@ -1171,11 +1162,11 @@ const CanvasVehiclesOverlay: React.FC<{
         : bx + rectW + arrowGap + arrowSpan / 2;
       const arrowCy = 0;
 
-      ctx.fillStyle = accentColor;
+      ctx.fillStyle = selected ? palette.white : accentColor;
       ctx.beginPath();
       ctx.arc(arrowCx, arrowCy, 6, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.strokeStyle = selected ? palette.pink : 'rgba(255, 255, 255, 0.92)';
       ctx.lineWidth = 1;
       ctx.stroke();
 
@@ -1188,7 +1179,7 @@ const CanvasVehiclesOverlay: React.FC<{
       ctx.lineTo(0, 1.0);
       ctx.lineTo(-2.6, 2.2);
       ctx.closePath();
-      ctx.fillStyle = selected ? palette.yellow : 'rgb(255, 255, 255)';
+      ctx.fillStyle = selected ? palette.pink : 'rgb(255, 255, 255)';
       ctx.fill();
       ctx.restore();
 
@@ -2133,6 +2124,7 @@ export const TransitMap: React.FC<Props> = ({
   onSelectTrain,
   selectedBusRoute = null,
   focusedStreetPoint = null,
+  onSelectFocusedPlace,
   stationFocusNonce = 0,
   recenterNonce = 0,
   mapTypeId = 'roadmap',
@@ -2153,61 +2145,20 @@ export const TransitMap: React.FC<Props> = ({
   const [mapReady, setMapReady] = useState<boolean>(false);
   const useAdvancedMarkers = Boolean(configuredMapId) && advancedMarkersReady;
 
-  const [anchorMarker, setAnchorMarker] = useState<AdvancedMarkerInstance | null>(null);
-  const [infoTarget, setInfoTarget] = useState<InfoTarget | null>(null);
-
-  const openInfo = useCallback((marker: AdvancedMarkerInstance | null, target: InfoTarget) => {
-    setAnchorMarker(marker);
-    setInfoTarget(target);
-  }, []);
-
-  const closeInfo = useCallback(() => {
-    setInfoTarget(null);
-    setAnchorMarker(null);
-  }, []);
-
   const handleHitBus = useCallback(
     (bus: LivePmpmlBus) => {
       onSelectTrain?.(null);
       onSelectBus?.(bus);
-      openInfo(null, {
-        kind: 'bus',
-        id: bus.id,
-        title: `PMPML ${bus.routeNumber} · ${bus.vehicleNumber}`,
-        subtitle: `Next: ${bus.nextStopName || 'En route'} → ${bus.destinationName}`,
-        badge: bus.source === 'reclaim_live' ? 'LIVE GPS' : 'GTFS SCHEDULE',
-        position: { lat: bus.lat, lng: bus.lng },
-      });
     },
-    [onSelectBus, onSelectTrain, openInfo]
+    [onSelectBus, onSelectTrain]
   );
 
   const handleHitTrain = useCallback(
     (tr: LiveTrainVehicleItem) => {
       onSelectBus?.(null);
       onSelectTrain?.(tr);
-      const nextDist = formatDistance(
-        typeof tr.distanceToNextKm === 'number' ? tr.distanceToNextKm : 0.8,
-        { lang }
-      );
-      const traveledDist = formatDistance(
-        typeof tr.distanceTraveledKm === 'number' ? tr.distanceTraveledKm : 4.2,
-        { lang }
-      );
-      const remDist = formatDistance(
-        typeof tr.remainingRouteKm === 'number' ? tr.remainingRouteKm : 8.5,
-        { lang }
-      );
-      openInfo(null, {
-        kind: 'train',
-        id: tr.id,
-        title: `${tr.lineLabel || 'Pune Metro'} · ${tr.directionLabel}`,
-        subtitle: `Next: ${tr.nextStationName} (${nextDist}) · ${traveledDist} done / ${remDist} left`,
-        badge: tr.source === 'gtfs-rt' ? 'GTFS-RT LIVE' : 'METRO LIVE',
-        position: { lat: tr.lat, lng: tr.lng },
-      });
     },
-    [lang, onSelectBus, onSelectTrain, openInfo]
+    [onSelectBus, onSelectTrain]
   );
 
   const firstMilePolyline = useMemo<LatLng[] | null>(() => {
@@ -2459,22 +2410,8 @@ export const TransitMap: React.FC<Props> = ({
                     zIndex={isRouteStop ? 40 : selected ? 30 : 12}
                     title={station.name[lang] || station.name.en}
                     useAdvancedMarker={useAdvancedMarkers}
-                    onClickWithAnchor={(marker) => {
+                    onClickWithAnchor={() => {
                       onSelectStation?.(station.id, line.id);
-                      openInfo(marker, {
-                        kind: 'station',
-                        id: station.id,
-                        title: station.name[lang] || station.name.en,
-                        subtitle: closed
-                          ? 'Station currently closed — auto-redirect active'
-                          : isRouteStop
-                            ? station.id === boardingId
-                              ? 'Boarding Metro Station'
-                              : 'Alighting Metro Station'
-                            : `${line.name[lang] || line.name.en}`,
-                        badge: closed ? 'CLOSED' : 'OPEN',
-                        position: pos,
-                      });
                     }}
                   >
                     <div
@@ -2591,18 +2528,9 @@ export const TransitMap: React.FC<Props> = ({
               zIndex={58}
               title={focusedStreetPoint.label}
               useAdvancedMarker={useAdvancedMarkers}
-              onClickWithAnchor={(marker) =>
-                openInfo(marker, {
-                  kind: 'place',
-                  id: 'street-pin',
-                  title: focusedStreetPoint.label,
-                  subtitle: 'Selected Pune location',
-                  badge: 'PLACE',
-                  position: { lat: focusedStreetPoint.lat, lng: focusedStreetPoint.lng },
-                })
-              }
+              onClickWithAnchor={() => onSelectFocusedPlace?.()}
             >
-              <div className="px-2 py-1 rounded-full bg-[var(--yellow)] text-[var(--ink)] border-2 border-[var(--ink)] shadow-md inline-flex items-center gap-1 text-[10px] font-extrabold whitespace-nowrap">
+              <div className="px-2 py-1 rounded-full bg-[var(--pink)] text-[var(--white)] border-2 border-[var(--white)] shadow-md inline-flex items-center gap-1 text-[10px] font-extrabold whitespace-nowrap">
                 <MapPin className="w-3 h-3 shrink-0" />
                 <span className="max-w-[110px] truncate">{focusedStreetPoint.label}</span>
               </div>
@@ -2618,16 +2546,6 @@ export const TransitMap: React.FC<Props> = ({
               zIndex={52}
               title={`Bus ${topBus.routeNumber} Drop: ${topBus.dropStopName}`}
               useAdvancedMarker={useAdvancedMarkers}
-              onClickWithAnchor={(marker) =>
-                openInfo(marker, {
-                  kind: 'place',
-                  id: 'bus-drop',
-                  title: `Bus ${topBus.routeNumber} Drop`,
-                  subtitle: `${topBus.dropStopName} (${formatDistance(topBus.walkToDestinationKm, { lang })} walk)`,
-                  badge: 'BUS STOP',
-                  position: topBus.dropStopCoords,
-                })
-              }
             >
               <div className="w-4 h-4 rounded-full bg-[var(--yellow)] border-2 border-[var(--ink)] shadow-sm" />
             </TransitMapMarker>
@@ -2644,16 +2562,8 @@ export const TransitMap: React.FC<Props> = ({
                   zIndex={55}
                   title={pin.summary}
                   useAdvancedMarker={useAdvancedMarkers}
-                  onClickWithAnchor={(marker) => {
+                  onClickWithAnchor={() => {
                     onSelectStation?.(pin.stationId, 'pink');
-                    openInfo(marker, {
-                      kind: 'alert',
-                      id: pin.id,
-                      title: pin.summary,
-                      subtitle: `${pin.confirmations} riders verified · 30-min live report`,
-                      badge: pin.problemType.replace('_', ' '),
-                      position: pos,
-                    });
                   }}
                 >
                   <div
@@ -2661,7 +2571,7 @@ export const TransitMap: React.FC<Props> = ({
                       pin.problemType === 'LIFT_BROKEN'
                         ? 'bg-[var(--orange)] text-[var(--ink)]'
                         : pin.problemType === 'BUS_LATE'
-                          ? 'bg-[var(--green)] text-[var(--white)]'
+                          ? 'bg-[var(--pink)] text-[var(--white)]'
                           : 'bg-[var(--red)] text-[var(--white)]'
                     }`}
                   >
@@ -2679,44 +2589,12 @@ export const TransitMap: React.FC<Props> = ({
               zIndex={62}
               title={activeRoute.destination.name}
               useAdvancedMarker={useAdvancedMarkers}
-              onClickWithAnchor={(marker) =>
-                openInfo(marker, {
-                  kind: 'place',
-                  id: 'dest-pin',
-                  title: activeRoute.destination.name,
-                  subtitle: 'Final destination',
-                  badge: 'GOAL',
-                  position: activeRoute.destination.coords,
-                })
-              }
             >
               <div className="px-2 py-0.5 rounded-full bg-[var(--pink)] text-[var(--white)] border-2 border-[var(--white)] shadow-md inline-flex items-center gap-1 text-[10px] font-extrabold whitespace-nowrap">
                 <MapPin className="w-3 h-3 shrink-0" />
                 <span className="max-w-[100px] truncate">{activeRoute.destination.name}</span>
               </div>
             </TransitMapMarker>
-          )}
-
-          {/* Anchored Google Maps InfoWindow */}
-          {infoTarget && (!useAdvancedMarkers || Boolean(anchorMarker)) && (
-            <InfoWindow
-              {...(useAdvancedMarkers && anchorMarker
-                ? { anchor: anchorMarker, pixelOffset: [0, -6] as [number, number] }
-                : { position: infoTarget.position, pixelOffset: [0, -18] as [number, number] })}
-              onCloseClick={closeInfo}
-            >
-              <div className="max-w-[220px] p-0.5 text-[var(--ink)]">
-                <div className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--pink)]">
-                  {infoTarget.badge}
-                </div>
-                <div className="text-xs font-extrabold leading-snug mt-0.5">
-                  {infoTarget.title}
-                </div>
-                <div className="text-[11px] font-semibold text-[var(--muted)] mt-0.5 leading-snug">
-                  {infoTarget.subtitle}
-                </div>
-              </div>
-            </InfoWindow>
           )}
         </GoogleMap>
       </APIProvider>

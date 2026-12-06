@@ -285,7 +285,7 @@ export const OnboardingLanguage: React.FC = () => {
                   <span
                     className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition-all ${
                       isSelected
-                        ? 'bg-[var(--green)] text-[var(--white)] shadow-sm'
+                        ? 'bg-[var(--pink)] text-[var(--white)] shadow-sm'
                         : 'bg-[var(--white)] border border-[var(--line)]'
                     }`}
                   >

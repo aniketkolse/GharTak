@@ -180,7 +180,7 @@ export const ComplaintReady: React.FC = () => {
                 onClick={() => setLang(code)}
                 className={`min-h-[36px] rounded-full text-xs font-extrabold transition-colors ${
                   lang === code
-                    ? 'bg-[var(--ink)] text-[var(--white)]'
+                    ? 'bg-[var(--pink-soft)] text-[var(--pink-active)] border border-[var(--pink-border-soft)]'
                     : 'text-[var(--ink)]'
                 }`}
               >
@@ -282,7 +282,7 @@ export const ComplaintReady: React.FC = () => {
         <div className="grid grid-cols-4 gap-2">
           <a
             href={mailtoHref}
-            className="min-h-[54px] rounded-[14px] bg-[var(--blue)] text-[var(--white)] shadow-[var(--shadow-hard-small)] flex flex-col items-center justify-center gap-0.5 text-[11px] font-extrabold"
+            className="min-h-[54px] rounded-[14px] bg-[var(--blue-soft)] text-[var(--blue-deep)] border border-[var(--blue-border-soft)] shadow-[var(--shadow-hard-small)] flex flex-col items-center justify-center gap-0.5 text-[11px] font-extrabold"
           >
             <Mail className="w-4 h-4" />
             <span>Email</span>
@@ -291,7 +291,7 @@ export const ComplaintReady: React.FC = () => {
             href={xIntentHref}
             target="_blank"
             rel="noopener noreferrer"
-            className="min-h-[54px] rounded-[14px] bg-[var(--ink)] text-[var(--white)] shadow-[var(--shadow-hard-small)] flex flex-col items-center justify-center gap-0.5 text-[11px] font-extrabold"
+            className="min-h-[54px] rounded-[14px] bg-[var(--pink-soft)] text-[var(--pink-active)] border border-[var(--pink-border-soft)] shadow-[var(--shadow-hard-small)] flex flex-col items-center justify-center gap-0.5 text-[11px] font-extrabold"
           >
             <AtSign className="w-4 h-4" />
             <span>Post on X</span>
@@ -300,7 +300,7 @@ export const ComplaintReady: React.FC = () => {
             href={whatsappHref}
             target="_blank"
             rel="noopener noreferrer"
-            className="min-h-[54px] rounded-[14px] bg-[var(--green)] text-[var(--white)] shadow-[var(--shadow-hard-small)] flex flex-col items-center justify-center gap-0.5 text-[11px] font-extrabold"
+            className="min-h-[54px] rounded-[14px] bg-[var(--white)] text-[var(--pink)] border border-[var(--pink)]/40 shadow-[var(--shadow-hard-small)] flex flex-col items-center justify-center gap-0.5 text-[11px] font-extrabold"
           >
             <MessageCircle className="w-4 h-4" />
             <span>WhatsApp</span>
@@ -308,9 +308,9 @@ export const ComplaintReady: React.FC = () => {
           <button
             type="button"
             onClick={() => void handleCopy()}
-            className="min-h-[54px] rounded-[14px] bg-[var(--cream)] text-[var(--ink)] border border-[var(--line)] shadow-[var(--shadow-hard-small)] flex flex-col items-center justify-center gap-0.5 text-[11px] font-extrabold"
+            className="min-h-[54px] rounded-[14px] bg-[var(--white)] text-[var(--ink)] border border-[var(--line)] shadow-[var(--shadow-hard-small)] flex flex-col items-center justify-center gap-0.5 text-[11px] font-extrabold"
           >
-            {copied ? <Check className="w-4 h-4 text-[var(--green)]" /> : <Copy className="w-4 h-4" />}
+            {copied ? <Check className="w-4 h-4 text-[var(--pink)]" /> : <Copy className="w-4 h-4" />}
             <span>{copied ? t.copiedLabel : 'Copy'}</span>
           </button>
         </div>

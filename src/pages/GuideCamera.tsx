@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  X,
+  ArrowLeft,
   Camera,
   Upload,
   ShieldCheck,
@@ -395,7 +395,7 @@ export const GuideCamera: React.FC = () => {
       aria-pressed={!aiPaused}
       aria-live="polite"
       aria-label={`${t.metroAiBtn} — ${topStatusText}`}
-      className="pl-1.5 pr-3.5 py-1.5 rounded-full bg-[var(--navy-deep)]/88 text-[var(--white)] border border-[var(--white)]/22 backdrop-blur-md inline-flex items-center gap-2.5 shadow-[var(--shadow-hard)] min-w-0 text-left active:scale-95 transition-transform [contain:layout_style]"
+      className="pl-1.5 pr-3.5 py-1.5 rounded-full bg-[var(--white)]/92 text-[var(--ink)] border border-[var(--pink-border-soft)] backdrop-blur-md inline-flex items-center gap-2.5 shadow-[var(--shadow-hard)] min-w-0 text-left active:scale-95 transition-transform [contain:layout_style]"
     >
       {/* Animated Metro AI Logo with Speaking/Hearing Pulse Halo */}
       <div className="relative w-8 h-8 flex items-center justify-center shrink-0">
@@ -403,7 +403,7 @@ export const GuideCamera: React.FC = () => {
           <span
             aria-hidden="true"
             className={`absolute inset-0 rounded-full gt-pulse-ring pointer-events-none ${
-              isSpeaking ? 'bg-[var(--pink-mid)]/55' : 'bg-[var(--green-halo)]/40'
+              isSpeaking ? 'bg-[var(--pink-mid)]/40' : 'bg-[var(--green-halo)]/35'
             }`}
           />
         )}
@@ -414,10 +414,10 @@ export const GuideCamera: React.FC = () => {
 
       {/* Label + Live Status */}
       <div className="min-w-0 leading-tight">
-        <div className="text-[11.5px] font-extrabold text-[var(--white)] truncate">
+        <div className="text-[11.5px] font-extrabold text-[var(--ink)] truncate">
           {t.metroAiBtn}
         </div>
-        <div className="text-[10px] font-semibold text-[var(--pink-cheek)] truncate">
+        <div className="text-[10px] font-bold text-[var(--pink)] truncate">
           {topStatusText}
         </div>
       </div>
@@ -598,15 +598,15 @@ export const GuideCamera: React.FC = () => {
 
       {cameraActive ? (
         <>
-          {/* Minimal Floating Top Bar: Close X + Animated Metro AI Hearing Pill + Luxury End Trip */}
+          {/* Minimal Floating Top Bar: 1-Step Back + Animated Metro AI Hearing Pill + Luxury End Trip */}
           <div className="relative z-10 px-3 pt-3 flex items-center justify-between gap-2 shrink-0">
             <button
               type="button"
               onClick={handleCutCamera}
-              aria-label={t.navHome}
-              className="gt-icon-btn !w-10 !h-10 !bg-[var(--ink)]/75 !text-[var(--white)] !border-[var(--white)]/20 backdrop-blur-md"
+              aria-label={t.backBtnLabel}
+              className="gt-icon-btn !w-10 !h-10 !bg-[var(--white)]/92 !text-[var(--ink)] !border-[var(--line)] backdrop-blur-md"
             >
-              <X className="w-5 h-5" />
+              <ArrowLeft className="w-5 h-5" />
             </button>
 
             {renderMetroAiTopPill()}
@@ -623,7 +623,7 @@ export const GuideCamera: React.FC = () => {
               )}
               <div
                 title={t.guidePrivacyBadge}
-                className="min-h-[38px] px-2.5 rounded-full bg-[var(--ink)]/75 text-[var(--white)] border border-[var(--white)]/20 backdrop-blur-md inline-flex items-center gap-1 text-[11px] font-bold gt-num"
+                className="min-h-[38px] px-2.5 rounded-full bg-[var(--white)]/92 text-[var(--green)] border border-[var(--green-border-soft)] backdrop-blur-md inline-flex items-center gap-1 text-[11px] font-bold gt-num"
               >
                 <ShieldCheck className="w-3.5 h-3.5 text-[var(--green-halo)] shrink-0" />
                 {facesBlurredCount > 0 && <span>{facesBlurredCount}</span>}
@@ -644,10 +644,10 @@ export const GuideCamera: React.FC = () => {
             <button
               type="button"
               onClick={handleCutCamera}
-              aria-label={t.navHome}
+              aria-label={t.backBtnLabel}
               className="gt-icon-btn !w-10 !h-10"
             >
-              <X className="w-5 h-5" />
+              <ArrowLeft className="w-5 h-5" />
             </button>
 
             {renderMetroAiTopPill()}

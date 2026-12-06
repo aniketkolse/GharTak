@@ -110,8 +110,11 @@ export interface PmpmlSearchResponse {
   generatedAtIso: string;
 }
 
+export type PmpmlServiceCategory = 'REGULAR' | 'RING' | 'METRO_SHUTTLE' | 'RATRANI';
+
 export interface LivePmpmlBus {
   id: string;
+  routeId?: string;
   routeNumber: string;
   routeName: string;
   vehicleNumber: string;
@@ -121,6 +124,14 @@ export interface LivePmpmlBus {
   speedKmh: number;
   isAc?: boolean;
   isMetroFeeder?: boolean;
+  serviceCategory?: PmpmlServiceCategory;
+  firstBus?: string;
+  lastBus?: string;
+  frequencyText?: string;
+  stopCount?: number;
+  etaNextStopSec?: number;
+  fareMinInr?: number;
+  fareMaxInr?: number;
   nextStopName: string;
   destinationName: string;
   source: 'reclaim_live' | 'gtfs_schedule_realtime';
@@ -140,6 +151,9 @@ export interface PmpmlRouteDetail {
   routeNumber: string;
   routeName: string;
   isMetroFeeder: boolean;
+  serviceCategory?: PmpmlServiceCategory;
+  firstBus?: string;
+  lastBus?: string;
   frequencyText?: string;
   stops: Array<{ id: string; name: string; lat: number; lng: number }>;
   polyline: LatLng[];

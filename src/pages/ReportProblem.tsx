@@ -312,8 +312,8 @@ export const ReportProblem: React.FC = () => {
                     }}
                     className={`min-h-[36px] px-3 rounded-full text-xs font-extrabold border ${
                       exitLabel === ex
-                        ? 'bg-[var(--ink)] text-[var(--white)] border-[var(--ink)]'
-                        : 'bg-[var(--cream)] text-[var(--ink)] border-[var(--line)]'
+                        ? 'bg-[var(--pink-soft)] text-[var(--pink-active)] border-[var(--pink-border-soft)]'
+                        : 'bg-[var(--white)] text-[var(--ink)] border-[var(--line)]'
                     }`}
                   >
                     {ex}
@@ -366,7 +366,7 @@ export const ReportProblem: React.FC = () => {
                 onClick={() => setWaitMinutes(mins)}
                 className={`min-h-[40px] rounded-full text-xs font-extrabold border gt-num ${
                   waitMinutes === mins
-                    ? 'bg-[var(--ink)] text-[var(--white)] border-[var(--ink)]'
+                    ? 'bg-[var(--pink-soft)] text-[var(--pink-active)] border-[var(--pink-border-soft)]'
                     : 'bg-[var(--white)] text-[var(--ink)] border-[var(--line)]'
                 }`}
               >

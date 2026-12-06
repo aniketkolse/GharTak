@@ -10,6 +10,11 @@ import {
   Layers,
   MapPin,
   ArrowLeft,
+  Bus,
+  TrainFront,
+  Clock,
+  Navigation,
+  ScanLine,
 } from 'lucide-react';
 import { useApp, type LiveTrainVehicleItem } from '../context/AppContext';
 import { TransitMap, type MapAlertPin } from '../features/map/TransitMap';
@@ -69,8 +74,20 @@ export const LiveMap: React.FC = () => {
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [selectedTrain, setSelectedTrain] = useState<LiveTrainVehicleItem | null>(null);
   const [stationSheetOpen, setStationSheetOpen] = useState(false);
+  const [placeSheetOpen, setPlaceSheetOpen] = useState(false);
   const [stationFocusNonce, setStationFocusNonce] = useState(0);
   const [recenterNonce, setRecenterNonce] = useState(0);
+
+  // Live-sync selected train and bus by ID so bottom card updates smoothly without ever blinking or closing
+  const liveSelectedTrain = useMemo(() => {
+    if (!selectedTrain) return null;
+    return liveTrains.find((tr) => tr.id === selectedTrain.id) ?? selectedTrain;
+  }, [liveTrains, selectedTrain]);
+
+  const liveSelectedBus = useMemo(() => {
+    if (!selectedLiveBus) return null;
+    return livePmpmlBuses.find((b) => b.id === selectedLiveBus.id) ?? selectedLiveBus;
+  }, [livePmpmlBuses, selectedLiveBus]);
 
   // Enforce unified All-Pune mode on mount (no sub-filters)
   useEffect(() => {
@@ -226,7 +243,11 @@ export const LiveMap: React.FC = () => {
         label = det.name || label;
       }
       if (typeof lat === 'number' && typeof lng === 'number') {
+        void selectBusForRouteTrace(null);
+        setSelectedTrain(null);
+        setStationSheetOpen(false);
         setFocusedStreetPoint({ lat, lng, label });
+        setPlaceSheetOpen(true);
       }
     } catch {
       setPrefillPlanQuery(item.fullText);
@@ -273,11 +294,15 @@ export const LiveMap: React.FC = () => {
         typeof res.data.location.lng === 'number'
       ) {
         const label = res.data.location.label || q;
+        void selectBusForRouteTrace(null);
+        setSelectedTrain(null);
+        setStationSheetOpen(false);
         setFocusedStreetPoint({
           lat: res.data.location.lat,
           lng: res.data.location.lng,
           label,
         });
+        setPlaceSheetOpen(true);
         if (res.data.nearestStation?.id) {
           setSelectedStationId(res.data.nearestStation.id);
         }
@@ -311,7 +336,12 @@ export const LiveMap: React.FC = () => {
     return Math.max(1, Math.round((expiresAtMs - Date.now()) / 60000));
   };
 
-  const showDetailCard = Boolean(selectedLiveBus || selectedTrain || (stationSheetOpen && activeStation));
+  const showDetailCard = Boolean(
+    liveSelectedBus ||
+      liveSelectedTrain ||
+      (stationSheetOpen && activeStation) ||
+      (placeSheetOpen && focusedStreetPoint)
+  );
 
   return (
     <div className="h-full min-h-0 flex flex-col justify-between overflow-hidden bg-[var(--cream)]">
@@ -359,6 +389,14 @@ export const LiveMap: React.FC = () => {
               aria-label="Search any location in Pune"
               className="w-full bg-transparent text-xs font-bold text-[var(--ink)] outline-none"
             />
+            <button
+              type="button"
+              onClick={() => navigate('/guide')}
+              aria-label={t.guideTitle}
+              className="w-9 h-9 rounded-full flex items-center justify-center bg-[var(--white)] border border-[var(--line)] text-[var(--ink)] hover:bg-[var(--track)] shrink-0 transition-colors"
+            >
+              <ScanLine className="w-4 h-4" />
+            </button>
             <button
               type="button"
               onClick={() => openMetroAiSession({ autoMic: true, mode: 'plan' })}
@@ -447,6 +485,7 @@ export const LiveMap: React.FC = () => {
           stationFocusNonce={stationFocusNonce}
           recenterNonce={recenterNonce}
           onSelectStation={(stId) => {
+            setPlaceSheetOpen(false);
             setFocusedStreetPoint(null);
             void selectBusForRouteTrace(null);
             setSelectedTrain(null);
@@ -467,20 +506,28 @@ export const LiveMap: React.FC = () => {
           alertPins={alertPins}
           liveTrains={liveTrains}
           liveBuses={livePmpmlBuses}
-          selectedLiveBus={selectedLiveBus}
+          selectedLiveBus={liveSelectedBus}
           onSelectBus={(bus) => {
             setSelectedTrain(null);
             setStationSheetOpen(false);
+            setPlaceSheetOpen(false);
             void selectBusForRouteTrace(bus);
           }}
-          selectedLiveTrain={selectedTrain}
+          selectedLiveTrain={liveSelectedTrain}
           onSelectTrain={(tr) => {
             void selectBusForRouteTrace(null);
             setStationSheetOpen(false);
+            setPlaceSheetOpen(false);
             setSelectedTrain(tr);
           }}
           selectedBusRoute={selectedBusRoute}
           focusedStreetPoint={focusedStreetPoint}
+          onSelectFocusedPlace={() => {
+            void selectBusForRouteTrace(null);
+            setSelectedTrain(null);
+            setStationSheetOpen(false);
+            setPlaceSheetOpen(true);
+          }}
           mapTypeId={mapTypeId}
           mapsQuotaExceeded={mapsQuotaExceeded}
           showOnlyLiveBuses={false}
@@ -517,89 +564,163 @@ export const LiveMap: React.FC = () => {
         </div>
       </div>
 
-      {/* Active Trip Live Navigation Expandable Drawer OR Standard Inspector Footer */}
+      {/* Active Trip Live Navigation Expandable Drawer OR Steady Flicker-Free Bottom Detail Card */}
       {isTripNavigating && activeDoorToDoorPlan && activeDoorToDoorPlan.status === 'ok' ? (
         <ActiveTripDrawer />
       ) : showDetailCard ? (
-      <footer className="shrink-0 bg-[var(--white)] border-t border-[var(--line)] px-3.5 pt-2 pb-2.5 flex flex-col gap-2">
-        {showDetailCard && (
+        <footer className="shrink-0 bg-[var(--white)] border-t border-[var(--pink)]/20 px-3.5 pt-2.5 pb-3 flex flex-col gap-2 shadow-[var(--shadow-sm)]">
           <div className="rounded-[16px] bg-[var(--cream)] border border-[var(--line)] p-3 flex flex-col gap-2">
-            {selectedLiveBus ? (
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-xs font-extrabold text-[var(--ink)] truncate gt-num">
-                    PMPML {selectedLiveBus.routeNumber} · {selectedLiveBus.isAc ? 'AC' : 'Normal'}
-                    <span className="font-semibold text-[var(--muted)]">
-                      {' '}· {selectedLiveBus.nextStopName || selectedLiveBus.destinationName}
+            {liveSelectedBus ? (
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                    <span className="w-9 h-9 rounded-[11px] bg-[var(--pink-soft)] text-[var(--pink)] flex items-center justify-center shrink-0 mt-0.5">
+                      <Bus className="w-4.5 h-4.5" />
                     </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center flex-wrap gap-1.5">
+                        <span className="text-[13px] font-extrabold text-[var(--ink)] gt-num">
+                          PMPML {liveSelectedBus.routeNumber}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide ${
+                            liveSelectedBus.isAc
+                              ? 'bg-[var(--blue-soft)] text-[var(--blue)] border border-[var(--blue)]/25'
+                              : 'bg-[var(--white)] text-[var(--ink)] border border-[var(--line)]'
+                          }`}
+                        >
+                          {liveSelectedBus.isAc ? 'AC Bus' : 'Normal'}
+                        </span>
+                        {liveSelectedBus.serviceCategory &&
+                          liveSelectedBus.serviceCategory !== 'REGULAR' && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide bg-[var(--pink-soft)] text-[var(--pink)]">
+                              {liveSelectedBus.serviceCategory === 'RING'
+                                ? 'Ring'
+                                : liveSelectedBus.serviceCategory === 'METRO_SHUTTLE'
+                                  ? 'Metro Shuttle'
+                                  : 'Ratrani'}
+                            </span>
+                          )}
+                        <span className="text-[10px] font-bold text-[var(--pink)] uppercase tracking-wide">
+                          {liveSelectedBus.source === 'reclaim_live' ? '· Live GPS' : '· Schedule'}
+                        </span>
+                      </div>
+                      <div className="text-[11.5px] font-semibold text-[var(--ink)] truncate mt-0.5">
+                        {liveSelectedBus.nextStopName
+                          ? `Next: ${liveSelectedBus.nextStopName}`
+                          : 'En route'}
+                        {typeof liveSelectedBus.etaNextStopSec === 'number' &&
+                        liveSelectedBus.etaNextStopSec > 0
+                          ? ` (~${Math.max(1, Math.round(liveSelectedBus.etaNextStopSec / 60))} min)`
+                          : ''}
+                      </div>
+                      <div className="text-[11px] font-medium text-[var(--muted)] truncate gt-num mt-0.5">
+                        {liveSelectedBus.routeName || `→ ${liveSelectedBus.destinationName}`}
+                      </div>
+                    </div>
                   </div>
-                  <div className="text-[11px] font-medium text-[var(--muted)] truncate gt-num mt-0.5">
-                    → {selectedLiveBus.destinationName} ·{' '}
-                    {selectedBusRoute
-                      ? `${selectedBusRoute.stops.length} stops`
-                      : `${Math.round(selectedLiveBus.speedKmh)} km/h`}
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void selectBusForRouteTrace(null)}
+                    aria-label="Close bus details"
+                    className="gt-icon-btn !w-8 !h-8 shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void selectBusForRouteTrace(null)}
-                  aria-label="Close bus details"
-                  className="gt-icon-btn !w-8 !h-8"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            ) : selectedTrain ? (
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-xs font-extrabold text-[var(--ink)] truncate">
-                    {selectedTrain.lineLabel ||
-                      (selectedTrain.lineId === 'purple'
-                        ? t.mapPurpleLine
-                        : selectedTrain.lineId === 'aqua'
-                          ? t.mapAquaLine
-                          : t.mapPinkLine)}{' '}
-                    · {selectedTrain.directionLabel}
-                  </div>
-                  <div className="text-[11px] font-medium text-[var(--muted)] truncate gt-num mt-0.5">
-                    Next: {selectedTrain.nextStationName} (
-                    {formatDistance(
-                      typeof selectedTrain.distanceToNextKm === 'number'
-                        ? selectedTrain.distanceToNextKm
-                        : selectedTrain.etaMinutes * 0.55,
-                      { lang }
+
+                {(liveSelectedBus.firstBus ||
+                  liveSelectedBus.frequencyText ||
+                  selectedBusRoute?.stops.length ||
+                  liveSelectedBus.stopCount ||
+                  liveSelectedBus.speedKmh > 0) && (
+                  <div className="flex items-center flex-wrap gap-x-3 gap-y-1 pt-1.5 border-t border-[var(--line)] text-[10.5px] font-semibold text-[var(--muted)] gt-num">
+                    {liveSelectedBus.firstBus && liveSelectedBus.lastBus && (
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="w-3 h-3 text-[var(--pink)]" />
+                        {liveSelectedBus.firstBus} – {liveSelectedBus.lastBus}
+                      </span>
                     )}
-                    )
+                    {liveSelectedBus.frequencyText && (
+                      <span>Freq: {liveSelectedBus.frequencyText}</span>
+                    )}
+                    {(selectedBusRoute?.stops.length || liveSelectedBus.stopCount) && (
+                      <span>
+                        {selectedBusRoute?.stops.length || liveSelectedBus.stopCount} stops
+                      </span>
+                    )}
+                    {liveSelectedBus.speedKmh > 0 && (
+                      <span>{Math.round(liveSelectedBus.speedKmh)} km/h</span>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : liveSelectedTrain ? (
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                  <span className="w-9 h-9 rounded-[11px] bg-[var(--pink-soft)] text-[var(--pink)] flex items-center justify-center shrink-0 mt-0.5">
+                    <TrainFront className="w-4.5 h-4.5" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center flex-wrap gap-1.5">
+                      <span className="text-[13px] font-extrabold text-[var(--ink)] truncate">
+                        {liveSelectedTrain.lineLabel ||
+                          (liveSelectedTrain.lineId === 'purple'
+                            ? t.mapPurpleLine
+                            : liveSelectedTrain.lineId === 'aqua'
+                              ? t.mapAquaLine
+                              : t.mapPinkLine)}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-[var(--pink-soft)] text-[var(--pink)] text-[10px] font-extrabold">
+                        {liveSelectedTrain.directionLabel}
+                      </span>
+                    </div>
+                    <div className="text-[11.5px] font-semibold text-[var(--ink)] truncate gt-num mt-0.5">
+                      Next: {liveSelectedTrain.nextStationName} (
+                      {formatDistance(
+                        typeof liveSelectedTrain.distanceToNextKm === 'number'
+                          ? liveSelectedTrain.distanceToNextKm
+                          : liveSelectedTrain.etaMinutes * 0.55,
+                        { lang }
+                      )}
+                      )
+                    </div>
+                    <div className="text-[10.5px] font-medium text-[var(--muted)] truncate gt-num mt-0.5">
+                      {liveSelectedTrain.status === 'STOPPED_AT' ? 'At station' : `${Math.round(liveSelectedTrain.speedKmh)} km/h`}
+                      {typeof liveSelectedTrain.remainingRouteKm === 'number'
+                        ? ` · ${formatDistance(liveSelectedTrain.remainingRouteKm, { lang })} remaining`
+                        : ''}
+                    </div>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setSelectedTrain(null)}
                   aria-label="Close train details"
-                  className="gt-icon-btn !w-8 !h-8"
+                  className="gt-icon-btn !w-8 !h-8 shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
-            ) : activeStation ? (
+            ) : stationSheetOpen && activeStation ? (
               <div className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-xs font-extrabold text-[var(--ink)] truncate">
+                      <span className="text-[13px] font-extrabold text-[var(--ink)] truncate">
                         {activeStation.name[lang] || activeStation.name.en}
                       </span>
                       <span
-                        className={`text-[10.5px] font-bold shrink-0 ${
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${
                           activeStation.status === 'OPEN'
-                            ? 'text-[var(--green)]'
-                            : 'text-[var(--red)]'
+                            ? 'bg-[var(--pink-soft)] text-[var(--pink)]'
+                            : 'bg-[var(--red-soft)] text-[var(--red)]'
                         }`}
                       >
                         {activeStation.status}
                       </span>
                     </div>
-                    <div className="text-[11px] font-medium text-[var(--muted)] truncate gt-num">
+                    <div className="text-[11px] font-medium text-[var(--muted)] truncate gt-num mt-0.5">
                       {activeStation.lineId === 'aqua'
                         ? t.mapAquaLine
                         : activeStation.lineId === 'purple'
@@ -608,14 +729,27 @@ export const LiveMap: React.FC = () => {
                       · {activeStation.frequencyEstimate}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setStationSheetOpen(false)}
-                    aria-label="Close station details"
-                    className="gt-icon-btn !w-9 !h-9"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPrefillPlanQuery(activeStation.name.en);
+                        navigate('/plan');
+                      }}
+                      className="min-h-[34px] px-3 rounded-[10px] bg-[var(--pink-soft)] text-[var(--pink-active)] border border-[var(--pink-border-soft)] text-[11px] font-extrabold inline-flex items-center gap-1 shadow-[var(--shadow-hard-small)]"
+                    >
+                      <Navigation className="w-3 h-3" />
+                      <span>{t.navPlan}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStationSheetOpen(false)}
+                      aria-label="Close station details"
+                      className="gt-icon-btn !w-8 !h-8"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
 
                 {topAlert && (
@@ -639,7 +773,7 @@ export const LiveMap: React.FC = () => {
                         type="button"
                         onClick={() => void confirmReport(topAlert)}
                         aria-label="Confirm report"
-                        className="min-h-[36px] px-2.5 rounded-[10px] bg-[var(--red)] text-[var(--white)] text-xs font-extrabold inline-flex items-center gap-1"
+                        className="min-h-[36px] px-2.5 rounded-[10px] bg-[var(--red-soft)] text-[var(--red)] border border-[var(--red-border-soft)] text-xs font-extrabold inline-flex items-center gap-1"
                       >
                         <Hand className="w-3 h-3" />
                         <span>{topAlert.confirmations}</span>
@@ -651,7 +785,7 @@ export const LiveMap: React.FC = () => {
                           showToast(t.autosAvailableToast);
                         }}
                         aria-label={t.autosHereNowBtn}
-                        className="min-h-[36px] px-2.5 rounded-[10px] bg-[var(--green)] text-[var(--white)] text-xs font-extrabold inline-flex items-center gap-1"
+                        className="min-h-[36px] px-2.5 rounded-[10px] bg-[var(--green-soft)] text-[var(--green)] border border-[var(--green-border-soft)] text-xs font-extrabold inline-flex items-center gap-1"
                       >
                         <Check className="w-3 h-3" />
                       </button>
@@ -659,10 +793,46 @@ export const LiveMap: React.FC = () => {
                   </div>
                 )}
               </div>
+            ) : placeSheetOpen && focusedStreetPoint ? (
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <span className="w-9 h-9 rounded-[11px] bg-[var(--pink-soft)] text-[var(--pink)] flex items-center justify-center shrink-0">
+                    <MapPin className="w-4.5 h-4.5" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-extrabold text-[var(--ink)] truncate">
+                      {focusedStreetPoint.label}
+                    </div>
+                    <div className="text-[11px] font-semibold text-[var(--muted)] truncate">
+                      Selected Pune location
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPrefillPlanQuery(focusedStreetPoint.label);
+                      navigate('/plan');
+                    }}
+                    className="min-h-[34px] px-3 rounded-[10px] bg-[var(--pink-soft)] text-[var(--pink-active)] border border-[var(--pink-border-soft)] text-[11px] font-extrabold inline-flex items-center gap-1 shadow-[var(--shadow-hard-small)]"
+                  >
+                    <Navigation className="w-3 h-3" />
+                    <span>{t.navPlan}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPlaceSheetOpen(false)}
+                    aria-label="Close location details"
+                    className="gt-icon-btn !w-8 !h-8"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
             ) : null}
           </div>
-        )}
-      </footer>
+        </footer>
       ) : null}
     </div>
   );

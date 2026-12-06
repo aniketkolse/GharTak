@@ -13,6 +13,7 @@ import {
   ArrowLeftRight,
   DoorOpen,
   Volume2,
+  ScanLine,
   CheckCircle2,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -97,6 +98,7 @@ function getStepCardTheme(step: NavStepItem) {
 export const ActiveTripDrawer: React.FC = () => {
   const {
     lang,
+    t,
     activeDoorToDoorPlan,
     latestTripResult,
     userLocation,
@@ -388,14 +390,24 @@ export const ActiveTripDrawer: React.FC = () => {
               </div>
 
               <div className="flex flex-col items-end gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => void handleSpeakCurrentStep()}
-                  aria-label="Speak current step"
-                  className="gt-icon-btn !w-9 !h-9 !bg-[var(--pink)] !text-[var(--white)] !border-[var(--pink)]"
-                >
-                  <Volume2 className={`w-4 h-4 ${speaking ? 'animate-pulse' : ''}`} />
-                </button>
+                <div className="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => navigate('/guide')}
+                    aria-label={t.guideTitle}
+                    className="gt-icon-btn !w-9 !h-9 !bg-[var(--white)] !text-[var(--ink)] !border-[var(--line)] hover:!bg-[var(--track)]"
+                  >
+                    <ScanLine className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSpeakCurrentStep()}
+                    aria-label="Speak current step"
+                    className="gt-icon-btn !w-9 !h-9 !bg-[var(--white)] !text-[var(--ink)] !border-[var(--line)] hover:!bg-[var(--track)]"
+                  >
+                    <Volume2 className={`w-4 h-4 ${speaking ? 'animate-pulse text-[var(--nav-blue)]' : ''}`} />
+                  </button>
+                </div>
                 {steps.length > 1 && (
                   <div className="inline-flex items-center gap-1">
                     <button
@@ -552,9 +564,9 @@ export const ActiveTripDrawer: React.FC = () => {
             <button
               type="button"
               onClick={() => void handleSpeakCurrentStep()}
-              className="min-h-[42px] rounded-[12px] bg-[var(--pink-soft)] border border-[var(--pink)]/25 text-xs font-bold text-[var(--pink)] inline-flex items-center justify-center gap-1.5"
+              className="min-h-[42px] rounded-[12px] bg-[var(--white)] border border-[var(--line)] text-xs font-bold text-[var(--ink)] inline-flex items-center justify-center gap-1.5 hover:bg-[var(--cream)]"
             >
-              <Volume2 className={`w-4 h-4 ${speaking ? 'animate-pulse' : ''}`} />
+              <Volume2 className={`w-4 h-4 ${speaking ? 'animate-pulse text-[var(--nav-blue)]' : ''}`} />
               <span>Speak Step</span>
             </button>
             <button

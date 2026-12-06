@@ -96,6 +96,8 @@ export const MetroAiOverlay: React.FC = () => {
   const autoStartedOnOpenRef = useRef<boolean>(false);
   const routePathRef = useRef<string>(routePath);
   routePathRef.current = routePath;
+  const metroAiMinimizedRef = useRef<boolean>(metroAiMinimized);
+  metroAiMinimizedRef.current = metroAiMinimized;
 
   // Refs for flushing finalized voice turns into session history safely
   const pendingUserTurnRef = useRef<string>('');
@@ -661,6 +663,10 @@ export const MetroAiOverlay: React.FC = () => {
               setVoiceThinking(false);
               showToast(msg.error);
               stopLiveVoice();
+              if (metroAiMinimizedRef.current) {
+                setMetroAiOpen(false);
+                setMetroAiMinimized(false);
+              }
             } else if (msg.type === 'closed') {
               if (thinkingTimerRef.current !== null) {
                 window.clearTimeout(thinkingTimerRef.current);
@@ -668,6 +674,10 @@ export const MetroAiOverlay: React.FC = () => {
               }
               setVoiceThinking(false);
               stopLiveVoice();
+              if (metroAiMinimizedRef.current) {
+                setMetroAiOpen(false);
+                setMetroAiMinimized(false);
+              }
             }
           } catch {
             // Ignore malformed WS frame
@@ -677,6 +687,10 @@ export const MetroAiOverlay: React.FC = () => {
         ws.onerror = () => {
           showToast('Live voice paused — you can type to Metro AI below.');
           stopLiveVoice();
+          if (metroAiMinimizedRef.current) {
+            setMetroAiOpen(false);
+            setMetroAiMinimized(false);
+          }
         };
 
         ws.onclose = () => {
@@ -685,6 +699,13 @@ export const MetroAiOverlay: React.FC = () => {
           setLiveConnecting(false);
           setMetroAiLiveActive(false);
           setMetroAiSpeaking(false);
+          if (wsRef.current === ws) {
+            wsRef.current = null;
+            if (metroAiMinimizedRef.current) {
+              setMetroAiOpen(false);
+              setMetroAiMinimized(false);
+            }
+          }
         };
 
         if (reusedReady) {
@@ -745,6 +766,10 @@ export const MetroAiOverlay: React.FC = () => {
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'Microphone unavailable.');
         stopLiveVoice();
+        if (metroAiMinimizedRef.current) {
+          setMetroAiOpen(false);
+          setMetroAiMinimized(false);
+        }
       }
     },
     [
@@ -764,6 +789,7 @@ export const MetroAiOverlay: React.FC = () => {
       sendLiveContextUpdate,
       setMetroAiLiveActive,
       setMetroAiMinimized,
+      setMetroAiOpen,
       setMetroAiSpeaking,
       setMetroAiUserTranscript,
       showToast,
@@ -1241,10 +1267,10 @@ export const MetroAiOverlay: React.FC = () => {
             aria-label={liveConnected ? t.liveVoiceStop : t.liveVoiceStart}
             className={`relative z-10 w-11 h-11 rounded-full flex items-center justify-center shrink-0 active:scale-95 transition-all ${
               liveConnected || metroAiSpeaking
-                ? 'bg-[var(--pink)] text-[var(--white)]'
+                ? 'bg-[var(--pink-soft)] text-[var(--pink-active)] border border-[var(--pink-border-soft)]'
                 : liveConnecting
-                  ? 'bg-[var(--yellow)] text-[var(--ink)]'
-                  : 'bg-[var(--cream)] text-[var(--ink)] border border-[var(--line)] hover:border-[var(--pink)]'
+                  ? 'bg-[var(--yellow-soft)] text-[var(--ink)] border border-[var(--yellow)]'
+                  : 'bg-[var(--cream)] text-[var(--ink)] border border-[var(--line)] hover:border-[var(--pink-border-soft)]'
             }`}
           >
             {liveConnected ? (
@@ -1279,10 +1305,10 @@ export const MetroAiOverlay: React.FC = () => {
               type="submit"
               disabled={busy || promptText.trim().length < 2}
               aria-label="Send to Metro AI"
-              className="min-h-[44px] px-3.5 rounded-[14px] bg-[var(--pink)] text-[var(--white)] inline-flex items-center justify-center disabled:opacity-40 active:scale-95 transition-all shrink-0"
+              className="min-h-[44px] px-3.5 rounded-[14px] bg-[var(--pink-soft)] text-[var(--pink-active)] border border-[var(--pink-border-soft)] inline-flex items-center justify-center disabled:opacity-40 active:scale-95 transition-all shrink-0"
             >
               {busy ? (
-                <span className="w-4 h-4 rounded-full border-2 border-[var(--white)] border-t-transparent animate-spin" />
+                <span className="w-4 h-4 rounded-full border-2 border-[var(--pink-active)] border-t-transparent animate-spin" />
               ) : (
                 <Send className="w-4 h-4" />
               )}

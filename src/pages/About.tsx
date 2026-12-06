@@ -65,7 +65,7 @@ export const About: React.FC = () => {
                 aria-pressed={active}
                 className={`min-h-[32px] px-2 rounded-[8px] text-[11px] font-extrabold transition-colors ${
                   active
-                    ? 'bg-[var(--ink)] text-[var(--white)]'
+                    ? 'bg-[var(--pink-soft)] text-[var(--pink-active)] border border-[var(--pink-border-soft)]'
                     : 'text-[var(--ink)] hover:bg-[var(--white)]'
                 }`}
               >
@@ -216,13 +216,13 @@ export const About: React.FC = () => {
             onClick={() => navigate('/privacy')}
             className="gt-btn gt-btn-surface w-full text-xs"
           >
-            <ShieldCheck className="w-4 h-4 text-[var(--teal)] shrink-0" />
+            <ShieldCheck className="w-4 h-4 text-[var(--pink)] shrink-0" />
             <span>{t.aboutPrivacyLinkBtn}</span>
           </button>
           <button
             type="button"
             onClick={() => navigate('/')}
-            className="gt-btn gt-btn-ink w-full text-xs"
+            className="gt-btn gt-btn-pink w-full text-xs"
           >
             <span>{t.aboutOpenAppBtn}</span>
           </button>

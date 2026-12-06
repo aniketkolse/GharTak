@@ -2119,6 +2119,8 @@ function isSynthesisValid(replyText: string, plan: DoorToDoorPlan): boolean {
   return true;
 }
 
+export type PlanProgressStep = 'intent' | 'routing' | 'summary' | 'ready';
+
 export async function handleChatPlan(params: {
   query: string;
   lang: SupportedLang;
@@ -2129,11 +2131,13 @@ export async function handleChatPlan(params: {
   extraHelp?: boolean;
   nightMode?: boolean;
   activeAlerts: LiveReportRecord[];
+  onStage?: (stage: { pct: number; step: PlanProgressStep }) => void;
 }): Promise<{
   replyText: string;
   structuredPlan: DoorToDoorPlan | null;
   plan: TripPlanResponse;
 }> {
+  params.onStage?.({ pct: 10, step: 'intent' });
   const ai = getGeminiClient();
   const exitAlerts: LiveExitAlert[] = params.activeAlerts.map((a) => ({
     stationId: a.stationId,
@@ -2271,6 +2275,8 @@ If the user wants directions, invite them to share any Pune locality, shop, town
     };
   }
 
+  params.onStage?.({ pct: 34, step: 'routing' });
+
   // STEP 3B: Unconditional deterministic server-side Door-to-Door routing (ZERO hallucination)
   const structuredPlan = await planDoorToDoorTrip({
     destinationQuery,
@@ -2280,6 +2286,8 @@ If the user wants directions, invite them to share any Pune locality, shop, town
     luggageCount: extractedLuggage,
     activeAlerts: exitAlerts,
   });
+
+  params.onStage?.({ pct: 68, step: 'summary' });
 
   // Strip heavy polyline coordinates before sending JSON to Gemini
   const compactPlan = {
@@ -2350,6 +2358,7 @@ STRICT RULE: Never invent numbers, bus routes, stops, exits, or fares. Never ask
   }
 
   const plan = doorToDoorToTripPlan(structuredPlan, replyText, params.lang);
+  params.onStage?.({ pct: 95, step: 'ready' });
   return { replyText, structuredPlan, plan };
 }
 

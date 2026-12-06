@@ -152,8 +152,8 @@ function GharTakRouterShell() {
         className="fixed top-3 left-1/2 -translate-x-1/2 z-[60] pointer-events-none w-full max-w-[390px] px-3 flex justify-center"
       >
         {globalToast && (
-          <div className="pointer-events-auto gt-card-compact bg-[var(--ink)] text-[var(--white)] px-3.5 py-2 flex items-center gap-2 text-xs font-bold">
-            <CheckCircle2 className="w-4 h-4 text-[var(--yellow)] shrink-0" />
+          <div className="pointer-events-auto gt-card-compact bg-[var(--white)] text-[var(--ink)] border border-[var(--pink)]/35 shadow-[var(--shadow-md)] px-3.5 py-2 flex items-center gap-2 text-xs font-bold">
+            <CheckCircle2 className="w-4 h-4 text-[var(--pink)] shrink-0" />
             <span>{globalToast}</span>
           </div>
         )}
@@ -214,7 +214,7 @@ function GharTakRouterShell() {
               <div
                 role="status"
                 aria-live="polite"
-                className="bg-[var(--green)] text-[var(--white)] border-b border-[var(--line)] px-3 py-1.5 flex items-center justify-between gap-2 shrink-0"
+                className="bg-[var(--pink)] text-[var(--white)] border-b border-[var(--pink-deep)] px-3 py-1.5 flex items-center justify-between gap-2 shrink-0"
               >
                 <button
                   type="button"
@@ -226,9 +226,9 @@ function GharTakRouterShell() {
                   }}
                   className="flex items-center gap-2 min-w-0 flex-1 text-left"
                 >
-                  <Bell className="w-4 h-4 text-[var(--yellow)] shrink-0" />
+                  <Bell className="w-4 h-4 text-[var(--white)] shrink-0" />
                   <div className="min-w-0">
-                    <div className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--yellow)] leading-none">
+                    <div className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--white)]/85 leading-none">
                       {t.yourReportHeardTitle} · {unreadReplyAlert.stationName}
                     </div>
                     <div className="text-[11px] font-bold truncate mt-0.5">{localizedAlertMsg}</div>
@@ -238,7 +238,7 @@ function GharTakRouterShell() {
                   type="button"
                   onClick={dismissReplyAlert}
                   aria-label="Dismiss official reply alert"
-                  className="w-6 h-6 rounded-full bg-[var(--ink)]/25 flex items-center justify-center shrink-0"
+                  className="w-6 h-6 rounded-full bg-[var(--white)]/20 flex items-center justify-center shrink-0"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>

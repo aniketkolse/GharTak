@@ -245,44 +245,87 @@
 
   .gt-btn-ink,
   .gt-btn-plan {
-    background-color: var(--ink);
-    color: var(--white);
+    background-color: var(--pink-soft);
+    color: var(--pink-active);
+    border-color: var(--pink-border-soft);
+    box-shadow: var(--shadow-hard-small);
+  }
+
+  .gt-btn-ink:hover:not(:disabled),
+  .gt-btn-plan:hover:not(:disabled) {
+    background-color: var(--pink-cheek);
+    border-color: var(--pink-mid);
   }
 
   .gt-btn-pink {
-    background-color: var(--pink);
-    color: var(--white);
-    box-shadow: var(--shadow-hard-pink);
+    background-color: var(--pink-soft);
+    color: var(--pink-active);
+    border-color: var(--pink-border-soft);
+    box-shadow: var(--shadow-hard-small);
   }
 
   .gt-btn-pink:hover:not(:disabled) {
-    background-color: var(--pink-deep);
+    background-color: var(--pink-cheek);
+    border-color: var(--pink-mid);
   }
 
   .gt-btn-blue {
-    background-color: var(--blue);
-    color: var(--white);
+    background-color: var(--blue-soft);
+    color: var(--blue-deep);
+    border-color: var(--blue-border-soft);
+  }
+
+  .gt-btn-blue:hover:not(:disabled) {
+    border-color: var(--blue);
   }
 
   .gt-btn-orange {
-    background-color: var(--orange);
-    color: var(--white);
+    background-color: var(--orange-soft);
+    color: var(--orange-ink);
+    border-color: var(--orange-border-soft);
+  }
+
+  .gt-btn-orange:hover:not(:disabled) {
+    border-color: var(--orange);
   }
 
   .gt-btn-green {
-    background-color: var(--green);
-    color: var(--white);
+    background-color: var(--green-soft);
+    color: var(--green);
+    border-color: var(--green-border-soft);
+    box-shadow: var(--shadow-hard-small);
+  }
+
+  .gt-btn-green:hover:not(:disabled) {
+    border-color: var(--green-halo);
+  }
+
+  .gt-btn-light-green {
+    background-color: var(--green-soft);
+    color: var(--green);
+    border-color: var(--green-border-soft);
+    box-shadow: var(--shadow-hard-small);
+  }
+
+  .gt-btn-light-green:hover:not(:disabled) {
+    border-color: var(--green-halo);
   }
 
   .gt-btn-purple {
-    background-color: var(--violet);
-    color: var(--white);
+    background-color: var(--violet-soft);
+    color: var(--violet-active);
+    border-color: var(--violet-border-soft);
+  }
+
+  .gt-btn-purple:hover:not(:disabled) {
+    background-color: var(--violet-hover);
   }
 
   .gt-btn-yellow,
   .gt-btn-strong {
-    background-color: var(--yellow);
+    background-color: var(--yellow-soft);
     color: var(--ink);
+    border-color: var(--yellow);
   }
 
   .gt-btn-surface,
@@ -295,56 +338,54 @@
 
   .gt-btn-surface:hover:not(:disabled),
   .gt-btn-secondary:hover:not(:disabled) {
-    background-color: var(--track);
+    background-color: var(--pink-soft);
+    border-color: var(--pink-border-soft);
   }
 
   .gt-btn-danger {
-    background-color: var(--red);
-    color: var(--white);
+    background-color: var(--red-soft);
+    color: var(--red);
+    border-color: var(--red-border-soft);
   }
 
-  /* Refined Luxury Satin-Obsidian End Trip Button */
+  /* Soft Light-Pink End Trip Button */
   .gt-btn-end-trip {
-    background: linear-gradient(180deg, var(--luxury-end-top) 0%, var(--luxury-end-bottom) 100%);
-    color: var(--white);
-    border: 1px solid var(--luxury-end-border);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.12),
-      0 6px 16px rgba(22, 22, 34, 0.16),
-      0 1px 2px rgba(22, 22, 34, 0.08);
+    background-color: var(--pink-soft);
+    color: var(--pink);
+    border: 1.5px solid var(--pink-mid);
+    box-shadow: var(--shadow-hard-small);
     letter-spacing: 0.02em;
-    font-weight: 700;
-    transition: transform 0.14s cubic-bezier(0.16, 1, 0.3, 1), background 0.18s ease, box-shadow 0.18s ease;
+    font-weight: 800;
+    transition: transform 0.14s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
   }
 
   .gt-btn-end-trip:hover:not(:disabled) {
-    background: linear-gradient(180deg, var(--luxury-end-hover) 0%, var(--luxury-end-bottom) 100%);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.16),
-      0 8px 20px rgba(22, 22, 34, 0.22);
+    background-color: var(--pink-cheek);
+    color: var(--pink-active);
+    border-color: var(--pink);
+    box-shadow: 0 4px 12px rgba(214, 20, 110, 0.14);
   }
 
   .gt-btn-end-trip:active:not(:disabled) {
     transform: scale(0.975);
-    box-shadow: 0 2px 6px rgba(22, 22, 34, 0.14);
+    box-shadow: 0 1px 4px rgba(214, 20, 110, 0.12);
   }
 
   .gt-btn-end-trip-glass {
-    background: var(--luxury-end-glass);
-    color: var(--white);
-    border: 1px solid var(--luxury-end-glass-border);
+    background-color: var(--pink-soft);
+    color: var(--pink);
+    border: 1.5px solid var(--pink-mid);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.14),
-      0 6px 18px rgba(0, 0, 0, 0.28);
+    box-shadow: var(--shadow-hard-small);
     letter-spacing: 0.02em;
-    font-weight: 700;
-    transition: transform 0.14s cubic-bezier(0.16, 1, 0.3, 1), background 0.18s ease;
+    font-weight: 800;
+    transition: transform 0.14s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.18s ease;
   }
 
   .gt-btn-end-trip-glass:hover:not(:disabled) {
-    background: var(--luxury-end-hover);
+    background-color: var(--pink-cheek);
+    color: var(--pink-active);
   }
 
   .gt-btn-end-trip-glass:active:not(:disabled) {

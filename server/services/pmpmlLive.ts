@@ -1,6 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { getISTParts, haversineKm, type LatLng } from './doorToDoorEngine';
+import {
+  normalizeVerifiedPmpmlRouteNumber,
+  type PmpmlServiceCategory,
+} from '../data/pmpml_official_catalog';
 
 export interface LivePmpmlBus {
   id: string;
@@ -15,6 +19,11 @@ export interface LivePmpmlBus {
   bearingDeg: number;
   isAc: boolean;
   isMetroFeeder: boolean;
+  serviceCategory: PmpmlServiceCategory;
+  firstBus?: string;
+  lastBus?: string;
+  frequencyText?: string;
+  stopCount?: number;
   nextStopName: string;
   etaNextStopSec: number;
   speedKmh: number;
@@ -32,6 +41,10 @@ export interface PmpmlRouteDetail {
   headsign: string;
   direction: 'UP' | 'DOWN';
   isMetroFeeder: boolean;
+  serviceCategory?: PmpmlServiceCategory;
+  firstBus?: string;
+  lastBus?: string;
+  frequencyText?: string;
   frequencyMin: number;
   durationMin: number;
   stops: Array<{ id: string; name: string; lat: number; lng: number }>;
@@ -173,6 +186,54 @@ const RING_CORRIDOR_ANCHORS: Record<string, Array<{ id: string; name: string; la
   ],
 };
 
+function registerRingCorridorsIntoGtfs(
+  stops: Record<string, CompiledGtfsStop>,
+  routesById: Record<string, CompiledGtfsRoute>
+): void {
+  const ringNames: Record<string, string> = {
+    'RING-S1': 'Small Ring Road (Swargate – Shivajinagar – Kothrud)',
+    'RING-S2': 'Small Ring Road (Shivajinagar – Vanaz – Swargate)',
+    'RING-B1': 'Big Ring Road (Katraj – Hinjawadi – PCMC – Hadapsar)',
+    'RING-B2': 'Big Ring Road (Hadapsar – Ramwadi – Wakad – Katraj)',
+  };
+
+  for (const [routeNumber, anchors] of Object.entries(RING_CORRIDOR_ANCHORS)) {
+    if (routesById[routeNumber]) continue;
+    for (const st of anchors) stops[st.id] = st;
+    const shape: [number, number][] = anchors.map((s) => [s.lat, s.lng]);
+    const stopIds = anchors.map((s) => s.id);
+    const cumulativeKm: number[] = [0];
+    for (let i = 1; i < anchors.length; i += 1) {
+      cumulativeKm.push(cumulativeKm[i - 1] + haversineKm(anchors[i - 1], anchors[i]));
+    }
+    const rawKm = Math.max(2, cumulativeKm[cumulativeKm.length - 1] * 1.25);
+    const durationMin = Math.min(95, Math.max(16, Math.round((rawKm / 20) * 60)));
+    const totalRaw = Math.max(0.2, cumulativeKm[cumulativeKm.length - 1]);
+    const stopOffsetsMin = cumulativeKm.map((km) => Math.round((km / totalRaw) * durationMin * 10) / 10);
+    const frequencyMin = routeNumber.startsWith('RING-S') ? 10 : 12;
+    const startOffset = hashString(routeNumber) % frequencyMin;
+    const departuresMin: number[] = [];
+    for (let m = 330 + startOffset; m <= 1380; m += frequencyMin) {
+      departuresMin.push(m);
+    }
+    const lastStop = anchors[anchors.length - 1];
+    routesById[routeNumber] = {
+      routeId: routeNumber,
+      routeNumber,
+      longName: ringNames[routeNumber] || routeNumber,
+      headsign: lastStop?.name || routeNumber,
+      direction: routeNumber.endsWith('2') ? 'DOWN' : 'UP',
+      isMetroFeeder: true,
+      frequencyMin,
+      durationMin,
+      departuresMin,
+      stopIds,
+      stopOffsetsMin,
+      shape,
+    };
+  }
+}
+
 function loadCompiledGtfs(): CompiledGtfsData | null {
   if (cachedCompiled) return cachedCompiled;
   const candidates = [
@@ -181,11 +242,15 @@ function loadCompiledGtfs(): CompiledGtfsData | null {
   ];
   const filePath = candidates.find((p) => fs.existsSync(p));
   if (filePath) {
-    cachedCompiled = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as CompiledGtfsData;
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as CompiledGtfsData;
+    registerRingCorridorsIntoGtfs(parsed.stops, parsed.routesById);
+    parsed.routesCount = Object.keys(parsed.routesById).length;
+    parsed.stopsCount = Object.keys(parsed.stops).length;
+    cachedCompiled = parsed;
     return cachedCompiled;
   }
 
-  // Build compiled in-memory timetable from pmpml_gtfs_index.json (689 routes) + Ring Road corridors
+  // Fallback: build in-memory timetable from pmpml_gtfs_index.json (preserving official routeId when present)
   const indexCandidates = [
     path.resolve(process.cwd(), 'server', 'data', 'pmpml_gtfs_index.json'),
     path.resolve(process.cwd(), 'data', 'pmpml_gtfs_index.json'),
@@ -197,6 +262,7 @@ function loadCompiledGtfs(): CompiledGtfsData | null {
     syncedAtIso?: string;
     stops: Record<string, CompiledGtfsStop>;
     routes: Array<{
+      routeId?: string;
       routeNumber: string;
       routeName: string;
       isMetroFeeder?: boolean;
@@ -208,87 +274,46 @@ function loadCompiledGtfs(): CompiledGtfsData | null {
   const stops: Record<string, CompiledGtfsStop> = { ...rawIndex.stops };
   const routesById: Record<string, CompiledGtfsRoute> = {};
 
-  const registerCompiledRoute = (
-    routeId: string,
-    routeNumber: string,
-    longName: string,
-    isMetroFeeder: boolean,
-    frequencyMin: number,
-    orderedStops: CompiledGtfsStop[]
-  ) => {
-    if (orderedStops.length < 2) return;
-    const shape: [number, number][] = orderedStops.map((s) => [s.lat, s.lng]);
-    const stopIds = orderedStops.map((s) => s.id);
+  registerRingCorridorsIntoGtfs(stops, routesById);
+
+  rawIndex.routes.forEach((r, idx) => {
+    const validStops = (r.stopIds ?? [])
+      .map((sid) => stops[sid])
+      .filter((s): s is CompiledGtfsStop => Boolean(s && Number.isFinite(s.lat) && Number.isFinite(s.lng)));
+    if (validStops.length < 2) return;
+    const routeId = r.routeId?.trim() || `${r.routeNumber}-${idx}`;
+    const shape: [number, number][] = validStops.map((s) => [s.lat, s.lng]);
+    const stopIds = validStops.map((s) => s.id);
     const cumulativeKm: number[] = [0];
-    for (let i = 1; i < orderedStops.length; i += 1) {
-      const seg = haversineKm(orderedStops[i - 1], orderedStops[i]);
-      cumulativeKm.push(cumulativeKm[i - 1] + seg);
+    for (let i = 1; i < validStops.length; i += 1) {
+      cumulativeKm.push(cumulativeKm[i - 1] + haversineKm(validStops[i - 1], validStops[i]));
     }
     const rawKm = Math.max(2, cumulativeKm[cumulativeKm.length - 1] * 1.25);
     const durationMin = Math.min(95, Math.max(16, Math.round((rawKm / 20) * 60)));
     const totalRaw = Math.max(0.2, cumulativeKm[cumulativeKm.length - 1]);
     const stopOffsetsMin = cumulativeKm.map((km) => Math.round((km / totalRaw) * durationMin * 10) / 10);
-
-    const h = hashString(routeId);
-    const startOffset = h % frequencyMin;
+    const freqMin = parseFrequencyMin(r.frequencyText, hashString(routeId));
+    const startOffset = hashString(routeId) % freqMin;
     const departuresMin: number[] = [];
-    for (let m = 330 + startOffset; m <= 1380; m += frequencyMin) {
+    for (let m = 330 + startOffset; m <= 1380; m += freqMin) {
       departuresMin.push(m);
     }
-
-    const direction: 'UP' | 'DOWN' = /\bDOWN\b|CCW/i.test(longName) ? 'DOWN' : 'UP';
-    const lastStop = orderedStops[orderedStops.length - 1];
+    const direction: 'UP' | 'DOWN' = /\bDOWN\b|CCW/i.test(r.routeName) ? 'DOWN' : 'UP';
+    const lastStop = validStops[validStops.length - 1];
     routesById[routeId] = {
       routeId,
-      routeNumber,
-      longName,
-      headsign: lastStop?.name || longName,
+      routeNumber: r.routeNumber,
+      longName: r.routeName,
+      headsign: lastStop?.name || r.routeName,
       direction,
-      isMetroFeeder,
-      frequencyMin,
+      isMetroFeeder: Boolean(r.isMetroFeeder),
+      frequencyMin: freqMin,
       durationMin,
       departuresMin,
       stopIds,
       stopOffsetsMin,
       shape,
     };
-  };
-
-  // Register Ring Road circular PMPML buses first so they always lead live availability
-  const ringNames: Record<string, string> = {
-    'RING-S1': 'Small Ring Road (Swargate – Shivajinagar – Kothrud)',
-    'RING-S2': 'Small Ring Road (Shivajinagar – Vanaz – Swargate)',
-    'RING-B1': 'Big Ring Road (Katraj – Hinjawadi – PCMC – Hadapsar)',
-    'RING-B2': 'Big Ring Road (Hadapsar – Ramwadi – Wakad – Katraj)',
-  };
-  for (const [routeNumber, anchors] of Object.entries(RING_CORRIDOR_ANCHORS)) {
-    for (const st of anchors) stops[st.id] = st;
-    registerCompiledRoute(
-      routeNumber,
-      routeNumber,
-      ringNames[routeNumber] || routeNumber,
-      true,
-      routeNumber.startsWith('RING-S') ? 10 : 12,
-      anchors
-    );
-  }
-
-  // Compile all valid routes from pmpml_gtfs_index.json
-  rawIndex.routes.forEach((r, idx) => {
-    const validStops = (r.stopIds ?? [])
-      .map((sid) => stops[sid])
-      .filter((s): s is CompiledGtfsStop => Boolean(s && Number.isFinite(s.lat) && Number.isFinite(s.lng)));
-    if (validStops.length < 2) return;
-    const routeId = `${r.routeNumber}-${idx}`;
-    const freqMin = parseFrequencyMin(r.frequencyText, hashString(routeId));
-    registerCompiledRoute(
-      routeId,
-      r.routeNumber,
-      r.routeName,
-      Boolean(r.isMetroFeeder),
-      freqMin,
-      validStops
-    );
   });
 
   cachedCompiled = {
@@ -365,6 +390,10 @@ function synthesizeGtfsRealtimeBuses(now = new Date()): LivePmpmlBus[] {
 
   const buses: LivePmpmlBus[] = [];
   for (const route of Object.values(gtfs.routesById)) {
+    const verified = normalizeVerifiedPmpmlRouteNumber(route.routeNumber);
+    if (!verified) continue;
+    const { displayNumber, serviceCategory, catalogMeta } = verified;
+
     const dur = Math.max(10, route.durationMin);
     for (let tIdx = 0; tIdx < route.departuresMin.length; tIdx += 1) {
       const depMin = route.departuresMin[tIdx];
@@ -377,32 +406,36 @@ function synthesizeGtfsRealtimeBuses(now = new Date()): LivePmpmlBus[] {
       const lastStop = gtfs.stops[route.stopIds[route.stopIds.length - 1]];
       const routeDistKm = firstStop && lastStop ? haversineKm(firstStop, lastStop) * 1.25 : 12;
 
-      const routeUpper = route.routeNumber.toUpperCase();
+      const routeUpper = displayNumber.toUpperCase();
       const isElectricAcRoute =
+        serviceCategory === 'METRO_SHUTTLE' ||
+        serviceCategory === 'RING' ||
         route.isMetroFeeder ||
-        routeUpper.startsWith('RING-') ||
-        routeUpper.startsWith('E-') ||
-        routeUpper.startsWith('MS') ||
-        routeUpper.includes('AC') ||
-        routeUpper.includes('VAYU') ||
-        ['339', '115', '100', '149', '158', '205', '208', '333', '348', '366'].includes(routeUpper) ||
-        hashString(`${route.routeId}:${tIdx}`) % 3 === 0;
+        routeUpper.startsWith('E') ||
+        ['100', '115', '149', '158', '205', '208', '333', '339', '348', '366'].includes(routeUpper);
+
+      const cleanRouteName = catalogMeta
+        ? `${catalogMeta.from} → ${catalogMeta.to}`
+        : route.longName;
 
       buses.push({
         id: `gtfs-${route.routeId}-${tIdx}`,
-        registration: isElectricAcRoute
-          ? `MH12-EV-${String(1000 + (hashString(`${route.routeId}:${tIdx}`) % 8999))}`
-          : `MH12-CNG-${String(1000 + (hashString(`${route.routeId}:${tIdx}`) % 8999))}`,
+        registration: `PMPML-${displayNumber.replace(/\s+/g, '')}-${tIdx + 1}`,
         routeId: route.routeId,
-        routeNumber: route.routeNumber,
-        routeName: route.longName,
-        headsign: route.headsign,
+        routeNumber: displayNumber,
+        routeName: cleanRouteName,
+        headsign: route.headsign || (catalogMeta ? catalogMeta.to : cleanRouteName),
         direction: route.direction,
         lat: pos.lat,
         lng: pos.lng,
         bearingDeg: pos.bearingDeg,
         isAc: isElectricAcRoute,
-        isMetroFeeder: route.isMetroFeeder,
+        isMetroFeeder: route.isMetroFeeder || Boolean(catalogMeta?.isMetroFeeder),
+        serviceCategory,
+        firstBus: catalogMeta?.firstBus,
+        lastBus: catalogMeta?.lastBus,
+        frequencyText: catalogMeta?.frequencyText,
+        stopCount: catalogMeta?.stopCount ?? route.stopIds.length,
         nextStopName,
         etaNextStopSec,
         speedKmh: isElectricAcRoute ? 24 : 20,
@@ -428,6 +461,17 @@ async function fetchReclaimLiveBuses(): Promise<LivePmpmlBus[] | null> {
   const nowMs = Date.now();
   const updatedAtIso = new Date(nowMs).toISOString();
 
+  // Secondary lookup by normalized display number so `c:355A` / `c:198` can match GTFS route details if available
+  const routeByNormalizedNum = new Map<string, CompiledGtfsRoute>();
+  if (gtfs) {
+    for (const r of Object.values(gtfs.routesById)) {
+      const v = normalizeVerifiedPmpmlRouteNumber(r.routeNumber);
+      if (v && !routeByNormalizedNum.has(v.displayNumber.toUpperCase())) {
+        routeByNormalizedNum.set(v.displayNumber.toUpperCase(), r);
+      }
+    }
+  }
+
   for (const url of RECLAIM_VEHICLES_URLS) {
     try {
       const res = await fetch(url, {
@@ -442,7 +486,7 @@ async function fetchReclaimLiveBuses(): Promise<LivePmpmlBus[] | null> {
       for (const row of payload.v) {
         if (!Array.isArray(row) || row.length < 5) continue;
         const reg = String(row[0] ?? '').trim();
-        const routeId = String(row[1] ?? '').trim();
+        const rawRouteId = String(row[1] ?? '').trim();
         const lat = Number(row[2]);
         const lng = Number(row[3]);
         const bearing = Number(row[4]) || 0;
@@ -450,14 +494,40 @@ async function fetchReclaimLiveBuses(): Promise<LivePmpmlBus[] | null> {
         const flags = String(row[6] ?? '');
         const etaFlat = Array.isArray(row[7]) ? row[7] : [];
 
-        if (!reg || !Number.isFinite(lat) || !Number.isFinite(lng)) continue;
-        // Ensure point is in Pune metropolitan bounds
+        if (!reg || !rawRouteId || !Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+        // Ensure point is strictly inside Pune metropolitan bounds
         if (lat < 18.25 || lat > 18.85 || lng < 73.55 || lng > 74.2) continue;
 
-        const route = gtfs?.routesById[routeId];
-        const routeNumber = route?.routeNumber || routeId;
-        const routeName = route?.longName || `PMPML Route ${routeNumber}`;
-        const headsign = route?.headsign || routeName;
+        // STRICT VERIFICATION:
+        // 1. Primary: Look up internal GTFS numeric route_id in our compiled official GTFS table
+        // 2. Secondary: Allow explicit Chartr public direct codes prefixed with `c:` (e.g. `c:110RING`, `c:355A`)
+        // 3. Drop anything else (never expose unmapped internal GTFS IDs like 1100 or 4521!)
+        let route = gtfs?.routesById[rawRouteId];
+        const rawCandidate = route
+          ? route.routeNumber
+          : /^c:/i.test(rawRouteId)
+            ? rawRouteId
+            : null;
+        if (!rawCandidate) continue;
+
+        const verified = normalizeVerifiedPmpmlRouteNumber(rawCandidate);
+        if (!verified) continue;
+
+        const { displayNumber, serviceCategory, catalogMeta } = verified;
+        if (!route) {
+          route = routeByNormalizedNum.get(displayNumber.toUpperCase());
+        }
+
+        const routeName = catalogMeta
+          ? `${catalogMeta.from} → ${catalogMeta.to}`
+          : route?.longName ||
+            (serviceCategory === 'RING'
+              ? `PMPML ${displayNumber} Circular Route`
+              : `PMPML Route ${displayNumber}`);
+        const headsign =
+          route?.headsign ||
+          (catalogMeta ? catalogMeta.to : routeName);
+        // Trust real fleet AC telemetry flag from live feed
         const isAc = flags.includes('a');
 
         let nextStopName = headsign;
@@ -482,8 +552,8 @@ async function fetchReclaimLiveBuses(): Promise<LivePmpmlBus[] | null> {
         parsed.push({
           id: `live-${reg}`,
           registration: reg,
-          routeId,
-          routeNumber,
+          routeId: route?.routeId || rawRouteId,
+          routeNumber: displayNumber,
           routeName,
           headsign,
           direction: route?.direction ?? 'UP',
@@ -491,11 +561,19 @@ async function fetchReclaimLiveBuses(): Promise<LivePmpmlBus[] | null> {
           lng: Math.round(lng * 100000) / 100000,
           bearingDeg: Math.round((bearing + 360) % 360),
           isAc,
-          isMetroFeeder: route?.isMetroFeeder ?? /F|MS-|METRO/i.test(routeNumber),
+          isMetroFeeder:
+            serviceCategory === 'METRO_SHUTTLE' ||
+            Boolean(route?.isMetroFeeder) ||
+            Boolean(catalogMeta?.isMetroFeeder),
+          serviceCategory,
+          firstBus: catalogMeta?.firstBus,
+          lastBus: catalogMeta?.lastBus,
+          frequencyText: catalogMeta?.frequencyText,
+          stopCount: catalogMeta?.stopCount ?? route?.stopIds.length,
           nextStopName,
           etaNextStopSec,
           speedKmh: 22,
-          fareMinInr: 10,
+          fareMinInr: isAc ? 15 : 10,
           fareMaxInr: calculatePmpmlStageFare(routeDistKm, isAc),
           frequencyMin: route?.frequencyMin ?? 20,
           source: 'reclaim_live',
@@ -507,7 +585,7 @@ async function fetchReclaimLiveBuses(): Promise<LivePmpmlBus[] | null> {
         return parsed;
       }
     } catch {
-      // Try next URL or fall back to GTFS real-time synthesis
+      // Try next URL or fall back to GTFS schedule
     }
   }
 
@@ -627,25 +705,39 @@ export function getPmpmlRouteDetail(routeIdOrNumber: string): PmpmlRouteDetail |
   const gtfs = loadCompiledGtfs();
   if (!gtfs) return null;
   const clean = routeIdOrNumber.trim();
+  const normalizedTarget = normalizeVerifiedPmpmlRouteNumber(clean);
   const byId = gtfs.routesById[clean];
   const matched =
     byId ||
-    Object.values(gtfs.routesById).find(
-      (r) => r.routeNumber.toUpperCase() === clean.toUpperCase()
-    );
+    Object.values(gtfs.routesById).find((r) => {
+      if (r.routeNumber.toUpperCase() === clean.toUpperCase()) return true;
+      if (normalizedTarget) {
+        const rv = normalizeVerifiedPmpmlRouteNumber(r.routeNumber);
+        if (rv && rv.displayNumber.toUpperCase() === normalizedTarget.displayNumber.toUpperCase()) {
+          return true;
+        }
+      }
+      return false;
+    });
   if (!matched) return null;
 
+  const verified = normalizeVerifiedPmpmlRouteNumber(matched.routeNumber);
+  const catalogMeta = verified?.catalogMeta ?? null;
   const stops = matched.stopIds
     .map((sid) => gtfs.stops[sid])
     .filter((s): s is CompiledGtfsStop => Boolean(s));
 
   return {
     routeId: matched.routeId,
-    routeNumber: matched.routeNumber,
-    routeName: matched.longName,
-    headsign: matched.headsign,
+    routeNumber: verified?.displayNumber ?? matched.routeNumber,
+    routeName: catalogMeta ? `${catalogMeta.from} → ${catalogMeta.to}` : matched.longName,
+    headsign: matched.headsign || (catalogMeta ? catalogMeta.to : matched.longName),
     direction: matched.direction,
-    isMetroFeeder: matched.isMetroFeeder,
+    isMetroFeeder: matched.isMetroFeeder || Boolean(catalogMeta?.isMetroFeeder),
+    serviceCategory: verified?.serviceCategory ?? 'REGULAR',
+    firstBus: catalogMeta?.firstBus,
+    lastBus: catalogMeta?.lastBus,
+    frequencyText: catalogMeta?.frequencyText,
     frequencyMin: matched.frequencyMin,
     durationMin: matched.durationMin,
     stops,

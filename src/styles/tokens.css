@@ -16,7 +16,7 @@
   --green: #0A7B4A;
   --green-halo: #159960;
   --red: #D92D20;
-  --violet: #5B3BE0;
+  --violet: #6D4EE0;
   --yellow: #F7C948;
 
   /* 60% Calm Neutral Canvas + 30% Crisp Structural Surfaces */
@@ -35,16 +35,23 @@
 
   /* Restrained Semantic Surface Tints */
   --pink-soft: #FDF1F7;
+  --pink-border-soft: #F3B6D3;
   --pink-active: #9E094E;
   --blue-soft: #EEF4FF;
+  --blue-border-soft: #C2D7FA;
   --nav-blue: #1A56DB;
   --nav-blue-deep: #1342B0;
   --nav-blue-halo: rgba(26, 86, 219, 0.28);
   --orange-soft: #FFF5E8;
+  --orange-border-soft: #F6CEA0;
   --green-soft: #EAF8F1;
+  --green-border-soft: #9EE0BF;
   --red-soft: #FEF0EF;
-  --violet-soft: #F2EFFE;
-  --violet-active: #3B1DB5;
+  --red-border-soft: #F5B8B3;
+  --violet-soft: #F4F1FF;
+  --violet-hover: #EAE3FF;
+  --violet-border-soft: #D7CBFD;
+  --violet-active: #5738CA;
   --yellow-soft: #FFF9E4;
   --aqua-line: #38BDF8;
   --aqua-line-active: #0284C7;

@@ -11,7 +11,6 @@ import {
   Mail,
   AlertTriangle,
   Info,
-  Lock,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { Lang } from '../data/i18n';
@@ -42,27 +41,12 @@ export const PrivacySecurity: React.FC = () => {
     showToast,
   } = useApp();
 
-  const [openSections, setOpenSections] = useState<Record<string, boolean>>({
-    dpdp: true,
-    privacy: false,
-    'it-rules': false,
-    'transit-disclaimers': true,
-    'open-data-licensing': true,
-    grievance: true,
-  });
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
   const [confirmEraseOpen, setConfirmEraseOpen] = useState(false);
   const [copiedEmail, setCopiedEmail] = useState(false);
 
   const toggleSection = (id: string) => {
     setOpenSections((prev) => ({ ...prev, [id]: !prev[id] }));
-  };
-
-  const allExpanded = LEGAL_SECTIONS.every((s) => Boolean(openSections[s.id]));
-  const toggleAllSections = () => {
-    const nextState = !allExpanded;
-    const map: Record<string, boolean> = {};
-    for (const sec of LEGAL_SECTIONS) map[sec.id] = nextState;
-    setOpenSections(map);
   };
 
   const handleDownloadPdf = () => {
@@ -98,17 +82,6 @@ export const PrivacySecurity: React.FC = () => {
       showToast(GRIEVANCE_OFFICER_PLACEHOLDER.email);
     }
   };
-
-  const formattedUpdatedAt = (() => {
-    try {
-      return new Date(dpdpConsent.updatedAtIso).toLocaleString(
-        lang === 'mr' ? 'mr-IN' : lang === 'hi' ? 'hi-IN' : 'en-IN',
-        { dateStyle: 'medium', timeStyle: 'short' }
-      );
-    } catch {
-      return dpdpConsent.updatedAtIso;
-    }
-  })();
 
   const consentRows: Array<{
     key: 'gpsLocation' | 'cameraVoiceAi' | 'localHistory' | 'crowdReports';
@@ -181,7 +154,7 @@ export const PrivacySecurity: React.FC = () => {
                 aria-pressed={active}
                 className={`min-h-[32px] px-2 rounded-[8px] text-[11px] font-extrabold transition-colors ${
                   active
-                    ? 'bg-[var(--ink)] text-[var(--white)]'
+                    ? 'bg-[var(--green-soft)] text-[var(--green)] border border-[var(--green-border-soft)]'
                     : 'text-[var(--ink)] hover:bg-[var(--white)]'
                 }`}
               >
@@ -200,7 +173,7 @@ export const PrivacySecurity: React.FC = () => {
           className="gt-card p-4 flex flex-col gap-3.5"
         >
           <div className="flex items-start gap-3">
-            <span className="w-11 h-11 rounded-[13px] bg-[var(--teal-soft)] text-[var(--teal)] flex items-center justify-center shrink-0">
+            <span className="w-11 h-11 rounded-[13px] bg-[var(--green-soft)] text-[var(--green-halo)] border border-[var(--green-halo)]/25 flex items-center justify-center shrink-0">
               <ShieldCheck className="w-5 h-5" />
             </span>
             <div className="min-w-0 flex-1">
@@ -210,12 +183,6 @@ export const PrivacySecurity: React.FC = () => {
               <p className="text-xs font-medium text-[var(--muted)] mt-1 mb-0 leading-relaxed">
                 {t.privacyConsentDesc}
               </p>
-              <div className="text-[11px] font-bold text-[var(--teal)] mt-1.5 flex items-center gap-1.5">
-                <Lock className="w-3.5 h-3.5 shrink-0" />
-                <span>
-                  {t.privacyConsentLastUpdated}: {formattedUpdatedAt}
-                </span>
-              </div>
             </div>
           </div>
 
@@ -242,7 +209,7 @@ export const PrivacySecurity: React.FC = () => {
                   onClick={() => updateDpdpConsent({ [row.key]: !row.checked })}
                   className={`relative w-12 h-7 rounded-full border transition-colors shrink-0 flex items-center px-0.5 ${
                     row.checked
-                      ? 'bg-[var(--teal)] border-[var(--teal)] justify-end'
+                      ? 'bg-[var(--green-halo)] border-[var(--green-halo)] justify-end'
                       : 'bg-[var(--line)] border-[var(--muted)]/40 justify-start'
                   }`}
                 >
@@ -260,18 +227,18 @@ export const PrivacySecurity: React.FC = () => {
             <button
               type="button"
               onClick={handleDownloadPdf}
-              className="gt-btn gt-btn-surface w-full text-xs"
+              className="gt-btn gt-btn-light-green w-full text-xs"
             >
-              <Download className="w-4 h-4 text-[var(--blue)] shrink-0" />
+              <Download className="w-4 h-4 shrink-0" />
               <span>{t.privacyExportBtn}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setConfirmEraseOpen(true)}
-              className="gt-btn gt-btn-surface w-full text-xs border-[var(--red)]/35 text-[var(--red)] hover:bg-[var(--red-soft)]"
+              className="gt-btn w-full text-xs bg-[var(--green-soft)] border-[var(--green-halo)]/35 text-[var(--green)] hover:bg-[var(--green-soft)]/80"
             >
-              <Trash2 className="w-4 h-4 text-[var(--red)] shrink-0" />
+              <Trash2 className="w-4 h-4 text-[var(--green-halo)] shrink-0" />
               <span>{t.privacyClearBtn}</span>
             </button>
           </div>
@@ -309,26 +276,17 @@ export const PrivacySecurity: React.FC = () => {
           )}
         </section>
 
-        {/* 2. Legal Policies Header + Expand All */}
-        <div className="flex items-center justify-between gap-2 px-1">
-          <div>
-            <h2 className="text-sm font-extrabold text-[var(--ink)] m-0">
-              {t.privacyPoliciesHeading}
-            </h2>
-            <p className="text-[11px] font-semibold text-[var(--muted)] m-0 mt-0.5">
-              {LEGAL_META.effectiveDate} · {LEGAL_META.policyVersion}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={toggleAllSections}
-            className="min-h-[36px] px-3 rounded-[10px] bg-[var(--white)] border border-[var(--line)] text-xs font-bold text-[var(--ink)] shrink-0 hover:bg-[var(--track)]"
-          >
-            {allExpanded ? 'Collapse all' : 'Expand all'}
-          </button>
+        {/* 2. Clean Legal Policies Section Heading (Tap any card below to read) */}
+        <div className="px-1">
+          <h2 className="text-sm font-extrabold text-[var(--ink)] m-0">
+            {t.privacyPoliciesHeading}
+          </h2>
+          <p className="text-[11px] font-medium text-[var(--muted)] m-0 mt-0.5">
+            {LEGAL_META.policyVersion}
+          </p>
         </div>
 
-        {/* 3. Comprehensive India & Pune Statutory Policy Sections */}
+        {/* 3. Tap-to-Read Statutory & Open Data Cards (Compact by Default) */}
         {LEGAL_SECTIONS.map((section) => {
           const isOpen = Boolean(openSections[section.id]);
           return (
@@ -341,20 +299,20 @@ export const PrivacySecurity: React.FC = () => {
                 type="button"
                 onClick={() => toggleSection(section.id)}
                 aria-expanded={isOpen}
-                className="w-full p-4 text-left flex items-start justify-between gap-3 hover:bg-[var(--cream)]/70 transition-colors"
+                className="w-full px-3.5 py-3 text-left flex items-center justify-between gap-3 hover:bg-[var(--green-soft)]/35 transition-colors"
               >
                 <div className="min-w-0 flex-1">
-                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--blue)]">
+                  <div className="text-[10.5px] font-extrabold uppercase tracking-wider text-[var(--green-halo)]">
                     {section.badge}
                   </div>
-                  <h3 className="text-[15px] font-extrabold text-[var(--ink)] leading-snug mt-0.5 m-0">
+                  <h3 className="text-[14px] font-extrabold text-[var(--ink)] leading-snug mt-0.5 m-0">
                     {section.title[lang]}
                   </h3>
-                  <p className="text-xs font-medium text-[var(--muted)] mt-1 mb-0 leading-relaxed">
+                  <p className="text-[11.5px] font-medium text-[var(--muted)] mt-0.5 mb-0 leading-snug line-clamp-2">
                     {section.summary[lang]}
                   </p>
                 </div>
-                <span className="w-9 h-9 rounded-[10px] bg-[var(--track)] text-[var(--ink)] flex items-center justify-center shrink-0 mt-0.5">
+                <span className="w-8 h-8 rounded-[10px] bg-[var(--green-soft)] text-[var(--green)] border border-[var(--green-border-soft)] flex items-center justify-center shrink-0">
                   {isOpen ? (
                     <ChevronUp className="w-4 h-4" />
                   ) : (
@@ -385,9 +343,9 @@ export const PrivacySecurity: React.FC = () => {
 
                   {/* Grievance Officer Action Strip */}
                   {section.id === 'grievance' && (
-                    <div className="rounded-[14px] bg-[var(--yellow-soft)] border border-[var(--yellow)] p-3.5 flex flex-col gap-2.5 mt-1">
+                    <div className="rounded-[14px] bg-[var(--green-soft)]/70 border border-[var(--green-halo)]/25 p-3.5 flex flex-col gap-2.5 mt-1">
                       <div className="flex items-start gap-2">
-                        <Info className="w-4 h-4 text-[var(--ink)] shrink-0 mt-0.5" />
+                        <Info className="w-4 h-4 text-[var(--green-halo)] shrink-0 mt-0.5" />
                         <div className="text-xs font-bold text-[var(--ink)] leading-snug">
                           {GRIEVANCE_OFFICER_PLACEHOLDER.designation}
                           <div className="font-semibold text-[var(--muted)] mt-0.5">
@@ -400,12 +358,12 @@ export const PrivacySecurity: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => void handleCopyEmail()}
-                          className="gt-btn gt-btn-surface text-xs min-h-[44px]"
+                          className="gt-btn gt-btn-surface text-xs min-h-[44px] border-[var(--green-halo)]/30 hover:bg-[var(--green-soft)]"
                         >
                           {copiedEmail ? (
-                            <Check className="w-4 h-4 text-[var(--green)]" />
+                            <Check className="w-4 h-4 text-[var(--green-halo)]" />
                           ) : (
-                            <Copy className="w-4 h-4" />
+                            <Copy className="w-4 h-4 text-[var(--green-halo)]" />
                           )}
                           <span>
                             {copiedEmail ? t.copiedLabel : 'Copy Grievance Email'}
@@ -413,7 +371,7 @@ export const PrivacySecurity: React.FC = () => {
                         </button>
                         <a
                           href={`mailto:${GRIEVANCE_OFFICER_PLACEHOLDER.email}?subject=GharTak%20Privacy%20%2F%20Grievance%20Notice`}
-                          className="gt-btn gt-btn-ink text-xs min-h-[44px] no-underline"
+                          className="gt-btn gt-btn-light-green text-xs min-h-[44px] no-underline"
                         >
                           <Mail className="w-4 h-4" />
                           <span>{t.sendViaEmailBtn}</span>
@@ -432,14 +390,14 @@ export const PrivacySecurity: React.FC = () => {
           <button
             type="button"
             onClick={() => navigate('/about')}
-            className="gt-btn gt-btn-surface text-xs"
+            className="gt-btn gt-btn-surface text-xs border-[var(--green-halo)]/30 hover:bg-[var(--green-soft)]"
           >
             {t.menuAboutTitle}
           </button>
           <button
             type="button"
             onClick={() => navigate('/')}
-            className="gt-btn gt-btn-ink text-xs"
+            className="gt-btn gt-btn-light-green text-xs"
           >
             {t.privacyBackHomeBtn}
           </button>

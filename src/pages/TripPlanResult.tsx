@@ -240,7 +240,7 @@ export const TripPlanResult: React.FC = () => {
             type="button"
             onClick={() => void handleSpeak()}
             aria-label={t.speakAloudBtn}
-            className="gt-icon-btn !bg-[var(--pink)] !text-[var(--white)] !border-[var(--pink)]"
+            className="gt-icon-btn !bg-[var(--pink-soft)] !text-[var(--pink-active)] !border-[var(--pink-border-soft)]"
           >
             <Volume2 className={`w-4 h-4 ${speaking ? 'animate-pulse' : ''}`} />
           </button>
