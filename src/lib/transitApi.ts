@@ -133,7 +133,9 @@ export interface LivePmpmlBus {
   fareMinInr?: number;
   fareMaxInr?: number;
   nextStopName: string;
+  nextStopCoords?: LatLng;
   destinationName: string;
+  fixEpochSec?: number;
   source: 'reclaim_live' | 'gtfs_schedule_realtime';
   updatedAtIso: string;
 }

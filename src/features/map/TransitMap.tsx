@@ -19,7 +19,7 @@ import type {
 import { readTokenColor } from '../../lib/tokens';
 import { formatDistance } from '../../lib/distance';
 import { MapSkeleton } from '../../components/Skeletons';
-import type { DoorToDoorPlan, LatLng } from '../../types/doorToDoor';
+import type { DoorToDoorPlan, LatLng, TopRouteMode } from '../../types/doorToDoor';
 
 export interface MapAlertPin {
   id: string;
@@ -37,6 +37,9 @@ interface Props {
   selectedStationId?: string | null;
   onSelectStation?: (stationId: string, lineId: string) => void;
   doorToDoorPlan?: DoorToDoorPlan | null;
+  selectedTopMode?: TopRouteMode;
+  preferredLastMile?: 'walk' | 'bus' | 'auto';
+  selectedDirectBusIndex?: number;
   userLocation?: LatLng | null;
   userHeading?: number | null;
   isNavigating?: boolean;
@@ -700,9 +703,14 @@ interface BusMotionState {
   curLat: number;
   curLng: number;
   curBearing: number;
+  rawLat: number;
+  rawLng: number;
+  fixEpochSec?: number;
+  nextStopCoords?: LatLng;
   speedKmh: number;
   blendMs: number;
   changedAtMs: number;
+  lastSeenAtMs: number;
 }
 
 interface TrainMotionState {
@@ -724,12 +732,35 @@ interface TrainMotionState {
   toBearing: number;
 }
 
+interface RotatedHitBox {
+  cx: number;
+  cy: number;
+  halfW: number;
+  halfH: number;
+  angle: number;
+}
+
 interface RenderedScreenHit {
   kind: 'bus' | 'train';
   x: number;
   y: number;
+  selected: boolean;
+  bodyBox: RotatedHitBox;
+  calloutBox?: RotatedHitBox;
   bus?: LivePmpmlBus;
   train?: LiveTrainVehicleItem;
+}
+
+function pointDistToRotatedBox(px: number, py: number, box: RotatedHitBox): number {
+  const dx = px - box.cx;
+  const dy = py - box.cy;
+  const cos = Math.cos(-box.angle);
+  const sin = Math.sin(-box.angle);
+  const lx = dx * cos - dy * sin;
+  const ly = dx * sin + dy * cos;
+  const ex = Math.max(0, Math.abs(lx) - box.halfW);
+  const ey = Math.max(0, Math.abs(ly) - box.halfH);
+  return Math.hypot(ex, ey);
 }
 
 /**
@@ -796,7 +827,7 @@ const CanvasVehiclesOverlay: React.FC<{
   const trainMotionRef = useRef<Map<string, TrainMotionState>>(new Map());
   const hitsRef = useRef<RenderedScreenHit[]>([]);
 
-  // Update PMPML bus continuous interpolation targets
+  // Update PMPML bus continuous interpolation targets without freezing on identical GPS polls
   useEffect(() => {
     const now = performance.now();
     const store = busMotionRef.current;
@@ -806,55 +837,103 @@ const CanvasVehiclesOverlay: React.FC<{
       seen.add(bus.id);
       const prev = store.get(bus.id);
       if (!prev) {
+        const initBearing =
+          bus.bearingDeg ||
+          (bus.nextStopCoords
+            ? segmentBearingDeg({ lat: bus.lat, lng: bus.lng }, bus.nextStopCoords)
+            : 0);
         store.set(bus.id, {
           fromLat: bus.lat,
           fromLng: bus.lng,
-          fromBearing: bus.bearingDeg,
+          fromBearing: initBearing,
           toLat: bus.lat,
           toLng: bus.lng,
-          toBearing: bus.bearingDeg,
+          toBearing: initBearing,
           curLat: bus.lat,
           curLng: bus.lng,
-          curBearing: bus.bearingDeg,
-          speedKmh: Math.max(bus.speedKmh || 0, 14),
-          blendMs: 4600,
+          curBearing: initBearing,
+          rawLat: bus.lat,
+          rawLng: bus.lng,
+          fixEpochSec: bus.fixEpochSec,
+          nextStopCoords: bus.nextStopCoords,
+          speedKmh: bus.speedKmh > 0 ? bus.speedKmh : 18,
+          blendMs: 3200,
           changedAtMs: now,
+          lastSeenAtMs: now,
         });
         continue;
       }
 
-      const jumpKm = haversineKmFast({ lat: prev.curLat, lng: prev.curLng }, { lat: bus.lat, lng: bus.lng });
+      prev.lastSeenAtMs = now;
+      prev.nextStopCoords = bus.nextStopCoords ?? prev.nextStopCoords;
+
+      const rawCoordsChanged =
+        Math.abs(bus.lat - prev.rawLat) > 1e-6 || Math.abs(bus.lng - prev.rawLng) > 1e-6;
+      const fixEpochChanged =
+        typeof bus.fixEpochSec === 'number' &&
+        typeof prev.fixEpochSec === 'number' &&
+        bus.fixEpochSec !== prev.fixEpochSec;
+
+      // CRITICAL ANTI-FREEZE FIX:
+      // Upstream PMPML GPS beacons refresh every ~15–30s while the client polls every 3.4s.
+      // When the raw GPS fix has NOT changed yet, NEVER reset from/to/changedAtMs!
+      // Keep the bus gliding smoothly along its bearing/corridor until the next real fix arrives.
+      if (!rawCoordsChanged && !fixEpochChanged) {
+        if (bus.speedKmh === 0) {
+          prev.speedKmh = 0;
+        }
+        continue;
+      }
+
+      const jumpKm = haversineKmFast(
+        { lat: prev.curLat, lng: prev.curLng },
+        { lat: bus.lat, lng: bus.lng }
+      );
+      const rawStepKm = haversineKmFast(
+        { lat: prev.rawLat, lng: prev.rawLng },
+        { lat: bus.lat, lng: bus.lng }
+      );
       const elapsedSec = Math.max(1.2, (now - prev.changedAtMs) / 1000);
       const derivedBearing =
-        jumpKm > 0.015
-          ? segmentBearingDeg({ lat: prev.curLat, lng: prev.curLng }, { lat: bus.lat, lng: bus.lng })
-          : bus.bearingDeg;
+        rawStepKm > 0.012
+          ? segmentBearingDeg({ lat: prev.rawLat, lng: prev.rawLng }, { lat: bus.lat, lng: bus.lng })
+          : bus.bearingDeg || prev.toBearing;
 
       if (jumpKm > 2.2) {
-        // Clean reset on far teleport
         prev.fromLat = bus.lat;
         prev.fromLng = bus.lng;
         prev.curLat = bus.lat;
         prev.curLng = bus.lng;
-        prev.fromBearing = bus.bearingDeg;
-        prev.curBearing = bus.bearingDeg;
+        prev.fromBearing = derivedBearing;
+        prev.curBearing = derivedBearing;
       } else {
         prev.fromLat = prev.curLat;
         prev.fromLng = prev.curLng;
         prev.fromBearing = prev.curBearing;
       }
+
+      prev.rawLat = bus.lat;
+      prev.rawLng = bus.lng;
+      prev.fixEpochSec = bus.fixEpochSec;
       prev.toLat = bus.lat;
       prev.toLng = bus.lng;
       prev.toBearing = derivedBearing;
-      const observedSpeed = (jumpKm / elapsedSec) * 3600;
-      prev.speedKmh = bus.speedKmh > 2 ? bus.speedKmh : Math.min(34, Math.max(14, observedSpeed));
-      // Match our 3.4s poll cadence cleanly so buses glide continuously with zero stalls
-      prev.blendMs = Math.max(2400, Math.min(4400, elapsedSec * 1000 * 1.02));
+      const observedSpeed = rawStepKm > 0.008 ? (rawStepKm / Math.max(2, elapsedSec)) * 3600 : 0;
+      prev.speedKmh =
+        bus.speedKmh > 2
+          ? bus.speedKmh
+          : observedSpeed > 3
+            ? Math.min(42, Math.max(10, observedSpeed))
+            : prev.speedKmh;
+      prev.blendMs = Math.max(2200, Math.min(3800, jumpKm > 0.25 ? 3600 : 2800));
       prev.changedAtMs = now;
     }
 
-    for (const key of store.keys()) {
-      if (!seen.has(key)) store.delete(key);
+    // Keep recently seen buses for a 6.5s grace period so zooming/panning never pops or teleports them
+    for (const [key, entry] of store.entries()) {
+      if (!seen.has(key) && now - entry.lastSeenAtMs > 6500) {
+        store.delete(key);
+      }
     }
   }, [liveBuses]);
 
@@ -985,26 +1064,44 @@ const CanvasVehiclesOverlay: React.FC<{
       const m = busMotionRef.current.get(id);
       if (!m) return undefined;
       const elapsedMs = Math.max(0, nowMs - m.changedAtMs);
-      const t = Math.min(1, elapsedMs / Math.max(1200, m.blendMs));
+      const blendMs = Math.max(1200, m.blendMs);
+      const t = Math.min(1, elapsedMs / blendMs);
 
-      // Smooth constant-velocity glide during poll interval (zero 5-second braking freeze!)
+      // Smooth glide toward latest real GPS fix
       let lat = m.fromLat + (m.toLat - m.fromLat) * t;
       let lng = m.fromLng + (m.toLng - m.fromLng) * t;
+      let activeBearing = m.toBearing;
 
-      // Gentle forward momentum if next poll is slightly delayed
-      if (t >= 1 && m.speedKmh > 3) {
-        const extraSec = Math.min(3.2, (elapsedMs - m.blendMs) / 1000);
+      // Continuous road-corridor dead-reckoning between 15–30s live GPS fixes so zoomed-in buses
+      // never look frozen on screen, capped smoothly at ~220 m until the next real fix blends in.
+      if (t >= 1 && m.speedKmh > 2) {
+        const extraSec = Math.max(0, (elapsedMs - blendMs) / 1000);
         if (extraSec > 0) {
-          const dampedSpeed = Math.min(24, m.speedKmh) * 0.55;
-          const distKm = (dampedSpeed / 3600) * extraSec;
-          const rad = (m.toBearing * Math.PI) / 180;
+          // Exponentially damped advance approaches ~220 m over ~28 s (realistic city bus cruise)
+          const cruiseSpeedKmh = Math.min(28, Math.max(10, m.speedKmh)) * 0.65;
+          const effectiveSec = 16 * (1 - Math.exp(-extraSec / 16));
+          let distKm = Math.min(0.22, (cruiseSpeedKmh / 3600) * effectiveSec);
+
+          // Steer smoothly toward nextStopCoords if ahead of the bus (within 2.5 km)
+          if (m.nextStopCoords) {
+            const toNextKm = haversineKmFast({ lat: m.toLat, lng: m.toLng }, m.nextStopCoords);
+            if (toNextKm > 0.03 && toNextKm < 2.5) {
+              const stopBearing = segmentBearingDeg({ lat: m.toLat, lng: m.toLng }, m.nextStopCoords);
+              if (Math.abs(shortestBearingDelta(m.toBearing, stopBearing)) < 75) {
+                activeBearing = stopBearing;
+              }
+              distKm = Math.min(distKm, Math.max(0, toNextKm - 0.015));
+            }
+          }
+
+          const rad = (activeBearing * Math.PI) / 180;
           lat += (distKm * Math.cos(rad)) / 111.32;
           lng += (distKm * Math.sin(rad)) / (111.32 * Math.max(0.2, Math.cos((lat * Math.PI) / 180)));
         }
       }
 
-      const turnT = Math.min(1, elapsedMs / 900);
-      const deltaB = shortestBearingDelta(m.fromBearing, m.toBearing);
+      const turnT = Math.min(1, elapsedMs / 850);
+      const deltaB = shortestBearingDelta(m.fromBearing, activeBearing);
       m.curLat = lat;
       m.curLng = lng;
       m.curBearing = (m.fromBearing + deltaB * turnT + 360) % 360;
@@ -1184,6 +1281,14 @@ const CanvasVehiclesOverlay: React.FC<{
       ctx.restore();
 
       ctx.restore();
+
+      return {
+        cx: anchorX,
+        cy: anchorY,
+        halfW: totalW / 2 + 12,
+        halfH: rectH / 2 + 12,
+        angle: parallelAngle,
+      } as RotatedHitBox;
     };
 
     const drawMetroSideCallout = (
@@ -1290,6 +1395,14 @@ const CanvasVehiclesOverlay: React.FC<{
       }
 
       ctx.restore();
+
+      return {
+        cx: anchorX,
+        cy: anchorY,
+        halfW: totalW / 2 + 14,
+        halfH: pillH / 2 + 14,
+        angle: parallelAngle,
+      } as RotatedHitBox;
     };
 
     const renderFrame = (nowMs: number) => {
@@ -1378,7 +1491,7 @@ const CanvasVehiclesOverlay: React.FC<{
         );
 
         // Refined horizontal side callout parallel to bus with route number + directional arrow + AC tag
-        drawBusSideCallout(
+        const busCalloutBox = drawBusSideCallout(
           ctx,
           item.bus.routeNumber,
           item.x,
@@ -1389,7 +1502,23 @@ const CanvasVehiclesOverlay: React.FC<{
           isAc
         );
 
-        hits.push({ kind: 'bus', x: item.x, y: item.y, bus: item.bus });
+        const busRad = (item.bearing * Math.PI) / 180;
+        const busBodyAngle = Math.atan2(-Math.cos(busRad), Math.sin(busRad));
+        hits.push({
+          kind: 'bus',
+          x: item.x,
+          y: item.y,
+          selected: item.selected,
+          bodyBox: {
+            cx: item.x,
+            cy: item.y - 3 * vehicleScale,
+            halfW: 16 * vehicleScale + 14,
+            halfH: 10 * vehicleScale + 14,
+            angle: busBodyAngle,
+          },
+          calloutBox: busCalloutBox,
+          bus: item.bus,
+        });
       }
 
       // 2. Draw 2.5D Isometric 3-Car Pune Metro Trainsets ABOVE all lines & buses
@@ -1448,7 +1577,7 @@ const CanvasVehiclesOverlay: React.FC<{
             : formatDistance(rawDistKm, { lang: snap.lang, compact: true });
           const badgeBg = item.selected ? palette.yellow : palette.pink;
 
-          drawMetroSideCallout(
+          const metroCalloutBox = drawMetroSideCallout(
             ctx,
             distLabel,
             item.x,
@@ -1462,7 +1591,23 @@ const CanvasVehiclesOverlay: React.FC<{
             item.selected ? palette.ink : palette.white
           );
 
-          hits.push({ kind: 'train', x: item.x, y: item.y, train: item.tr });
+          const trRad = (item.bearing * Math.PI) / 180;
+          const trBodyAngle = Math.atan2(-Math.cos(trRad), Math.sin(trRad));
+          hits.push({
+            kind: 'train',
+            x: item.x,
+            y: item.y,
+            selected: item.selected,
+            bodyBox: {
+              cx: item.x,
+              cy: item.y - 3 * vehicleScale,
+              halfW: 32 * vehicleScale + 16,
+              halfH: 11 * vehicleScale + 16,
+              angle: trBodyAngle,
+            },
+            calloutBox: metroCalloutBox,
+            train: item.tr,
+          });
         }
       }
 
@@ -1479,36 +1624,80 @@ const CanvasVehiclesOverlay: React.FC<{
     };
     rafId = window.requestAnimationFrame(loop);
 
+    let lastHitHandledMs = 0;
+    const resolveHitAtContainerPoint = (px: number, py: number): boolean => {
+      const nowHit = performance.now();
+      if (nowHit - lastHitHandledMs < 180) return false;
+
+      const hits = hitsRef.current;
+      let best: RenderedScreenHit | null = null;
+      let bestScore = 18; // generous outer forgiveness margin beyond already-padded >=44px boxes
+
+      for (let i = hits.length - 1; i >= 0; i -= 1) {
+        const hItem = hits[i];
+        const bodyDist = pointDistToRotatedBox(px, py, hItem.bodyBox);
+        const calloutDist = hItem.calloutBox
+          ? pointDistToRotatedBox(px, py, hItem.calloutBox)
+          : Infinity;
+        const rawDist = Math.min(bodyDist, calloutDist);
+        // Slightly favor Metro trains (rendered above buses) when overlapping closely
+        const score = hItem.kind === 'train' ? rawDist - 2.5 : rawDist;
+        if (rawDist <= 18 && score < bestScore) {
+          bestScore = score;
+          best = hItem;
+          if (rawDist === 0 && hItem.kind === 'train') break;
+        }
+      }
+
+      if (!best) return false;
+      lastHitHandledMs = nowHit;
+      if (best.kind === 'train' && best.train) {
+        dataRef.current.onHitTrain(best.train);
+        return true;
+      }
+      if (best.kind === 'bus' && best.bus) {
+        dataRef.current.onHitBus(best.bus);
+        return true;
+      }
+      return false;
+    };
+
+    // Fast 1-tap pointer detector on map container so tapping a train, meter badge, or bus
+    // registers immediately on mobile and desktop without needing 2–3 precise clicks.
+    const mapDiv = map.getDiv();
+    let downX = 0;
+    let downY = 0;
+    let downAt = 0;
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      downX = e.clientX;
+      downY = e.clientY;
+      downAt = performance.now();
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      if (performance.now() - downAt > 480) return;
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 12) return;
+      const rect = mapDiv.getBoundingClientRect();
+      const px = e.clientX - rect.left;
+      const py = e.clientY - rect.top;
+      resolveHitAtContainerPoint(px, py);
+    };
+    mapDiv.addEventListener('pointerdown', onPointerDown, { passive: true });
+    mapDiv.addEventListener('pointerup', onPointerUp, { passive: true });
+
     const clickListener = map.addListener('click', (ev: google.maps.MapMouseEvent) => {
       if (!ev.latLng || !overlay) return;
       const projection = overlay.getProjection();
       if (!projection) return;
       const clickPt = projection.fromLatLngToContainerPixel(ev.latLng);
       if (!clickPt) return;
-
-      const hits = hitsRef.current;
-      let best: RenderedScreenHit | null = null;
-      let bestDistSq = 30 * 30;
-      for (let i = hits.length - 1; i >= 0; i -= 1) {
-        const hItem = hits[i];
-        const dx = clickPt.x - hItem.x;
-        const dy = clickPt.y - hItem.y;
-        const dSq = dx * dx + dy * dy;
-        if (dSq <= bestDistSq) {
-          bestDistSq = dSq;
-          best = hItem;
-        }
-      }
-      if (!best) return;
-      if (best.kind === 'train' && best.train) {
-        dataRef.current.onHitTrain(best.train);
-      } else if (best.kind === 'bus' && best.bus) {
-        dataRef.current.onHitBus(best.bus);
-      }
+      resolveHitAtContainerPoint(clickPt.x, clickPt.y);
     });
 
     return () => {
       if (rafId !== null) window.cancelAnimationFrame(rafId);
+      mapDiv.removeEventListener('pointerdown', onPointerDown);
+      mapDiv.removeEventListener('pointerup', onPointerUp);
       google.maps.event.removeListener(clickListener);
       overlay?.setMap(null);
       overlay = null;
@@ -1766,21 +1955,24 @@ function MapViewportListener({
   return null;
 }
 
+interface SinglePathOverlaySpec {
+  firstMileRoad?: LatLng[] | null;
+  firstMileWalk?: LatLng[] | null;
+  metroSegments: Array<{ lineId: 'pink' | 'purple' | 'aqua'; path: LatLng[] }>;
+  busCorridorPaths: LatLng[][];
+  finalRoad?: LatLng[] | null;
+  finalWalk?: LatLng[] | null;
+}
+
 function RoutePolylinesLayer({
   lines,
   activeRoute,
-  activeMetroSegments,
-  firstMilePolyline,
-  autoPolyline,
-  busWalkPolyline,
+  pathSpec,
   selectedBusRoute,
 }: {
   lines: MapLinePayload[];
   activeRoute: DoorToDoorPlan | null;
-  activeMetroSegments: Array<{ lineId: 'pink' | 'purple' | 'aqua'; path: LatLng[] }>;
-  firstMilePolyline: LatLng[] | null;
-  autoPolyline: LatLng[] | null;
-  busWalkPolyline: LatLng[] | null;
+  pathSpec: SinglePathOverlaySpec;
   selectedBusRoute: PmpmlRouteDetail | null;
 }) {
   const map = useMap();
@@ -1810,7 +2002,59 @@ function RoutePolylinesLayer({
     const lineActiveColorFor = (lineId: 'pink' | 'purple' | 'aqua') =>
       lineId === 'purple' ? violetActiveColor : lineId === 'aqua' ? aquaActiveColor : pinkActiveColor;
 
-    // 1. Base Pune Metro lines (light sky-blue Aqua, Purple, Pink) — muted when an active trip highlights specific segments
+    const pushDottedWalk = (path: LatLng[], zIndex: number) => {
+      if (path.length < 2) return;
+      created.push(
+        new google.maps.Polyline({
+          map,
+          path,
+          strokeColor: navBlueColor,
+          strokeOpacity: 0,
+          strokeWeight: 4.5,
+          zIndex,
+          icons: [
+            {
+              icon: {
+                path: google.maps.SymbolPath.CIRCLE,
+                fillColor: navBlueColor,
+                fillOpacity: 0.95,
+                strokeColor: whiteColor,
+                strokeWeight: 1,
+                scale: 3.1,
+              },
+              offset: '0',
+              repeat: '12px',
+            },
+          ],
+        })
+      );
+    };
+
+    const pushSolidRoad = (path: LatLng[], color: string, zIndex: number) => {
+      if (path.length < 2) return;
+      created.push(
+        new google.maps.Polyline({
+          map,
+          path,
+          strokeColor: whiteColor,
+          strokeWeight: 8.5,
+          strokeOpacity: 0.92,
+          zIndex: zIndex - 1,
+        })
+      );
+      created.push(
+        new google.maps.Polyline({
+          map,
+          path,
+          strokeColor: color,
+          strokeWeight: 5.5,
+          strokeOpacity: 0.97,
+          zIndex,
+        })
+      );
+    };
+
+    // 1. Base Pune Metro lines (muted when an active trip or bus route is focused)
     for (const line of lines) {
       const sourcePts =
         line.corridorPath && line.corridorPath.length >= 2 ? line.corridorPath : line.stations;
@@ -1829,55 +2073,27 @@ function RoutePolylinesLayer({
           map,
           path,
           strokeColor,
-          strokeWeight: hasFocusOverlay ? 4.5 : 5.2,
-          strokeOpacity: hasFocusOverlay ? 0.32 : 0.9,
+          strokeWeight: hasFocusOverlay ? 4.2 : 5.2,
+          strokeOpacity: hasFocusOverlay ? 0.28 : 0.9,
           zIndex: line.id === 'pink' ? 12 : 10,
         })
       );
     }
 
-    // 2. Active PMPML bus GTFS route polyline
+    // 2. Selected live PMPML bus GTFS route trace (when tapping a bus on map)
     if (selectedBusRoute && selectedBusRoute.polyline.length >= 2) {
-      created.push(
-        new google.maps.Polyline({
-          map,
-          path: selectedBusRoute.polyline,
-          strokeColor: greenColor,
-          strokeWeight: 6,
-          strokeOpacity: 0.92,
-          zIndex: 26,
-        })
-      );
+      pushSolidRoad(selectedBusRoute.polyline, greenColor, 26);
     }
 
-    // 3. Active multi-leg door-to-door route (Google Navigation Blue road first/last mile + selective darker Metro slices)
-    if (activeRoute && !activeRoute.skipMetro && activeRoute.metroLeg) {
-      // Leg 1: First Mile road-snapped route (origin -> boarding station) in Google Navigation blue
-      if (firstMilePolyline && firstMilePolyline.length >= 2) {
-        created.push(
-          new google.maps.Polyline({
-            map,
-            path: firstMilePolyline,
-            strokeColor: whiteColor,
-            strokeWeight: 8.5,
-            strokeOpacity: 0.9,
-            zIndex: 29,
-          })
-        );
-        created.push(
-          new google.maps.Polyline({
-            map,
-            path: firstMilePolyline,
-            strokeColor: navBlueColor,
-            strokeWeight: 5.5,
-            strokeOpacity: 0.96,
-            zIndex: 30,
-          })
-        );
+    // 3. Strictly ONE chosen active route path (zero conflicting dashed + solid dual paths!)
+    if (activeRoute) {
+      if (pathSpec.firstMileRoad) {
+        pushSolidRoad(pathSpec.firstMileRoad, navBlueColor, 30);
+      } else if (pathSpec.firstMileWalk) {
+        pushDottedWalk(pathSpec.firstMileWalk, 30);
       }
 
-      // Leg 2: ONLY the exact travelled station-to-station Metro slices rendered in darker active corridor shade
-      for (const seg of activeMetroSegments) {
+      for (const seg of pathSpec.metroSegments) {
         if (seg.path.length < 2) continue;
         created.push(
           new google.maps.Polyline({
@@ -1900,56 +2116,16 @@ function RoutePolylinesLayer({
           })
         );
       }
-    }
 
-    // Leg 3A: Last Mile road-snapped route (alighting exit -> destination) in Google Navigation blue
-    if (autoPolyline && autoPolyline.length >= 2) {
-      created.push(
-        new google.maps.Polyline({
-          map,
-          path: autoPolyline,
-          strokeColor: whiteColor,
-          strokeWeight: 8.5,
-          strokeOpacity: 0.9,
-          zIndex: 27,
-        })
-      );
-      created.push(
-        new google.maps.Polyline({
-          map,
-          path: autoPolyline,
-          strokeColor: navBlueColor,
-          strokeWeight: 5.5,
-          strokeOpacity: 0.96,
-          zIndex: 28,
-        })
-      );
-    }
+      for (const busPath of pathSpec.busCorridorPaths) {
+        pushSolidRoad(busPath, greenColor, 31);
+      }
 
-    // Leg 3B: Optional PMPML drop -> destination final walk dots in Navigation blue
-    if (busWalkPolyline && busWalkPolyline.length >= 2) {
-      created.push(
-        new google.maps.Polyline({
-          map,
-          path: busWalkPolyline,
-          strokeColor: navBlueColor,
-          strokeOpacity: 0,
-          strokeWeight: 4,
-          zIndex: 29,
-          icons: [
-            {
-              icon: {
-                path: 'M 0,-1 0,1',
-                strokeOpacity: 0.92,
-                strokeColor: navBlueColor,
-                scale: 2.8,
-              },
-              offset: '0',
-              repeat: '11px',
-            },
-          ],
-        })
-      );
+      if (pathSpec.finalRoad) {
+        pushSolidRoad(pathSpec.finalRoad, navBlueColor, 29);
+      } else if (pathSpec.finalWalk) {
+        pushDottedWalk(pathSpec.finalWalk, 33);
+      }
     }
 
     polylinesRef.current = created;
@@ -1960,7 +2136,7 @@ function RoutePolylinesLayer({
       }
       polylinesRef.current = [];
     };
-  }, [map, lines, activeRoute, activeMetroSegments, firstMilePolyline, autoPolyline, busWalkPolyline, selectedBusRoute]);
+  }, [map, lines, activeRoute, pathSpec, selectedBusRoute]);
 
   return null;
 }
@@ -2117,6 +2293,9 @@ export const TransitMap: React.FC<Props> = ({
   isNavigating = false,
   alertPins = [],
   liveTrains = [],
+  selectedTopMode,
+  preferredLastMile,
+  selectedDirectBusIndex = 0,
   liveBuses = [],
   selectedLiveBus = null,
   onSelectBus,
@@ -2135,15 +2314,62 @@ export const TransitMap: React.FC<Props> = ({
 }) => {
   const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
   const rawMapId = (import.meta.env.VITE_GOOGLE_MAPS_MAP_ID || '').trim();
-  const configuredMapId = rawMapId && rawMapId !== 'DEMO_MAP_ID' ? rawMapId : undefined;
+  // Always enable a valid mapId (Cloud-styled or official 'DEMO_MAP_ID' per GMP CF9)
+  // so AdvancedMarkerElement locks every Metro station dot synchronously to the GPU zoom camera.
+  const effectiveMapId = rawMapId || 'DEMO_MAP_ID';
   const activeRoute = doorToDoorPlan && doorToDoorPlan.status === 'ok' ? doorToDoorPlan : null;
-  const boardingId = activeRoute?.metroLeg?.boardingStation.id ?? null;
-  const alightingId = activeRoute?.metroLeg?.alightingStation.id ?? null;
-  const topBus = activeRoute?.pmpmlOption.matches[0] ?? null;
+
+  const effectiveTopMode: TopRouteMode = useMemo(() => {
+    if (!activeRoute) return 'metro';
+    if (selectedTopMode) {
+      if (selectedTopMode === 'metro' && (activeRoute.skipMetro || !activeRoute.metroLeg)) {
+        return activeRoute.recommendedTopMode || 'auto_walk';
+      }
+      if (
+        selectedTopMode === 'direct_bus' &&
+        !activeRoute.directBusOption?.itineraries?.length
+      ) {
+        return activeRoute.skipMetro ? 'auto_walk' : 'metro';
+      }
+      return selectedTopMode;
+    }
+    if (activeRoute.recommendedTopMode) return activeRoute.recommendedTopMode;
+    return activeRoute.skipMetro ? 'auto_walk' : 'metro';
+  }, [activeRoute, selectedTopMode]);
+
+  const effectiveLastMile: 'walk' | 'bus' | 'auto' = useMemo(() => {
+    if (!activeRoute) return 'auto';
+    if (effectiveTopMode === 'metro' && activeRoute.lastMileWalk?.walkOnly) {
+      return 'walk';
+    }
+    if (preferredLastMile) return preferredLastMile;
+    if (effectiveTopMode === 'auto_walk' && activeRoute.directAutoWalkOption?.preferWalk) {
+      return 'walk';
+    }
+    return activeRoute.modeRecommendation?.recommendedMode || 'auto';
+  }, [activeRoute, effectiveTopMode, preferredLastMile]);
+
+  const activeDirectBus = useMemo(() => {
+    if (effectiveTopMode !== 'direct_bus' || !activeRoute?.directBusOption?.itineraries?.length) {
+      return null;
+    }
+    const idx = Math.max(
+      0,
+      Math.min(selectedDirectBusIndex, activeRoute.directBusOption.itineraries.length - 1)
+    );
+    return activeRoute.directBusOption.itineraries[idx] ?? null;
+  }, [activeRoute, effectiveTopMode, selectedDirectBusIndex]);
+
+  const boardingId = effectiveTopMode === 'metro' ? activeRoute?.metroLeg?.boardingStation.id ?? null : null;
+  const alightingId = effectiveTopMode === 'metro' ? activeRoute?.metroLeg?.alightingStation.id ?? null : null;
+  const topBus =
+    effectiveTopMode === 'metro' && effectiveLastMile === 'bus'
+      ? activeRoute?.pmpmlOption.matches[0] ?? null
+      : null;
 
   const [advancedMarkersReady, setAdvancedMarkersReady] = useState<boolean>(false);
   const [mapReady, setMapReady] = useState<boolean>(false);
-  const useAdvancedMarkers = Boolean(configuredMapId) && advancedMarkersReady;
+  const useAdvancedMarkers = advancedMarkersReady;
 
   const handleHitBus = useCallback(
     (bus: LivePmpmlBus) => {
@@ -2161,22 +2387,8 @@ export const TransitMap: React.FC<Props> = ({
     [onSelectBus, onSelectTrain]
   );
 
-  const firstMilePolyline = useMemo<LatLng[] | null>(() => {
-    if (!activeRoute || activeRoute.skipMetro || !activeRoute.metroLeg) return null;
-    if (activeRoute.firstMile?.routeGeometry && activeRoute.firstMile.routeGeometry.length >= 2) {
-      return activeRoute.firstMile.routeGeometry.map(([lat, lng]) => ({ lat, lng }));
-    }
-    return [
-      activeRoute.origin.coords,
-      {
-        lat: activeRoute.metroLeg.boardingStation.lat,
-        lng: activeRoute.metroLeg.boardingStation.lng,
-      },
-    ];
-  }, [activeRoute]);
-
   const activeMetroSegments = useMemo<Array<{ lineId: 'pink' | 'purple' | 'aqua'; path: LatLng[] }>>(() => {
-    if (!activeRoute?.metroLeg) return [];
+    if (!activeRoute?.metroLeg || activeRoute.skipMetro || effectiveTopMode !== 'metro') return [];
     const { boardingStation, alightingStation, trackSegments } = activeRoute.metroLeg;
     if (Array.isArray(trackSegments) && trackSegments.length > 0) {
       return trackSegments
@@ -2223,29 +2435,141 @@ export const TransitMap: React.FC<Props> = ({
         ],
       },
     ];
-  }, [activeRoute, lines]);
+  }, [activeRoute, lines, effectiveTopMode]);
 
-  const autoPolyline = useMemo<LatLng[] | null>(() => {
-    if (!activeRoute) return null;
-    if (activeRoute.autoOption.routeGeometry && activeRoute.autoOption.routeGeometry.length >= 2) {
-      return activeRoute.autoOption.routeGeometry.map(([lat, lng]) => ({ lat, lng }));
-    }
-    const startLat = activeRoute.metroLeg
-      ? activeRoute.metroLeg.recommendedExit.coords.lat
-      : activeRoute.origin.coords.lat;
-    const startLng = activeRoute.metroLeg
-      ? activeRoute.metroLeg.recommendedExit.coords.lng
-      : activeRoute.origin.coords.lng;
-    return [{ lat: startLat, lng: startLng }, activeRoute.destination.coords];
-  }, [activeRoute]);
+  const toLatLngPath = (pts?: [number, number][]): LatLng[] | null =>
+    pts && pts.length >= 2 ? pts.map(([lat, lng]) => ({ lat, lng })) : null;
 
-  const busWalkPolyline = useMemo<LatLng[] | null>(() => {
-    if (!activeRoute || !topBus) return null;
-    if (topBus.walkGeometry && topBus.walkGeometry.length >= 2) {
-      return topBus.walkGeometry.map(([lat, lng]) => ({ lat, lng }));
+  // Compute strictly ONE active path specification matching the user's selected mode & sub-mode
+  const pathSpec = useMemo<SinglePathOverlaySpec>(() => {
+    if (!activeRoute) {
+      return { metroSegments: [], busCorridorPaths: [] };
     }
-    return [topBus.dropStopCoords, activeRoute.destination.coords];
-  }, [activeRoute, topBus]);
+
+    // Mode 1: Direct or 1-Transfer PMPML Bus
+    if (effectiveTopMode === 'direct_bus' && activeDirectBus) {
+      const firstLeg = activeDirectBus.legs[0];
+      const lastLeg = activeDirectBus.legs[activeDirectBus.legs.length - 1];
+      const walkStart =
+        toLatLngPath(activeDirectBus.walkToFirstStopGeometry) ??
+        (firstLeg && haversineKmFast(activeRoute.origin.coords, firstLeg.boardingStopCoords) > 0.05
+          ? [activeRoute.origin.coords, firstLeg.boardingStopCoords]
+          : null);
+      const busPaths = activeDirectBus.legs.map((leg) =>
+        toLatLngPath(leg.routeGeometry) ?? [leg.boardingStopCoords, leg.dropStopCoords]
+      );
+      const walkEnd =
+        toLatLngPath(activeDirectBus.walkFromLastStopGeometry) ??
+        (lastLeg && haversineKmFast(lastLeg.dropStopCoords, activeRoute.destination.coords) > 0.05
+          ? [lastLeg.dropStopCoords, activeRoute.destination.coords]
+          : null);
+
+      return {
+        firstMileWalk: walkStart,
+        metroSegments: [],
+        busCorridorPaths: busPaths,
+        finalWalk: walkEnd,
+      };
+    }
+
+    // Mode 2: Direct Auto / Walk (origin -> exact destination)
+    if (effectiveTopMode === 'auto_walk' || activeRoute.skipMetro || !activeRoute.metroLeg) {
+      const directWalkGeom =
+        toLatLngPath(activeRoute.directAutoWalkOption?.walk.routeGeometry) ??
+        toLatLngPath(activeRoute.lastMileWalk?.routeGeometry) ?? [
+          activeRoute.origin.coords,
+          activeRoute.destination.coords,
+        ];
+      const directAutoGeom =
+        toLatLngPath(activeRoute.directAutoWalkOption?.auto.routeGeometry) ??
+        toLatLngPath(activeRoute.autoOption.routeGeometry) ?? [
+          activeRoute.origin.coords,
+          activeRoute.destination.coords,
+        ];
+
+      if (effectiveLastMile === 'walk') {
+        return {
+          metroSegments: [],
+          busCorridorPaths: [],
+          finalWalk: directWalkGeom,
+        };
+      }
+      return {
+        metroSegments: [],
+        busCorridorPaths: [],
+        finalRoad: directAutoGeom,
+      };
+    }
+
+    // Mode 3: Metro + strictly ONE last-mile path (Walk OR Feeder Bus OR Auto)
+    const fm = activeRoute.firstMile;
+    const boardingPos = {
+      lat: activeRoute.metroLeg.boardingStation.lat,
+      lng: activeRoute.metroLeg.boardingStation.lng,
+    };
+    const fmDistM = fm?.distanceMeters ?? Math.round((fm?.distanceKm ?? 0) * 1000);
+    const firstMileWalk =
+      fm && fm.walkOnly && fmDistM > 45
+        ? toLatLngPath(fm.walkGeometry) ?? toLatLngPath(fm.routeGeometry) ?? [activeRoute.origin.coords, boardingPos]
+        : null;
+    const firstMileRoad =
+      fm && !fm.walkOnly && fmDistM > 45
+        ? toLatLngPath(fm.routeGeometry) ?? [activeRoute.origin.coords, boardingPos]
+        : null;
+
+    const exitPos = activeRoute.metroLeg.recommendedExit.coords;
+
+    if (effectiveLastMile === 'walk' || activeRoute.lastMileWalk?.walkOnly) {
+      const walkPath =
+        toLatLngPath(activeRoute.lastMileWalk?.routeGeometry) ?? [
+          exitPos,
+          activeRoute.destination.coords,
+        ];
+      return {
+        firstMileRoad,
+        firstMileWalk,
+        metroSegments: activeMetroSegments,
+        busCorridorPaths: [],
+        finalWalk: walkPath,
+      };
+    }
+
+    if (effectiveLastMile === 'bus' && topBus) {
+      const busPath =
+        toLatLngPath(topBus.busRouteGeometry) ?? [
+          topBus.boardingStopCoords ?? exitPos,
+          topBus.dropStopCoords,
+        ];
+      const dropWalk =
+        toLatLngPath(topBus.walkGeometry) ??
+        (haversineKmFast(topBus.dropStopCoords, activeRoute.destination.coords) > 0.05
+          ? [topBus.dropStopCoords, activeRoute.destination.coords]
+          : null);
+      return {
+        firstMileRoad,
+        firstMileWalk,
+        metroSegments: activeMetroSegments,
+        busCorridorPaths: [busPath],
+        finalWalk: dropWalk,
+      };
+    }
+
+    // Auto last-mile: ONLY the clean road path to exact destination (no stray bus-walk or yellow dot)
+    const autoPath =
+      toLatLngPath(activeRoute.autoOption.routeGeometry) ?? [
+        exitPos,
+        activeRoute.destination.coords,
+      ];
+    return {
+      firstMileRoad,
+      firstMileWalk,
+      metroSegments: activeMetroSegments,
+      busCorridorPaths: [],
+      finalRoad: autoPath,
+    };
+  }, [activeRoute, activeDirectBus, activeMetroSegments, effectiveTopMode, effectiveLastMile, topBus]);
+
+  const firstMilePolyline = pathSpec.firstMileRoad ?? pathSpec.firstMileWalk ?? null;
 
   const isFullBleed = heightClass.includes('h-full');
 
@@ -2334,18 +2658,19 @@ export const TransitMap: React.FC<Props> = ({
     >
       <APIProvider
         apiKey={apiKey}
-        {...(configuredMapId ? { libraries: ['marker'] } : {})}
+        libraries={['marker']}
         language={lang}
         region="IN"
       >
         <GoogleMap
-          {...(configuredMapId ? { mapId: configuredMapId } : {})}
+          mapId={effectiveMapId}
           internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
           defaultCenter={PUNE_CENTER}
           defaultZoom={12}
           minZoom={10}
           maxZoom={18}
           mapTypeId={mapTypeId}
+          clickableIcons={false}
           gestureHandling="greedy"
           disableDefaultUI={false}
           streetViewControl={false}
@@ -2354,10 +2679,6 @@ export const TransitMap: React.FC<Props> = ({
           onTilesLoaded={() => setMapReady(true)}
           onIdle={() => setMapReady(true)}
           onMapCapabilitiesChanged={(ev) => {
-            if (!configuredMapId) {
-              setAdvancedMarkersReady(false);
-              return;
-            }
             const caps = ev.map.getMapCapabilities();
             setAdvancedMarkersReady(Boolean(caps?.isAdvancedMarkersAvailable));
           }}
@@ -2368,10 +2689,7 @@ export const TransitMap: React.FC<Props> = ({
           <RoutePolylinesLayer
             lines={lines}
             activeRoute={activeRoute}
-            activeMetroSegments={activeMetroSegments}
-            firstMilePolyline={firstMilePolyline}
-            autoPolyline={autoPolyline}
-            busWalkPolyline={busWalkPolyline}
+            pathSpec={pathSpec}
             selectedBusRoute={selectedBusRoute}
           />
 
@@ -2537,19 +2855,64 @@ export const TransitMap: React.FC<Props> = ({
             </TransitMapMarker>
           )}
 
-          {/* 6. PMPML Bus Drop Stop Marker for Active Plan (hidden if right on destination pin) */}
-          {topBus &&
+          {/* 6. Active Bus Stop Markers (ONLY shown when Bus mode or Direct Bus tab is active — zero stray yellow dots!) */}
+          {effectiveTopMode === 'direct_bus' && activeDirectBus && (
+            <>
+              <TransitMapMarker
+                position={activeDirectBus.legs[0].boardingStopCoords}
+                zIndex={52}
+                title={`Board Bus ${activeDirectBus.legs[0].routeNumber}: ${activeDirectBus.legs[0].boardingStopName}`}
+                useAdvancedMarker={useAdvancedMarkers}
+              >
+                <div className="px-1.5 py-0.5 rounded-full bg-[var(--green)] text-[var(--white)] border-2 border-[var(--white)] shadow-sm text-[9.5px] font-extrabold whitespace-nowrap">
+                  Bus {activeDirectBus.legs[0].routeNumber}
+                </div>
+              </TransitMapMarker>
+
+              {activeDirectBus.kind === 'one_transfer' && activeDirectBus.transferStopCoords && (
+                <TransitMapMarker
+                  position={activeDirectBus.transferStopCoords}
+                  zIndex={54}
+                  title={`Switch to Bus ${activeDirectBus.legs[1]?.routeNumber}: ${activeDirectBus.transferStopName}`}
+                  useAdvancedMarker={useAdvancedMarkers}
+                >
+                  <div className="px-1.5 py-0.5 rounded-full bg-[var(--yellow)] text-[var(--ink)] border-2 border-[var(--ink)] shadow-sm text-[9.5px] font-extrabold whitespace-nowrap">
+                    Switch → {activeDirectBus.legs[1]?.routeNumber}
+                  </div>
+                </TransitMapMarker>
+              )}
+
+              {activeRoute &&
+                haversineKmFast(
+                  activeDirectBus.legs[activeDirectBus.legs.length - 1].dropStopCoords,
+                  activeRoute.destination.coords
+                ) > 0.08 && (
+                  <TransitMapMarker
+                    position={activeDirectBus.legs[activeDirectBus.legs.length - 1].dropStopCoords}
+                    zIndex={52}
+                    title={`Get off at: ${activeDirectBus.legs[activeDirectBus.legs.length - 1].dropStopName}`}
+                    useAdvancedMarker={useAdvancedMarkers}
+                  >
+                    <div className="w-3.5 h-3.5 rounded-full bg-[var(--green)] border-2 border-[var(--white)] shadow-sm" />
+                  </TransitMapMarker>
+                )}
+            </>
+          )}
+
+          {effectiveTopMode === 'metro' &&
+            effectiveLastMile === 'bus' &&
+            topBus &&
             activeRoute &&
             haversineKmFast(topBus.dropStopCoords, activeRoute.destination.coords) > 0.08 && (
-            <TransitMapMarker
-              position={topBus.dropStopCoords}
-              zIndex={52}
-              title={`Bus ${topBus.routeNumber} Drop: ${topBus.dropStopName}`}
-              useAdvancedMarker={useAdvancedMarkers}
-            >
-              <div className="w-4 h-4 rounded-full bg-[var(--yellow)] border-2 border-[var(--ink)] shadow-sm" />
-            </TransitMapMarker>
-          )}
+              <TransitMapMarker
+                position={topBus.dropStopCoords}
+                zIndex={52}
+                title={`Bus ${topBus.routeNumber} Drop: ${topBus.dropStopName}`}
+                useAdvancedMarker={useAdvancedMarkers}
+              >
+                <div className="w-3.5 h-3.5 rounded-full bg-[var(--green)] border-2 border-[var(--white)] shadow-sm" />
+              </TransitMapMarker>
+            )}
 
           {/* 7. Live 30-Minute Crowd Alert Pins */}
           {!showOnlyLiveBuses &&

@@ -112,21 +112,73 @@ export interface AutoFareBreakdown {
   routeGeometry?: [number, number][];
 }
 
+export type TopRouteMode = 'metro' | 'direct_bus' | 'auto_walk';
+
+export interface WalkLegDetail {
+  distanceKm: number;
+  distanceMeters: number;
+  durationMin: number;
+  walkOnly: boolean;
+  guidanceNote?: string;
+  routeGeometry?: [number, number][];
+}
+
 export interface PmpmlBusMatch {
   routeNumber: string;
   routeName: string;
+  isAc?: boolean;
   isMetroFeeder: boolean;
   boardingStopName: string;
+  boardingStopCoords?: LatLng;
   boardingWalkMeters: number;
+  boardingWalkGeometry?: [number, number][];
   dropStopName: string;
   dropStopCoords: LatLng;
   stopsCount: number;
   busDistanceKm: number;
+  estimatedRideMin?: number;
   estimatedFareInr: number;
+  busRouteGeometry?: [number, number][];
   walkToDestinationKm: number;
   walkToDestinationMin: number;
   walkGeometry?: [number, number][];
   frequencyText: string;
+}
+
+export interface DirectBusLeg {
+  routeNumber: string;
+  routeName: string;
+  isAc?: boolean;
+  isMetroFeeder: boolean;
+  boardingStopName: string;
+  boardingStopCoords: LatLng;
+  dropStopName: string;
+  dropStopCoords: LatLng;
+  stopsCount: number;
+  busDistanceKm: number;
+  estimatedRideMin: number;
+  estimatedFareInr: number;
+  frequencyText: string;
+  routeGeometry?: [number, number][];
+}
+
+export interface DirectBusItinerary {
+  kind: 'direct' | 'one_transfer';
+  headline: string;
+  legs: DirectBusLeg[];
+  transferStopName?: string;
+  transferStopCoords?: LatLng;
+  transferWaitMin?: number;
+  walkToFirstStopKm: number;
+  walkToFirstStopMin: number;
+  walkToFirstStopGeometry?: [number, number][];
+  walkFromLastStopKm: number;
+  walkFromLastStopMin: number;
+  walkFromLastStopGeometry?: [number, number][];
+  totalFareInr: number;
+  totalDurationMin: number;
+  totalDistanceKm: number;
+  source: 'pmpml_gtfs' | 'google_transit';
 }
 
 export interface DoorToDoorInput {
@@ -163,12 +215,16 @@ export interface DoorToDoorPlan {
   };
   skipMetro: boolean;
   skipMetroReason?: string;
+  recommendedTopMode?: TopRouteMode;
   firstMile?: {
     distanceKm: number;
+    distanceMeters?: number;
     walkMin: number;
+    walkOnly?: boolean;
     estimatedAutoInr: number;
     buses: PmpmlBusMatch[];
     routeGeometry?: [number, number][];
+    walkGeometry?: [number, number][];
   };
   metroLeg?: {
     boardingStation: MetroStation;
@@ -198,10 +254,21 @@ export interface DoorToDoorPlan {
     liveExitWarnings: LiveExitAlert[];
     alternateExitSuggestion?: string;
   };
+  lastMileWalk?: WalkLegDetail;
   pmpmlOption: {
     available: boolean;
     matches: PmpmlBusMatch[];
     note: string;
+  };
+  directBusOption?: {
+    available: boolean;
+    itineraries: DirectBusItinerary[];
+    note: string;
+  };
+  directAutoWalkOption?: {
+    walk: WalkLegDetail;
+    auto: AutoFareBreakdown;
+    preferWalk: boolean;
   };
   autoOption: AutoFareBreakdown;
   modeRecommendation?: TravelModeRecommendation;
@@ -298,6 +365,16 @@ const PUNE_LANDMARK_CACHE: Record<string, { name: string; lat: number; lng: numb
     name: 'SNDT College, Karve Road',
     lat: 18.5079,
     lng: 73.8264,
+  },
+  'garware college': {
+    name: 'Abasaheb Garware College, Karve Road',
+    lat: 18.5122,
+    lng: 73.8376,
+  },
+  'abasaheb garware college': {
+    name: 'Abasaheb Garware College, Karve Road',
+    lat: 18.5122,
+    lng: 73.8376,
   },
   'phoenix marketcity': {
     name: 'Phoenix Marketcity, Viman Nagar',
@@ -1151,6 +1228,9 @@ function decodeGoogleEncodedPolyline(encoded: string): [number, number][] {
   return points;
 }
 
+// Circuit-breaker for Google Routes API v2 HTTP 429/403/400 (never auto-retry rate-limited/denied calls)
+let googleRoutesHaltedUntilMs = 0;
+
 /**
  * Fetches real road driving or footpath walking distance + road-snapped polyline.
  * Uses Google Routes API v2 (with encodedPolyline) if key is set, otherwise OSRM public car/foot servers,
@@ -1162,15 +1242,30 @@ async function getRoutedDistance(
   mode: 'driving' | 'walking'
 ): Promise<{
   distanceKm: number;
+  distanceMeters: number;
   durationMin: number;
   source: 'google_routes' | 'osrm' | 'estimated_haversine';
   geometry?: [number, number][];
 }> {
-  const googleKey = process.env.GOOGLE_MAPS_API_KEY;
-  let googleFallbackMetrics: { distanceKm: number; durationMin: number } | null = null;
+  const straightMeters = Math.round(haversineKm(from, to) * 1000);
+  if (straightMeters <= 35) {
+    return {
+      distanceKm: Math.max(0.05, Math.round((straightMeters / 1000) * 100) / 100),
+      distanceMeters: Math.max(30, straightMeters),
+      durationMin: 1,
+      source: 'estimated_haversine',
+      geometry: [
+        [from.lat, from.lng],
+        [to.lat, to.lng],
+      ],
+    };
+  }
 
-  // 1. Google Routes API v2 (preferred when server key is configured)
-  if (googleKey) {
+  const googleKey = process.env.GOOGLE_MAPS_API_KEY || process.env.VITE_GOOGLE_MAPS_API_KEY;
+  let googleFallbackMetrics: { distanceKm: number; distanceMeters: number; durationMin: number } | null = null;
+
+  // 1. Google Routes API v2 (preferred when server key is configured and not circuit-broken)
+  if (googleKey && Date.now() >= googleRoutesHaltedUntilMs) {
     try {
       const res = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
         method: 'POST',
@@ -1187,24 +1282,28 @@ async function getRoutedDistance(
         }),
         signal: AbortSignal.timeout(4000),
       });
-      if (res.ok) {
+      if (res.status === 429 || res.status === 403 || res.status === 400) {
+        googleRoutesHaltedUntilMs = Date.now() + 5 * 60_000;
+      } else if (res.ok) {
         const data = (await res.json()) as GoogleRoutesResponse;
         const route = data.routes?.[0];
         if (route?.distanceMeters) {
           const seconds = parseInt(String(route.duration || '0').replace('s', ''), 10) || 0;
-          const distanceKm = Math.round((route.distanceMeters / 1000) * 10) / 10;
+          const distanceMeters = Math.max(20, Math.round(route.distanceMeters));
+          const distanceKm = Math.round((distanceMeters / 1000) * 100) / 100;
           const durationMin = Math.max(1, Math.round(seconds / 60));
           const encoded = route.polyline?.encodedPolyline;
           const decoded = encoded ? decodeGoogleEncodedPolyline(encoded) : [];
           if (decoded.length >= 2) {
             return {
               distanceKm,
+              distanceMeters,
               durationMin,
               source: 'google_routes',
               geometry: decoded,
             };
           }
-          googleFallbackMetrics = { distanceKm, durationMin };
+          googleFallbackMetrics = { distanceKm, distanceMeters, durationMin };
         }
       }
     } catch {
@@ -1228,9 +1327,14 @@ async function getRoutedDistance(
         const coords: [number, number][] | undefined = route.geometry?.coordinates?.map(
           ([lng, lat]) => [lat, lng]
         );
+        const distanceMeters =
+          googleFallbackMetrics?.distanceMeters ?? Math.max(20, Math.round(route.distance));
         return {
-          distanceKm: googleFallbackMetrics?.distanceKm ?? Math.round((route.distance / 1000) * 10) / 10,
-          durationMin: googleFallbackMetrics?.durationMin ?? Math.max(1, Math.round((route.duration || 60) / 60)),
+          distanceKm:
+            googleFallbackMetrics?.distanceKm ?? Math.round((distanceMeters / 1000) * 100) / 100,
+          distanceMeters,
+          durationMin:
+            googleFallbackMetrics?.durationMin ?? Math.max(1, Math.round((route.duration || 60) / 60)),
           source: googleFallbackMetrics ? 'google_routes' : 'osrm',
           geometry: coords && coords.length >= 2 ? coords : undefined,
         };
@@ -1252,17 +1356,93 @@ async function getRoutedDistance(
   }
 
   // 3. Offline Haversine fallback (urban road detour factor)
-  const factor = mode === 'driving' ? 1.35 : 1.25;
-  const distKm = Math.max(0.1, Math.round(haversineKm(from, to) * factor * 10) / 10);
+  const factor = mode === 'driving' ? 1.35 : 1.2;
+  const distanceMeters = Math.max(30, Math.round(haversineKm(from, to) * 1000 * factor));
+  const distKm = Math.max(0.05, Math.round((distanceMeters / 1000) * 100) / 100);
   const speedKmh = mode === 'driving' ? 22 : 4.8;
   return {
     distanceKm: distKm,
+    distanceMeters,
     durationMin: Math.max(1, Math.round((distKm / speedKmh) * 60)),
     source: 'estimated_haversine',
     geometry: [
       [from.lat, from.lng],
       [to.lat, to.lng],
     ],
+  };
+}
+
+/**
+ * Computes true pedestrian walking leg with:
+ * 1. Adjacent-landmark stairs/lift sanity guard (e.g. Garware College right below station <= 120 m)
+ *    so road-network loops never turn a 50 m downstairs walk into a 700 m detour.
+ * 2. Confirmed <= 350 m walk-only threshold for station exits and short legs.
+ */
+async function getPedestrianWalkLeg(
+  from: LatLng,
+  to: LatLng,
+  opts?: {
+    stationCenter?: LatLng;
+    stationName?: string;
+    exitLabel?: string;
+    hasLift?: boolean;
+  }
+): Promise<WalkLegDetail> {
+  const directExitMeters = Math.round(haversineKm(from, to) * 1000);
+  const stationCenterMeters = opts?.stationCenter
+    ? Math.round(haversineKm(opts.stationCenter, to) * 1000)
+    : directExitMeters;
+  const minStraightMeters = Math.min(directExitMeters, stationCenterMeters);
+
+  // Immediately adjacent to station (e.g. right downstairs via lift/stairs)
+  if (minStraightMeters <= 120) {
+    const cleanMeters = Math.max(40, Math.round(minStraightMeters * 1.15));
+    const anchor = stationCenterMeters < directExitMeters && opts?.stationCenter ? opts.stationCenter : from;
+    const accessHint = opts?.hasLift ? 'lift or stairs' : 'stairs or escalator';
+    return {
+      distanceKm: Math.round((cleanMeters / 1000) * 100) / 100,
+      distanceMeters: cleanMeters,
+      durationMin: Math.max(1, Math.round(cleanMeters / 75)),
+      walkOnly: true,
+      guidanceNote: opts?.stationName
+        ? `Right outside ${opts.stationName} Metro (${opts.exitLabel || 'main exit'}) — ~${cleanMeters} m (1–2 min walk down via ${accessHint}). No auto or bus needed.`
+        : `Right nearby (~${cleanMeters} m, 1–2 min walk).`,
+      routeGeometry: [
+        [anchor.lat, anchor.lng],
+        [to.lat, to.lng],
+      ],
+    };
+  }
+
+  const routed = await getRoutedDistance(from, to, 'walking');
+  // Guard against divided-road U-turn artifacts when destination is close on foot
+  const maxReasonableWalkMeters = Math.max(220, Math.round(minStraightMeters * 2.1));
+  const useDirectFootpath =
+    minStraightMeters <= 320 && routed.distanceMeters > maxReasonableWalkMeters;
+
+  const finalMeters = useDirectFootpath
+    ? Math.max(50, Math.round(minStraightMeters * 1.18))
+    : routed.distanceMeters;
+  const finalKm = Math.round((finalMeters / 1000) * 100) / 100;
+  const finalMin = Math.max(1, Math.round((finalMeters / 1000 / 4.8) * 60));
+  const walkOnly = finalMeters <= 350;
+
+  return {
+    distanceKm: finalKm,
+    distanceMeters: finalMeters,
+    durationMin: useDirectFootpath ? finalMin : Math.max(1, routed.durationMin),
+    walkOnly,
+    guidanceNote: walkOnly
+      ? opts?.stationName
+        ? `Only ~${finalMeters} m (~${finalMin} min walk) from ${opts.stationName} ${opts.exitLabel || 'exit'} — easy walk, no auto or bus needed.`
+        : `Easy ~${finalMeters} m (~${finalMin} min) walk.`
+      : undefined,
+    routeGeometry: useDirectFootpath
+      ? [
+          [from.lat, from.lng],
+          [to.lat, to.lng],
+        ]
+      : routed.geometry,
   };
 }
 
@@ -1692,11 +1872,31 @@ function selectBestExit(
 
 interface RawBusCandidate {
   route: PmpmlRouteRecord;
+  originIdx: number;
+  destIdx: number;
   originStop: PmpmlStop;
   originWalkMeters: number;
   dropStop: PmpmlStop;
   dropStraightKm: number;
   stopsCount: number;
+}
+
+function extractBusLegGeometry(
+  route: PmpmlRouteRecord,
+  originIdx: number,
+  destIdx: number,
+  index: PmpmlGtfsIndex
+): [number, number][] {
+  const pts: [number, number][] = [];
+  const start = Math.max(0, Math.min(originIdx, destIdx));
+  const end = Math.min(route.stopIds.length - 1, Math.max(originIdx, destIdx));
+  for (let i = start; i <= end; i += 1) {
+    const st = index.stops[route.stopIds[i]];
+    if (st && Number.isFinite(st.lat) && Number.isFinite(st.lng)) {
+      pts.push([st.lat, st.lng]);
+    }
+  }
+  return pts;
 }
 
 function searchDirectGtfsRoutes(
@@ -1755,9 +1955,13 @@ function searchDirectGtfsRoutes(
 
     const key = route.routeNumber.toUpperCase();
     const existing = bestPerRoute.get(key);
-    if (!existing || bestDropKm < existing.dropStraightKm) {
+    const score = bestOriginMeters / 1000 + bestDropKm;
+    const existingScore = existing ? existing.originWalkMeters / 1000 + existing.dropStraightKm : Infinity;
+    if (!existing || score < existingScore) {
       bestPerRoute.set(key, {
         route,
+        originIdx: bestOriginIdx,
+        destIdx: bestDestIdx,
         originStop,
         originWalkMeters: bestOriginMeters,
         dropStop,
@@ -1768,8 +1972,9 @@ function searchDirectGtfsRoutes(
   }
 
   return [...bestPerRoute.values()].sort((a, b) => {
-    const diff = a.dropStraightKm - b.dropStraightKm;
-    if (Math.abs(diff) > 0.15) return diff;
+    const scoreA = a.originWalkMeters / 1000 + a.dropStraightKm;
+    const scoreB = b.originWalkMeters / 1000 + b.dropStraightKm;
+    if (Math.abs(scoreA - scoreB) > 0.15) return scoreA - scoreB;
     return (b.route.isMetroFeeder ? 1 : 0) - (a.route.isMetroFeeder ? 1 : 0);
   });
 }
@@ -1831,6 +2036,8 @@ function searchNearestCorridorRoutes(
     if (!existing || bestDropKm < existing.dropStraightKm) {
       bestPerRoute.set(key, {
         route,
+        originIdx: bestOriginIdx,
+        destIdx: bestDestIdx,
         originStop,
         originWalkMeters: bestOriginMeters,
         dropStop,
@@ -1845,7 +2052,9 @@ function searchNearestCorridorRoutes(
 
 async function enrichBusCandidates(
   candidates: RawBusCandidate[],
+  boardingPoint: LatLng,
   destinationCoords: LatLng,
+  index: PmpmlGtfsIndex,
   routedLimit = 3
 ): Promise<PmpmlBusMatch[]> {
   return Promise.all(
@@ -1854,46 +2063,492 @@ async function enrichBusCandidates(
         0.8,
         Math.round(haversineKm(c.originStop, c.dropStop) * 1.25 * 10) / 10
       );
+      const estimatedRideMin = Math.max(4, Math.round((busDistanceKm / 18) * 60 + c.stopsCount * 0.45));
+      const busRouteGeometry = extractBusLegGeometry(c.route, c.originIdx, c.destIdx, index);
+
       if (idx < routedLimit) {
-        const walk = await getRoutedDistance(c.dropStop, destinationCoords, 'walking');
+        const [walkToDest, walkToBoard] = await Promise.all([
+          getRoutedDistance(c.dropStop, destinationCoords, 'walking'),
+          c.originWalkMeters > 60
+            ? getRoutedDistance(boardingPoint, c.originStop, 'walking')
+            : Promise.resolve(null),
+        ]);
         return {
           routeNumber: c.route.routeNumber,
           routeName: c.route.routeName,
           isMetroFeeder: Boolean(c.route.isMetroFeeder),
           boardingStopName: c.originStop.name,
-          boardingWalkMeters: c.originWalkMeters,
+          boardingStopCoords: { lat: c.originStop.lat, lng: c.originStop.lng },
+          boardingWalkMeters: walkToBoard?.distanceMeters ?? c.originWalkMeters,
+          boardingWalkGeometry: walkToBoard?.geometry,
           dropStopName: c.dropStop.name,
           dropStopCoords: { lat: c.dropStop.lat, lng: c.dropStop.lng },
           stopsCount: c.stopsCount,
           busDistanceKm,
+          estimatedRideMin,
           estimatedFareInr: calculatePmpmlStageFare(busDistanceKm, false),
-          walkToDestinationKm: walk.distanceKm,
-          walkToDestinationMin: walk.durationMin,
-          walkGeometry: walk.geometry,
+          busRouteGeometry: busRouteGeometry.length >= 2 ? busRouteGeometry : undefined,
+          walkToDestinationKm: walkToDest.distanceKm,
+          walkToDestinationMin: walkToDest.durationMin,
+          walkGeometry: walkToDest.geometry,
           frequencyText: c.route.frequencyText ?? 'Every 15–25 min (PMPML schedule)',
         };
       }
       const walkKm = Math.max(
         0.1,
-        Math.round(haversineKm(c.dropStop, destinationCoords) * 1.25 * 10) / 10
+        Math.round(haversineKm(c.dropStop, destinationCoords) * 1.2 * 10) / 10
       );
       return {
         routeNumber: c.route.routeNumber,
         routeName: c.route.routeName,
         isMetroFeeder: Boolean(c.route.isMetroFeeder),
         boardingStopName: c.originStop.name,
+        boardingStopCoords: { lat: c.originStop.lat, lng: c.originStop.lng },
         boardingWalkMeters: c.originWalkMeters,
         dropStopName: c.dropStop.name,
         dropStopCoords: { lat: c.dropStop.lat, lng: c.dropStop.lng },
         stopsCount: c.stopsCount,
         busDistanceKm,
+        estimatedRideMin,
         estimatedFareInr: calculatePmpmlStageFare(busDistanceKm, false),
+        busRouteGeometry: busRouteGeometry.length >= 2 ? busRouteGeometry : undefined,
         walkToDestinationKm: walkKm,
         walkToDestinationMin: Math.max(1, Math.round((walkKm / 4.8) * 60)),
         frequencyText: c.route.frequencyText ?? 'Every 15–25 min (PMPML schedule)',
       };
     })
   );
+}
+
+interface GoogleTransitStep {
+  travelMode?: string;
+  distanceMeters?: number;
+  staticDuration?: string;
+  polyline?: { encodedPolyline?: string };
+  startLocation?: { latLng?: { latitude?: number; longitude?: number } };
+  endLocation?: { latLng?: { latitude?: number; longitude?: number } };
+  transitDetails?: {
+    stopDetails?: {
+      departureStop?: { name?: string; location?: { latLng?: { latitude?: number; longitude?: number } } };
+      arrivalStop?: { name?: string; location?: { latLng?: { latitude?: number; longitude?: number } } };
+    };
+    transitLine?: {
+      name?: string;
+      nameShort?: string;
+      vehicle?: { type?: string };
+    };
+    stopCount?: number;
+  };
+}
+
+interface GoogleTransitRoutesResponse {
+  routes?: Array<{
+    distanceMeters?: number;
+    duration?: string;
+    legs?: Array<{
+      steps?: GoogleTransitStep[];
+    }>;
+  }>;
+}
+
+async function fetchGoogleTransitBusItinerary(
+  origin: LatLng,
+  destination: LatLng
+): Promise<DirectBusItinerary | null> {
+  const googleKey = process.env.GOOGLE_MAPS_API_KEY || process.env.VITE_GOOGLE_MAPS_API_KEY;
+  if (!googleKey || Date.now() < googleRoutesHaltedUntilMs) return null;
+
+  try {
+    const res = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': googleKey,
+        'X-Goog-FieldMask':
+          'routes.distanceMeters,routes.duration,routes.legs.steps.travelMode,routes.legs.steps.distanceMeters,routes.legs.steps.staticDuration,routes.legs.steps.polyline.encodedPolyline,routes.legs.steps.transitDetails',
+      },
+      body: JSON.stringify({
+        origin: { location: { latLng: { latitude: origin.lat, longitude: origin.lng } } },
+        destination: { location: { latLng: { latitude: destination.lat, longitude: destination.lng } } },
+        travelMode: 'TRANSIT',
+        transitPreferences: {
+          allowedTravelModes: ['BUS'],
+          routingPreference: 'FEWER_TRANSFERS',
+        },
+        computeAlternativeRoutes: false,
+      }),
+      signal: AbortSignal.timeout(4500),
+    });
+
+    if (res.status === 429 || res.status === 403 || res.status === 400) {
+      googleRoutesHaltedUntilMs = Date.now() + 5 * 60_000;
+      return null;
+    }
+    if (!res.ok) return null;
+
+    const data = (await res.json()) as GoogleTransitRoutesResponse;
+    const route = data.routes?.[0];
+    const steps = route?.legs?.[0]?.steps ?? [];
+    const transitSteps = steps.filter((s) => s.travelMode === 'TRANSIT' && s.transitDetails);
+    if (transitSteps.length === 0 || transitSteps.length > 2) return null;
+
+    const legs: DirectBusLeg[] = [];
+    for (const step of transitSteps) {
+      const td = step.transitDetails;
+      const dep = td?.stopDetails?.departureStop;
+      const arr = td?.stopDetails?.arrivalStop;
+      const depLat = dep?.location?.latLng?.latitude;
+      const depLng = dep?.location?.latLng?.longitude;
+      const arrLat = arr?.location?.latLng?.latitude;
+      const arrLng = arr?.location?.latLng?.longitude;
+      if (
+        typeof depLat !== 'number' ||
+        typeof depLng !== 'number' ||
+        typeof arrLat !== 'number' ||
+        typeof arrLng !== 'number'
+      ) {
+        continue;
+      }
+      const distKm = Math.max(0.6, Math.round(((step.distanceMeters ?? 2000) / 1000) * 10) / 10);
+      const sec = parseInt(String(step.staticDuration || '600').replace('s', ''), 10) || 600;
+      const routeNum = (td?.transitLine?.nameShort || td?.transitLine?.name || 'PMPML').trim();
+      const decoded = step.polyline?.encodedPolyline
+        ? decodeGoogleEncodedPolyline(step.polyline.encodedPolyline)
+        : undefined;
+      legs.push({
+        routeNumber: routeNum,
+        routeName: td?.transitLine?.name || `PMPML ${routeNum}`,
+        isMetroFeeder: /^MS-|^M\d/i.test(routeNum),
+        boardingStopName: dep?.name || 'Boarding Stop',
+        boardingStopCoords: { lat: depLat, lng: depLng },
+        dropStopName: arr?.name || 'Drop Stop',
+        dropStopCoords: { lat: arrLat, lng: arrLng },
+        stopsCount: Math.max(1, td?.stopCount ?? 4),
+        busDistanceKm: distKm,
+        estimatedRideMin: Math.max(4, Math.round(sec / 60)),
+        estimatedFareInr: calculatePmpmlStageFare(distKm, false),
+        frequencyText: 'Live PMPML schedule',
+        routeGeometry: decoded && decoded.length >= 2 ? decoded : undefined,
+      });
+    }
+
+    if (legs.length === 0) return null;
+
+    const firstWalkStep = steps[0]?.travelMode === 'WALK' ? steps[0] : null;
+    const lastWalkStep = steps[steps.length - 1]?.travelMode === 'WALK' ? steps[steps.length - 1] : null;
+    const walkToKm = Math.round(((firstWalkStep?.distanceMeters ?? 200) / 1000) * 100) / 100;
+    const walkFromKm = Math.round(((lastWalkStep?.distanceMeters ?? 200) / 1000) * 100) / 100;
+    const totalSec = parseInt(String(route?.duration || '1200').replace('s', ''), 10) || 1200;
+    const totalFareInr = legs.reduce((acc, l) => acc + l.estimatedFareInr, 0);
+    const kind = legs.length === 1 ? 'direct' : 'one_transfer';
+
+    return {
+      kind,
+      headline:
+        kind === 'direct'
+          ? `Direct PMPML ${legs[0].routeNumber} · ₹${totalFareInr}`
+          : `PMPML ${legs[0].routeNumber} → ${legs[1].routeNumber} · ₹${totalFareInr}`,
+      legs,
+      transferStopName: kind === 'one_transfer' ? legs[0].dropStopName : undefined,
+      transferStopCoords: kind === 'one_transfer' ? legs[0].dropStopCoords : undefined,
+      transferWaitMin: kind === 'one_transfer' ? 6 : undefined,
+      walkToFirstStopKm: walkToKm,
+      walkToFirstStopMin: Math.max(1, Math.round((walkToKm / 4.8) * 60)),
+      walkToFirstStopGeometry: firstWalkStep?.polyline?.encodedPolyline
+        ? decodeGoogleEncodedPolyline(firstWalkStep.polyline.encodedPolyline)
+        : undefined,
+      walkFromLastStopKm: walkFromKm,
+      walkFromLastStopMin: Math.max(1, Math.round((walkFromKm / 4.8) * 60)),
+      walkFromLastStopGeometry: lastWalkStep?.polyline?.encodedPolyline
+        ? decodeGoogleEncodedPolyline(lastWalkStep.polyline.encodedPolyline)
+        : undefined,
+      totalFareInr,
+      totalDurationMin: Math.max(6, Math.round(totalSec / 60)),
+      totalDistanceKm: Math.round(((route?.distanceMeters ?? 3000) / 1000) * 10) / 10,
+      source: 'google_transit',
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Finds both Direct (single-bus) AND 1-Transfer PMPML bus itineraries from origin → destination.
+ * Runs in parallel with Metro on every trip so riders are never forced into Metro when a ₹10–₹20 bus works better.
+ */
+async function findDirectAndTransferPmpmlBuses(
+  originCoords: LatLng,
+  destinationCoords: LatLng,
+  index: PmpmlGtfsIndex
+): Promise<DirectBusItinerary[]> {
+  const itineraries: DirectBusItinerary[] = [];
+  const straightKm = haversineKm(originCoords, destinationCoords);
+
+  // 1. Direct single-bus GTFS spatial match
+  let directRaw = searchDirectGtfsRoutes(originCoords, destinationCoords, index, 0.75, 0.75);
+  if (directRaw.length === 0) {
+    directRaw = searchDirectGtfsRoutes(originCoords, destinationCoords, index, 1.1, 1.1);
+  }
+
+  const topDirect = directRaw.slice(0, 4);
+  if (topDirect.length > 0) {
+    const enrichedDirect = await enrichBusCandidates(
+      topDirect,
+      originCoords,
+      destinationCoords,
+      index,
+      2
+    );
+    for (const m of enrichedDirect) {
+      const walkToKm = Math.round((m.boardingWalkMeters / 1000) * 100) / 100;
+      const walkToMin = Math.max(1, Math.round((walkToKm / 4.8) * 60));
+      const rideMin = m.estimatedRideMin ?? Math.max(5, Math.round((m.busDistanceKm / 18) * 60));
+      const totalMin = walkToMin + 4 + rideMin + m.walkToDestinationMin;
+      const totalKm = Math.round((walkToKm + m.busDistanceKm + m.walkToDestinationKm) * 10) / 10;
+
+      itineraries.push({
+        kind: 'direct',
+        headline: `Direct PMPML ${m.routeNumber} · ₹${m.estimatedFareInr}`,
+        legs: [
+          {
+            routeNumber: m.routeNumber,
+            routeName: m.routeName,
+            isAc: m.isAc,
+            isMetroFeeder: m.isMetroFeeder,
+            boardingStopName: m.boardingStopName,
+            boardingStopCoords: m.boardingStopCoords ?? originCoords,
+            dropStopName: m.dropStopName,
+            dropStopCoords: m.dropStopCoords,
+            stopsCount: m.stopsCount,
+            busDistanceKm: m.busDistanceKm,
+            estimatedRideMin: rideMin,
+            estimatedFareInr: m.estimatedFareInr,
+            frequencyText: m.frequencyText,
+            routeGeometry: m.busRouteGeometry,
+          },
+        ],
+        walkToFirstStopKm: walkToKm,
+        walkToFirstStopMin: walkToMin,
+        walkToFirstStopGeometry: m.boardingWalkGeometry,
+        walkFromLastStopKm: m.walkToDestinationKm,
+        walkFromLastStopMin: m.walkToDestinationMin,
+        walkFromLastStopGeometry: m.walkGeometry,
+        totalFareInr: m.estimatedFareInr,
+        totalDurationMin: totalMin,
+        totalDistanceKm: totalKm,
+        source: 'pmpml_gtfs',
+      });
+    }
+  }
+
+  // 2. 1-Transfer PMPML bus hub matcher (when fewer than 2 direct buses cover the trip & trip > 2.2 km)
+  if (itineraries.length < 2 && straightKm >= 2.0 && index.routes.length > 0) {
+    const originStopDist = new Map<string, number>();
+    const destStopDist = new Map<string, number>();
+    for (const stop of Object.values(index.stops)) {
+      const oKm = haversineKm(originCoords, stop);
+      if (oKm <= 0.75) originStopDist.set(stop.id, oKm);
+      const dKm = haversineKm(destinationCoords, stop);
+      if (dKm <= 0.75) destStopDist.set(stop.id, dKm);
+    }
+
+    if (originStopDist.size > 0 && destStopDist.size > 0) {
+      // Collect routes serving origin (with earliest matching stop idx) and destination (with latest matching stop idx)
+      const originRoutes: Array<{ route: PmpmlRouteRecord; oIdx: number; oWalkKm: number }> = [];
+      const destRoutesByStop = new Map<
+        string,
+        Array<{ route: PmpmlRouteRecord; tIdx: number; dIdx: number; dWalkKm: number }>
+      >();
+
+      for (const route of index.routes) {
+        let bestOIdx = -1;
+        let bestOWalk = Infinity;
+        let bestDIdx = -1;
+        let bestDWalk = Infinity;
+
+        for (let i = 0; i < route.stopIds.length; i += 1) {
+          const sid = route.stopIds[i];
+          const ow = originStopDist.get(sid);
+          if (ow !== undefined && ow < bestOWalk) {
+            bestOWalk = ow;
+            bestOIdx = i;
+          }
+          const dw = destStopDist.get(sid);
+          if (dw !== undefined && dw < bestDWalk) {
+            bestDWalk = dw;
+            bestDIdx = i;
+          }
+        }
+
+        if (bestOIdx !== -1 && bestOIdx < route.stopIds.length - 1) {
+          originRoutes.push({ route, oIdx: bestOIdx, oWalkKm: bestOWalk });
+        }
+        if (bestDIdx > 0) {
+          for (let t = 0; t < bestDIdx; t += 1) {
+            const sid = route.stopIds[t];
+            let arr = destRoutesByStop.get(sid);
+            if (!arr) {
+              arr = [];
+              destRoutesByStop.set(sid, arr);
+            }
+            if (arr.length < 6) {
+              arr.push({ route, tIdx: t, dIdx: bestDIdx, dWalkKm: bestDWalk });
+            }
+          }
+        }
+      }
+
+      interface TransferCandidate {
+        r1: PmpmlRouteRecord;
+        oIdx: number;
+        t1Idx: number;
+        oWalkKm: number;
+        r2: PmpmlRouteRecord;
+        t2Idx: number;
+        dIdx: number;
+        dWalkKm: number;
+        transferStop: PmpmlStop;
+        totalBusKm: number;
+        score: number;
+      }
+
+      const bestTransferByPair = new Map<string, TransferCandidate>();
+      const maxAllowedBusKm = Math.max(5, straightKm * 2.1 + 1.5);
+
+      for (const orItem of originRoutes.slice(0, 60)) {
+        for (let t1 = orItem.oIdx + 1; t1 < orItem.route.stopIds.length; t1 += 1) {
+          const transferStopId = orItem.route.stopIds[t1];
+          const secondLegs = destRoutesByStop.get(transferStopId);
+          if (!secondLegs) continue;
+          const transferStop = index.stops[transferStopId];
+          const originStop = index.stops[orItem.route.stopIds[orItem.oIdx]];
+          if (!transferStop || !originStop) continue;
+
+          for (const sl of secondLegs) {
+            if (sl.route.routeNumber.toUpperCase() === orItem.route.routeNumber.toUpperCase()) continue;
+            const dropStop = index.stops[sl.route.stopIds[sl.dIdx]];
+            if (!dropStop) continue;
+
+            const leg1Km = haversineKm(originStop, transferStop) * 1.25;
+            const leg2Km = haversineKm(transferStop, dropStop) * 1.25;
+            if (leg1Km < 0.4 || leg2Km < 0.4) continue;
+            const totalBusKm = leg1Km + leg2Km;
+            if (totalBusKm > maxAllowedBusKm) continue;
+
+            const score = totalBusKm + (orItem.oWalkKm + sl.dWalkKm) * 4;
+            const pairKey = `${orItem.route.routeNumber.toUpperCase()}->${sl.route.routeNumber.toUpperCase()}`;
+            const existing = bestTransferByPair.get(pairKey);
+            if (!existing || score < existing.score) {
+              bestTransferByPair.set(pairKey, {
+                r1: orItem.route,
+                oIdx: orItem.oIdx,
+                t1Idx: t1,
+                oWalkKm: orItem.oWalkKm,
+                r2: sl.route,
+                t2Idx: sl.tIdx,
+                dIdx: sl.dIdx,
+                dWalkKm: sl.dWalkKm,
+                transferStop,
+                totalBusKm,
+                score,
+              });
+            }
+          }
+        }
+      }
+
+      const topTransfers = [...bestTransferByPair.values()]
+        .sort((a, b) => a.score - b.score)
+        .slice(0, 2);
+
+      for (const tr of topTransfers) {
+        const oStop = index.stops[tr.r1.stopIds[tr.oIdx]];
+        const dStop = index.stops[tr.r2.stopIds[tr.dIdx]];
+        if (!oStop || !dStop) continue;
+
+        const leg1Km = Math.max(0.8, Math.round(haversineKm(oStop, tr.transferStop) * 1.25 * 10) / 10);
+        const leg2Km = Math.max(0.8, Math.round(haversineKm(tr.transferStop, dStop) * 1.25 * 10) / 10);
+        const leg1Stops = Math.max(1, tr.t1Idx - tr.oIdx);
+        const leg2Stops = Math.max(1, tr.dIdx - tr.t2Idx);
+        const leg1Min = Math.max(4, Math.round((leg1Km / 18) * 60 + leg1Stops * 0.4));
+        const leg2Min = Math.max(4, Math.round((leg2Km / 18) * 60 + leg2Stops * 0.4));
+        const leg1Fare = calculatePmpmlStageFare(leg1Km, false);
+        const leg2Fare = calculatePmpmlStageFare(leg2Km, false);
+        const totalFareInr = leg1Fare + leg2Fare;
+
+        const [walkStart, walkEnd] = await Promise.all([
+          getRoutedDistance(originCoords, oStop, 'walking'),
+          getRoutedDistance(dStop, destinationCoords, 'walking'),
+        ]);
+
+        itineraries.push({
+          kind: 'one_transfer',
+          headline: `Bus ${tr.r1.routeNumber} → ${tr.r2.routeNumber} via ${tr.transferStop.name} · ₹${totalFareInr}`,
+          legs: [
+            {
+              routeNumber: tr.r1.routeNumber,
+              routeName: tr.r1.routeName,
+              isMetroFeeder: Boolean(tr.r1.isMetroFeeder),
+              boardingStopName: oStop.name,
+              boardingStopCoords: { lat: oStop.lat, lng: oStop.lng },
+              dropStopName: tr.transferStop.name,
+              dropStopCoords: { lat: tr.transferStop.lat, lng: tr.transferStop.lng },
+              stopsCount: leg1Stops,
+              busDistanceKm: leg1Km,
+              estimatedRideMin: leg1Min,
+              estimatedFareInr: leg1Fare,
+              frequencyText: tr.r1.frequencyText ?? 'Every 15–20 min',
+              routeGeometry: extractBusLegGeometry(tr.r1, tr.oIdx, tr.t1Idx, index),
+            },
+            {
+              routeNumber: tr.r2.routeNumber,
+              routeName: tr.r2.routeName,
+              isMetroFeeder: Boolean(tr.r2.isMetroFeeder),
+              boardingStopName: tr.transferStop.name,
+              boardingStopCoords: { lat: tr.transferStop.lat, lng: tr.transferStop.lng },
+              dropStopName: dStop.name,
+              dropStopCoords: { lat: dStop.lat, lng: dStop.lng },
+              stopsCount: leg2Stops,
+              busDistanceKm: leg2Km,
+              estimatedRideMin: leg2Min,
+              estimatedFareInr: leg2Fare,
+              frequencyText: tr.r2.frequencyText ?? 'Every 15–20 min',
+              routeGeometry: extractBusLegGeometry(tr.r2, tr.t2Idx, tr.dIdx, index),
+            },
+          ],
+          transferStopName: tr.transferStop.name,
+          transferStopCoords: { lat: tr.transferStop.lat, lng: tr.transferStop.lng },
+          transferWaitMin: 6,
+          walkToFirstStopKm: walkStart.distanceKm,
+          walkToFirstStopMin: walkStart.durationMin,
+          walkToFirstStopGeometry: walkStart.geometry,
+          walkFromLastStopKm: walkEnd.distanceKm,
+          walkFromLastStopMin: walkEnd.durationMin,
+          walkFromLastStopGeometry: walkEnd.geometry,
+          totalFareInr,
+          totalDurationMin: walkStart.durationMin + 4 + leg1Min + 6 + leg2Min + walkEnd.durationMin,
+          totalDistanceKm: Math.round((walkStart.distanceKm + leg1Km + leg2Km + walkEnd.distanceKm) * 10) / 10,
+          source: 'pmpml_gtfs',
+        });
+      }
+    }
+  }
+
+  // 3. Optional Google Routes API v2 TRANSIT (BUS) enrichment if GTFS had no direct bus
+  if (!itineraries.some((it) => it.kind === 'direct')) {
+    const googleTransitBus = await fetchGoogleTransitBusItinerary(originCoords, destinationCoords);
+    if (googleTransitBus) {
+      itineraries.unshift(googleTransitBus);
+    }
+  }
+
+  // Sort: direct buses first (by totalDurationMin), then 1-transfer buses
+  return itineraries
+    .sort((a, b) => {
+      if (a.kind !== b.kind) return a.kind === 'direct' ? -1 : 1;
+      return a.totalDurationMin - b.totalDurationMin;
+    })
+    .slice(0, 5);
 }
 
 async function findConnectingPmpmlBuses(
@@ -1913,7 +2568,7 @@ async function findConnectingPmpmlBuses(
 
   const matches: PmpmlBusMatch[] =
     rawCandidates.length > 0
-      ? await enrichBusCandidates(rawCandidates, destinationCoords, 3)
+      ? await enrichBusCandidates(rawCandidates, boardingPoint, destinationCoords, index, 3)
       : [];
 
   if (alightingStation && cachedBundledFeeders?.length) {
@@ -1946,11 +2601,13 @@ async function findConnectingPmpmlBuses(
         routeName: `${feeder.origin} → ${feeder.destination}`,
         isMetroFeeder: true,
         boardingStopName: feeder.boardingPoint,
+        boardingStopCoords: boardingPoint,
         boardingWalkMeters: 80,
         dropStopName: feeder.destination.split('&')[0].trim(),
         dropStopCoords: destinationCoords,
         stopsCount: 4,
         busDistanceKm,
+        estimatedRideMin: Math.max(5, Math.round((busDistanceKm / 18) * 60)),
         estimatedFareInr: calculatePmpmlStageFare(busDistanceKm, false),
         walkToDestinationKm: estWalkKm,
         walkToDestinationMin: Math.max(2, Math.round((estWalkKm / 4.8) * 60)),
@@ -2134,38 +2791,73 @@ export async function planDoorToDoorTrip(
 
   const destCoords: LatLng = { lat: destGeo.lat, lng: destGeo.lng };
 
-  // 3. Nearest Open Metro Stations (Origin & Destination) + Closed-Station Redirects
+  // 3. Nearest Open Metro Stations (Origin & Destination) + Parallel Direct Bus / Direct Walk & Auto
   const originMetro = findNearestStations(originCoords, stations);
   const destMetro = findNearestStations(destCoords, stations);
   const directStraightKm = haversineKm(originCoords, destCoords);
 
-  // 4. Short-Trip Guard: skip Metro if destination is <= 2.5 km away or same station
+  const [directWalk, directDrive, directBusItineraries] = await Promise.all([
+    getPedestrianWalkLeg(originCoords, destCoords),
+    getRoutedDistance(originCoords, destCoords, 'driving'),
+    findDirectAndTransferPmpmlBuses(originCoords, destCoords, pmpmlIndex),
+  ]);
+
+  const directAutoOption = calculatePuneAutoFare(directDrive.distanceKm, {
+    durationMin: directDrive.durationMin,
+    currentTimeIST: nowIST,
+    luggageCount: input.luggageCount,
+    distanceSource: directDrive.source,
+    routeGeometry: directDrive.geometry,
+  });
+
+  const directAutoWalkOption = {
+    walk: directWalk,
+    auto: directAutoOption,
+    preferWalk: directWalk.distanceKm <= 1.2 && !directAutoOption.isNightWindow,
+  };
+
+  const directBusOption = {
+    available: directBusItineraries.length > 0,
+    itineraries: directBusItineraries,
+    note:
+      directBusItineraries.length > 0
+        ? directBusItineraries[0].kind === 'direct'
+          ? `Direct PMPML bus ${directBusItineraries[0].legs[0].routeNumber} (~₹${directBusItineraries[0].totalFareInr}, ~${directBusItineraries[0].totalDurationMin} min) goes straight to your destination without Metro.`
+          : `1-transfer PMPML bus (${directBusItineraries[0].legs.map((l) => l.routeNumber).join(' → ')}, ~₹${directBusItineraries[0].totalFareInr}) connects your route via ${directBusItineraries[0].transferStopName}.`
+        : 'No direct or 1-transfer PMPML bus matched your exact stops in the local GTFS index.',
+  };
+
+  // 4. Short-Trip Guard (Confirmed Rule): skip Metro under 1.5 km OR same nearest station
   if (
-    directStraightKm <= 2.5 ||
+    directStraightKm <= 1.5 ||
+    directWalk.distanceKm <= 1.5 ||
     originMetro.openStation.id === destMetro.openStation.id
   ) {
-    const [directDrive, directBuses] = await Promise.all([
-      getRoutedDistance(originCoords, destCoords, 'driving'),
-      findConnectingPmpmlBuses(originCoords, destCoords, pmpmlIndex, undefined, destGeo.name),
-    ]);
+    const directBuses = await findConnectingPmpmlBuses(
+      originCoords,
+      destCoords,
+      pmpmlIndex,
+      undefined,
+      destGeo.name
+    );
 
-    const autoOption = calculatePuneAutoFare(directDrive.distanceKm, {
-      durationMin: directDrive.durationMin,
-      currentTimeIST: nowIST,
-      luggageCount: input.luggageCount,
-      distanceSource: directDrive.source,
-      routeGeometry: directDrive.geometry,
-    });
-
-    const directWalkMin = Math.max(2, Math.round((directDrive.distanceKm / 4.8) * 60));
     const directModeRec = buildModeRecommendation({
-      distanceKm: directDrive.distanceKm,
-      walkMin: directWalkMin,
+      distanceKm: directWalk.distanceKm,
+      walkMin: directWalk.durationMin,
       buses: directBuses,
-      autoOption,
+      autoOption: directAutoOption,
       liveExitWarnings: input.activeAlerts ?? [],
-      isNightWindow: autoOption.isNightWindow,
+      isNightWindow: directAutoOption.isNightWindow,
     });
+
+    const topDirectBus = directBusItineraries[0] ?? null;
+    const recommendedTopMode: TopRouteMode = directAutoWalkOption.preferWalk
+      ? 'auto_walk'
+      : topDirectBus &&
+          topDirectBus.kind === 'direct' &&
+          topDirectBus.walkToFirstStopKm + topDirectBus.walkFromLastStopKm <= 1.0
+        ? 'direct_bus'
+        : 'auto_walk';
 
     return {
       status: 'ok',
@@ -2173,25 +2865,27 @@ export async function planDoorToDoorTrip(
       destination: { name: destGeo.name, coords: destCoords, source: destGeo.source },
       skipMetro: true,
       skipMetroReason:
-        directStraightKm <= 2.5
-          ? `Your destination is only ~${directDrive.distanceKm} km away — taking a direct auto or PMPML bus is faster than boarding the Metro.`
-          : `Both your start point and destination share the same nearest Metro station (${originMetro.openStation.name}), so travel directly by PMPML bus or auto.`,
+        directWalk.distanceKm <= 1.5 || directStraightKm <= 1.5
+          ? `Only ~${directWalk.distanceMeters < 1000 ? `${directWalk.distanceMeters} m` : `${directWalk.distanceKm} km`} away — walking or a direct bus/auto is much faster than taking the Metro.`
+          : `Both your start point and destination share the same nearest Metro station (${originMetro.openStation.name}), so a direct PMPML bus, walk, or auto is best.`,
+      recommendedTopMode,
+      lastMileWalk: directWalk,
       pmpmlOption: {
         available: directBuses.length > 0,
         matches: directBuses,
         note:
           directBuses.length > 0
             ? `Found ${directBuses.length} direct PMPML bus route(s): ${directBuses.map((b) => b.routeNumber).join(', ')}.`
-            : 'No single direct PMPML route matched in local GTFS near your exact coordinates; auto-rickshaw or walking is best.',
+            : 'No single direct PMPML route matched near your exact coordinates; walking or auto-rickshaw is best.',
       },
-      autoOption,
+      directBusOption,
+      directAutoWalkOption,
+      autoOption: directAutoOption,
       modeRecommendation: directModeRec,
     };
   }
 
-  // 5. Full Multimodal Trip: First Mile + Metro Leg + Best Exit + Last Mile (PMPML & Auto)
-  // Pass 2 optimization: if 1st-nearest open Metro has no direct Pass-1 bus AND 2nd-nearest open Metro
-  // (within +2.5 km of destination and not equal to origin station) DOES have a direct Pass-1 bus, prefer 2nd-nearest!
+  // 5. Full Multimodal Trip: First Mile + Metro Leg + Best Exit + True Pedestrian Last Mile
   let chosenDestStation = destMetro.openStation;
   let exitDecision = selectBestExit(
     chosenDestStation,
@@ -2199,34 +2893,38 @@ export async function planDoorToDoorTrip(
     input.activeAlerts ?? []
   );
 
-  const primaryDirectCheck = searchDirectGtfsRoutes(
-    exitDecision.recommendedExit.coords,
-    destCoords,
-    pmpmlIndex,
-    0.6,
-    1.2
-  );
-  if (primaryDirectCheck.length === 0 && destMetro.openCandidates.length > 1) {
-    const altCandidate = destMetro.openCandidates[1];
-    if (
-      altCandidate.station.id !== originMetro.openStation.id &&
-      altCandidate.distKm - destMetro.openDistKm <= 2.5
-    ) {
-      const altExitDecision = selectBestExit(
-        altCandidate.station,
-        destCoords,
-        input.activeAlerts ?? []
-      );
-      const altDirectCheck = searchDirectGtfsRoutes(
-        altExitDecision.recommendedExit.coords,
-        destCoords,
-        pmpmlIndex,
-        0.6,
-        1.2
-      );
-      if (altDirectCheck.length > 0) {
-        chosenDestStation = altCandidate.station;
-        exitDecision = altExitDecision;
+  // Only consider switching to 2nd-nearest station if destination is NOT right beside the 1st-nearest station (> 350 m)
+  const nearFirstDestStation = haversineKm(chosenDestStation, destCoords) <= 0.35;
+  if (!nearFirstDestStation) {
+    const primaryDirectCheck = searchDirectGtfsRoutes(
+      exitDecision.recommendedExit.coords,
+      destCoords,
+      pmpmlIndex,
+      0.6,
+      1.2
+    );
+    if (primaryDirectCheck.length === 0 && destMetro.openCandidates.length > 1) {
+      const altCandidate = destMetro.openCandidates[1];
+      if (
+        altCandidate.station.id !== originMetro.openStation.id &&
+        altCandidate.distKm - destMetro.openDistKm <= 2.5
+      ) {
+        const altExitDecision = selectBestExit(
+          altCandidate.station,
+          destCoords,
+          input.activeAlerts ?? []
+        );
+        const altDirectCheck = searchDirectGtfsRoutes(
+          altExitDecision.recommendedExit.coords,
+          destCoords,
+          pmpmlIndex,
+          0.6,
+          1.2
+        );
+        if (altDirectCheck.length > 0) {
+          chosenDestStation = altCandidate.station;
+          exitDecision = altExitDecision;
+        }
       }
     }
   }
@@ -2243,23 +2941,58 @@ export async function planDoorToDoorTrip(
     nowIST
   );
 
+  // Compute TRUE pedestrian walking legs first (fixes Garware College 700m car loop -> ~50m stairs walk!)
+  const [firstMileWalk, lastMileWalk] = await Promise.all([
+    getPedestrianWalkLeg(originCoords, originMetro.openStation, {
+      stationCenter: originMetro.openStation,
+      stationName: originMetro.openStation.name,
+    }),
+    getPedestrianWalkLeg(exitDecision.recommendedExit.coords, destCoords, {
+      stationCenter: chosenDestStation,
+      stationName: chosenDestStation.name,
+      exitLabel: exitDecision.recommendedExit.label,
+      hasLift: exitDecision.recommendedExit.hasLift,
+    }),
+  ]);
+
+  // Only fetch driving/feeder-bus legs when distance exceeds the 350 m walk-only threshold
   const [firstMileDrive, firstMileBuses, lastMileDrive, pmpmlMatches] = await Promise.all([
-    getRoutedDistance(originCoords, originMetro.openStation, 'driving'),
-    findConnectingPmpmlBuses(
-      originCoords,
-      originMetro.openStation,
-      pmpmlIndex,
-      originMetro.openStation,
-      originMetro.openStation.name
-    ),
-    getRoutedDistance(exitDecision.recommendedExit.coords, destCoords, 'driving'),
-    findConnectingPmpmlBuses(
-      exitDecision.recommendedExit.coords,
-      destCoords,
-      pmpmlIndex,
-      chosenDestStation,
-      destGeo.name
-    ),
+    firstMileWalk.walkOnly
+      ? Promise.resolve({
+          distanceKm: firstMileWalk.distanceKm,
+          distanceMeters: firstMileWalk.distanceMeters,
+          durationMin: firstMileWalk.durationMin,
+          source: 'estimated_haversine' as const,
+          geometry: firstMileWalk.routeGeometry,
+        })
+      : getRoutedDistance(originCoords, originMetro.openStation, 'driving'),
+    firstMileWalk.walkOnly
+      ? Promise.resolve([] as PmpmlBusMatch[])
+      : findConnectingPmpmlBuses(
+          originCoords,
+          originMetro.openStation,
+          pmpmlIndex,
+          originMetro.openStation,
+          originMetro.openStation.name
+        ),
+    lastMileWalk.walkOnly
+      ? Promise.resolve({
+          distanceKm: lastMileWalk.distanceKm,
+          distanceMeters: lastMileWalk.distanceMeters,
+          durationMin: lastMileWalk.durationMin,
+          source: 'estimated_haversine' as const,
+          geometry: lastMileWalk.routeGeometry,
+        })
+      : getRoutedDistance(exitDecision.recommendedExit.coords, destCoords, 'driving'),
+    lastMileWalk.walkOnly
+      ? Promise.resolve([] as PmpmlBusMatch[])
+      : findConnectingPmpmlBuses(
+          exitDecision.recommendedExit.coords,
+          destCoords,
+          pmpmlIndex,
+          chosenDestStation,
+          destGeo.name
+        ),
   ]);
 
   const firstMileAuto = calculatePuneAutoFare(firstMileDrive.distanceKm, {
@@ -2274,32 +3007,66 @@ export async function planDoorToDoorTrip(
     routeGeometry: lastMileDrive.geometry,
   });
 
-  const leg1BusFare = firstMileBuses[0]?.estimatedFareInr ?? (firstMileDrive.distanceKm <= 0.8 ? 0 : 10);
-  const leg3BusFare = pmpmlMatches[0]?.estimatedFareInr ?? (lastMileDrive.distanceKm <= 0.8 ? 0 : 15);
-  const leg1AutoFare = firstMileDrive.distanceKm <= 0.8 ? 0 : firstMileAuto.finalFareInr;
-  const leg3AutoFare = lastMileDrive.distanceKm <= 0.8 ? 0 : lastMileAuto.finalFareInr;
+  const leg1BusFare = firstMileWalk.walkOnly
+    ? 0
+    : firstMileBuses[0]?.estimatedFareInr ?? (firstMileWalk.distanceKm <= 0.8 ? 0 : 10);
+  const leg3BusFare = lastMileWalk.walkOnly
+    ? 0
+    : pmpmlMatches[0]?.estimatedFareInr ?? (lastMileWalk.distanceKm <= 0.8 ? 0 : 15);
+  const leg1AutoFare = firstMileWalk.walkOnly || firstMileWalk.distanceKm <= 0.8 ? 0 : firstMileAuto.finalFareInr;
+  const leg3AutoFare = lastMileWalk.walkOnly || lastMileWalk.distanceKm <= 0.8 ? 0 : lastMileAuto.finalFareInr;
 
-  const lastMileWalkMin = Math.max(2, Math.round((lastMileDrive.distanceKm / 4.8) * 60));
-  const modeRecommendation = buildModeRecommendation({
-    distanceKm: lastMileDrive.distanceKm,
-    walkMin: lastMileWalkMin,
-    buses: pmpmlMatches,
-    autoOption: lastMileAuto,
-    liveExitWarnings: exitDecision.liveExitWarnings,
-    isNightWindow: lastMileAuto.isNightWindow,
-  });
+  const modeRecommendation: TravelModeRecommendation = lastMileWalk.walkOnly
+    ? {
+        recommendedMode: 'walk',
+        headline: `Just walk ${lastMileWalk.distanceMeters} m (~${lastMileWalk.durationMin} min)`,
+        reason:
+          lastMileWalk.guidanceNote ||
+          `${destGeo.name} is right outside ${chosenDestStation.name} (${exitDecision.recommendedExit.label}) — just take the lift or stairs down and walk ${lastMileWalk.distanceMeters} m.`,
+        walkSummary: `${lastMileWalk.distanceMeters} m (~${lastMileWalk.durationMin} min · Free)`,
+        busSummary: 'No bus needed — right outside station',
+        autoSummary: 'No auto needed — right outside station',
+      }
+    : buildModeRecommendation({
+        distanceKm: lastMileWalk.distanceKm,
+        walkMin: lastMileWalk.durationMin,
+        buses: pmpmlMatches,
+        autoOption: lastMileAuto,
+        liveExitWarnings: exitDecision.liveExitWarnings,
+        isNightWindow: lastMileAuto.isNightWindow,
+      });
+
+  // Smart default top tab: promote Direct Bus when a direct single bus is cheaper and avoids long Metro first/last-mile detours
+  const metroTotalMin =
+    firstMileWalk.durationMin +
+    metroDetails.estimatedRideMin +
+    (lastMileWalk.walkOnly ? lastMileWalk.durationMin : Math.min(lastMileWalk.durationMin, lastMileAuto.durationMin));
+  const metroBaseTotalFare = metroDetails.estimatedMetroFareInr + leg1BusFare + leg3BusFare;
+  const topDirectBus = directBusItineraries[0] ?? null;
+  const directBusBeatsMetro = Boolean(
+    topDirectBus &&
+      topDirectBus.kind === 'direct' &&
+      topDirectBus.walkToFirstStopKm + topDirectBus.walkFromLastStopKm <= 1.1 &&
+      ((firstMileWalk.distanceKm >= 1.2 && topDirectBus.totalFareInr <= metroBaseTotalFare) ||
+        (topDirectBus.totalDurationMin <= metroTotalMin + 4 && topDirectBus.totalFareInr < metroBaseTotalFare))
+  );
+  const recommendedTopMode: TopRouteMode = directBusBeatsMetro ? 'direct_bus' : 'metro';
 
   return {
     status: 'ok',
     origin: { label: originLabel, coords: originCoords, source: originSource },
     destination: { name: destGeo.name, coords: destCoords, source: destGeo.source },
     skipMetro: false,
+    recommendedTopMode,
     firstMile: {
-      distanceKm: firstMileDrive.distanceKm,
-      walkMin: Math.max(2, Math.round((firstMileDrive.distanceKm / 4.8) * 60)),
-      estimatedAutoInr: firstMileAuto.finalFareInr,
+      distanceKm: firstMileWalk.walkOnly ? firstMileWalk.distanceKm : firstMileDrive.distanceKm,
+      distanceMeters: firstMileWalk.distanceMeters,
+      walkMin: firstMileWalk.durationMin,
+      walkOnly: firstMileWalk.walkOnly,
+      estimatedAutoInr: firstMileWalk.walkOnly ? 0 : firstMileAuto.finalFareInr,
       buses: firstMileBuses,
-      routeGeometry: firstMileDrive.geometry,
+      routeGeometry: firstMileWalk.walkOnly ? firstMileWalk.routeGeometry : firstMileDrive.geometry,
+      walkGeometry: firstMileWalk.routeGeometry,
     },
     metroLeg: {
       boardingStation: originMetro.openStation,
@@ -2310,14 +3077,18 @@ export async function planDoorToDoorTrip(
       liveExitWarnings: exitDecision.liveExitWarnings,
       alternateExitSuggestion: exitDecision.alternateExitSuggestion,
     },
+    lastMileWalk,
     pmpmlOption: {
-      available: pmpmlMatches.length > 0,
-      matches: pmpmlMatches,
-      note:
-        pmpmlMatches.length > 0
+      available: !lastMileWalk.walkOnly && pmpmlMatches.length > 0,
+      matches: lastMileWalk.walkOnly ? [] : pmpmlMatches,
+      note: lastMileWalk.walkOnly
+        ? lastMileWalk.guidanceNote || `Only ${lastMileWalk.distanceMeters} m from exit — walk directly.`
+        : pmpmlMatches.length > 0
           ? `Found ${pmpmlMatches.length} connecting PMPML bus route(s) (${pmpmlMatches.map((b) => b.routeNumber).join(', ')}) outside ${chosenDestStation.name} (${exitDecision.recommendedExit.label}).`
           : `No direct single-bus PMPML route matched from ${chosenDestStation.name} to ${destGeo.name} in the loaded GTFS index. Take an auto from ${exitDecision.recommendedExit.label}.`,
     },
+    directBusOption,
+    directAutoWalkOption,
     autoOption: lastMileAuto,
     modeRecommendation,
     combinedFares: {

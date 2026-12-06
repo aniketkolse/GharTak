@@ -44,6 +44,7 @@ export const LiveMap: React.FC = () => {
     geoStatus,
     requestLocation,
     activeDoorToDoorPlan,
+    latestTripResult,
     isTripNavigating,
     endActiveTrip,
     setPrefillPlanQuery,
@@ -494,6 +495,9 @@ export const LiveMap: React.FC = () => {
             setStationSheetOpen(true);
           }}
           doorToDoorPlan={activeDoorToDoorPlan}
+          selectedTopMode={latestTripResult?.preferredTopMode}
+          preferredLastMile={latestTripResult?.preferredLastMile}
+          selectedDirectBusIndex={latestTripResult?.selectedDirectBusIndex ?? 0}
           userLocation={
             userLocation
               ? { lat: userLocation.lat, lng: userLocation.lng }

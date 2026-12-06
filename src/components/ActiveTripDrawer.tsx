@@ -54,7 +54,7 @@ function getLineClasses(lineId: string | undefined) {
 
 interface NavStepItem {
   id: string;
-  kind: 'first-mile' | 'metro' | 'transfer' | 'exit' | 'final';
+  kind: 'first-mile' | 'metro' | 'bus' | 'transfer' | 'exit' | 'final';
   badge: string;
   title: string;
   subtitle: string;
@@ -74,7 +74,7 @@ function getStepCardTheme(step: NavStepItem) {
       accentText: lineColors.text,
     };
   }
-  if (step.kind === 'exit') {
+  if (step.kind === 'bus' || step.kind === 'exit') {
     return {
       surface: 'bg-[var(--green-soft)]/70 border-[var(--green)]/30',
       badge: 'bg-[var(--green)] text-[var(--white)]',
@@ -111,61 +111,136 @@ export const ActiveTripDrawer: React.FC = () => {
   const [speaking, setSpeaking] = useState(false);
 
   const plan = activeDoorToDoorPlan;
+  const selectedTopMode =
+    latestTripResult?.preferredTopMode ||
+    plan?.recommendedTopMode ||
+    (plan?.skipMetro ? 'auto_walk' : 'metro');
+  const selectedDirectBusIdx = latestTripResult?.selectedDirectBusIndex ?? 0;
   const preferredLastMile =
-    latestTripResult?.preferredLastMile ||
-    plan?.modeRecommendation?.recommendedMode ||
-    'auto';
+    plan?.lastMileWalk?.walkOnly
+      ? 'walk'
+      : latestTripResult?.preferredLastMile ||
+        plan?.modeRecommendation?.recommendedMode ||
+        'auto';
 
   useEffect(() => {
     setManualStepIdx(null);
-  }, [plan?.destination.name, plan?.origin.label]);
+  }, [plan?.destination.name, plan?.origin.label, selectedTopMode, selectedDirectBusIdx]);
 
   const steps = useMemo<NavStepItem[]>(() => {
     if (!plan || plan.status !== 'ok') return [];
     const list: NavStepItem[] = [];
     const metro = plan.metroLeg;
     const firstMile = plan.firstMile;
+    const lastMileWalk = plan.lastMileWalk;
+    const isLastMileWalkOnly = Boolean(lastMileWalk?.walkOnly);
     const allLastBuses = Array.from(new Set((plan.pmpmlOption?.matches ?? []).map((b) => b.routeNumber)));
     const firstBuses = Array.from(new Set((firstMile?.buses ?? []).map((b) => b.routeNumber)));
     const topLastBus = plan.pmpmlOption?.matches?.[0] ?? null;
 
-    if (plan.skipMetro || !metro) {
-      const directSubtitle =
-        preferredLastMile === 'walk'
-          ? `Walk ${formatDistance(plan.autoOption.distanceKm, { lang })}`
-          : preferredLastMile === 'bus' && topLastBus
-            ? `PMPML ${topLastBus.routeNumber} (~₹${topLastBus.estimatedFareInr})`
-            : `${formatDistance(plan.autoOption.distanceKm, { lang })} · Auto ~₹${plan.autoOption.finalFareInr}`;
+    // ── MODE A: DIRECT / 1-TRANSFER PMPML BUS ──────────────────────────
+    const directItins = plan.directBusOption?.itineraries ?? [];
+    const chosenBusItin = directItins[selectedDirectBusIdx] ?? directItins[0] ?? null;
+    if (selectedTopMode === 'direct_bus' && chosenBusItin && chosenBusItin.legs.length > 0) {
+      const leg1 = chosenBusItin.legs[0];
+      const leg2 = chosenBusItin.legs[1];
+      const lastLeg = leg2 ?? leg1;
+
       list.push({
-        id: 'direct',
+        id: 'bus-walk-start',
+        kind: 'first-mile',
+        badge: lang === 'mr' ? 'पायरी १' : lang === 'hi' ? 'चरण 1' : 'Step 1',
+        title: `Walk to ${leg1.boardingStopName}`,
+        subtitle: `${formatDistance(chosenBusItin.walkToFirstStopKm, { lang })} · ~${chosenBusItin.walkToFirstStopMin} min`,
+        targetCoords: leg1.boardingStopCoords,
+      });
+
+      list.push({
+        id: 'bus-leg-1',
+        kind: 'bus',
+        badge: `PMPML ${leg1.routeNumber}`,
+        title: `${leg1.boardingStopName} → ${leg1.dropStopName}`,
+        subtitle: `${leg1.stopsCount} stops · ~${leg1.estimatedRideMin} min · ₹${leg1.estimatedFareInr}`,
+        targetCoords: leg1.dropStopCoords,
+        busNumbers: [leg1.routeNumber],
+      });
+
+      if (chosenBusItin.kind === 'one_transfer' && leg2) {
+        list.push({
+          id: 'bus-switch',
+          kind: 'transfer',
+          badge: lang === 'mr' ? 'बस बदला' : lang === 'hi' ? 'बस बदलें' : 'Bus Switch',
+          title: `Switch at ${chosenBusItin.transferStopName || leg2.boardingStopName}`,
+          subtitle: `Board PMPML ${leg2.routeNumber} → ${leg2.dropStopName} (~₹${leg2.estimatedFareInr})`,
+          targetCoords: leg2.boardingStopCoords,
+          busNumbers: [leg2.routeNumber],
+        });
+      }
+
+      list.push({
+        id: 'bus-final',
         kind: 'final',
-        badge: lang === 'mr' ? 'थेट मार्ग' : lang === 'hi' ? 'सीधा मार्ग' : 'Direct',
+        badge: lang === 'mr' ? 'पोहोचा' : lang === 'hi' ? 'पहुंचें' : 'Arrive',
         title: plan.destination.name,
-        subtitle: directSubtitle,
+        subtitle: `Walk ${formatDistance(chosenBusItin.walkFromLastStopKm, { lang })} (~${chosenBusItin.walkFromLastStopMin} min) from ${lastLeg.dropStopName}`,
         targetCoords: plan.destination.coords,
-        busNumbers: allLastBuses,
-        autoFareInr: plan.autoOption.finalFareInr,
       });
       return list;
     }
 
+    // ── MODE B: DIRECT AUTO / WALK (or Metro Skipped <1.5km) ───────────
+    if (selectedTopMode === 'auto_walk' || plan.skipMetro || !metro) {
+      const directOpt = plan.directAutoWalkOption;
+      const preferWalk = Boolean(directOpt?.preferWalk);
+      const walkKm = directOpt?.walk.distanceKm ?? plan.autoOption.distanceKm;
+      const walkMin = directOpt?.walk.durationMin ?? Math.max(2, Math.round(walkKm * 12));
+      const autoKm = directOpt?.auto.distanceKm ?? plan.autoOption.distanceKm;
+      const autoFare = directOpt?.auto.finalFareInr ?? plan.autoOption.finalFareInr;
+
+      const directSubtitle = preferWalk
+        ? `Walk ${formatDistance(walkKm, { lang })} · ~${walkMin} min (Free)`
+        : `${formatDistance(autoKm, { lang })} · Fair Auto ~₹${autoFare}`;
+
+      list.push({
+        id: 'direct',
+        kind: 'final',
+        badge: preferWalk
+          ? lang === 'mr'
+            ? 'थेट चालत'
+            : lang === 'hi'
+              ? 'सीधा पैदल'
+              : 'Direct Walk'
+          : lang === 'mr'
+            ? 'थेट मार्ग'
+            : lang === 'hi'
+              ? 'सीधा मार्ग'
+              : 'Direct Auto',
+        title: plan.destination.name,
+        subtitle: directSubtitle,
+        targetCoords: plan.destination.coords,
+        autoFareInr: preferWalk ? undefined : autoFare,
+      });
+      return list;
+    }
+
+    // ── MODE C: METRO JOURNEY ──────────────────────────────────────────
     // 1. First mile to boarding station
-    const nearBoardingStation = Boolean(firstMile && firstMile.distanceKm <= 0.15);
+    const walkOnlyStart = Boolean(firstMile && (firstMile.walkOnly || firstMile.distanceKm <= 0.35));
     list.push({
       id: 'first-mile',
       kind: 'first-mile',
       badge: lang === 'mr' ? 'पायरी १' : lang === 'hi' ? 'चरण 1' : 'Step 1',
-      title: nearBoardingStation
+      title: walkOnlyStart
         ? `${metro.boardingStation.name} Metro`
         : `Reach ${metro.boardingStation.name} Metro`,
-      subtitle: nearBoardingStation
-        ? `Walk ~${firstMile?.walkMin ?? 2} min to gate`
+      subtitle: walkOnlyStart
+        ? `Walk ${formatDistance(firstMile?.distanceKm ?? 0.15, { lang })} (~${firstMile?.walkMin ?? 2} min) to gate`
         : firstMile
           ? `${formatDistance(firstMile.distanceKm, { lang })} · Walk ~${firstMile.walkMin}m`
           : `Head to ${metro.boardingStation.name}`,
       targetCoords: { lat: metro.boardingStation.lat, lng: metro.boardingStation.lng },
-      busNumbers: firstBuses,
-      autoFareInr: nearBoardingStation ? undefined : firstMile?.estimatedAutoInr,
+      busNumbers: walkOnlyStart ? undefined : firstBuses,
+      autoFareInr: walkOnlyStart ? undefined : firstMile?.estimatedAutoInr,
     });
 
     // 2. Metro ride
@@ -217,27 +292,42 @@ export const ActiveTripDrawer: React.FC = () => {
       targetCoords: metro.recommendedExit.coords,
     });
 
-    // 5. Final destination
-    const finalSubtitle =
-      preferredLastMile === 'walk'
-        ? `Walk ${formatDistance(plan.autoOption.distanceKm, { lang })}`
-        : preferredLastMile === 'bus' && topLastBus
-          ? `Bus ${topLastBus.routeNumber} (~₹${topLastBus.estimatedFareInr})`
-          : `${formatDistance(plan.autoOption.distanceKm, { lang })}`;
+    // 5. Final destination (clean Walk-Only <=350m without auto/bus clutter)
+    if (isLastMileWalkOnly) {
+      const exitWalkKm = lastMileWalk?.distanceKm ?? plan.autoOption.distanceKm;
+      const exitWalkMin = lastMileWalk?.durationMin ?? Math.max(1, Math.round(exitWalkKm * 12));
+      list.push({
+        id: 'final',
+        kind: 'final',
+        badge: lang === 'mr' ? 'चालत पोहोचा' : lang === 'hi' ? 'पैदल पहुंचें' : 'Walk from Exit',
+        title: plan.destination.name,
+        subtitle:
+          lastMileWalk?.guidanceNote ||
+          `Walk ${formatDistance(exitWalkKm, { lang })} (~${exitWalkMin} min) from station exit`,
+        targetCoords: plan.destination.coords,
+      });
+    } else {
+      const finalSubtitle =
+        preferredLastMile === 'walk'
+          ? `Walk ${formatDistance(lastMileWalk?.distanceKm ?? plan.autoOption.distanceKm, { lang })}`
+          : preferredLastMile === 'bus' && topLastBus
+            ? `Bus ${topLastBus.routeNumber} (~₹${topLastBus.estimatedFareInr})`
+            : `${formatDistance(plan.autoOption.distanceKm, { lang })}`;
 
-    list.push({
-      id: 'final',
-      kind: 'final',
-      badge: lang === 'mr' ? 'शेवटचा टप्पा' : lang === 'hi' ? 'अंतिम चरण' : 'Arrive',
-      title: plan.destination.name,
-      subtitle: finalSubtitle,
-      targetCoords: plan.destination.coords,
-      busNumbers: allLastBuses,
-      autoFareInr: plan.autoOption.finalFareInr,
-    });
+      list.push({
+        id: 'final',
+        kind: 'final',
+        badge: lang === 'mr' ? 'शेवटचा टप्पा' : lang === 'hi' ? 'अंतिम चरण' : 'Arrive',
+        title: plan.destination.name,
+        subtitle: finalSubtitle,
+        targetCoords: plan.destination.coords,
+        busNumbers: allLastBuses,
+        autoFareInr: plan.autoOption.finalFareInr,
+      });
+    }
 
     return list;
-  }, [plan, lang, preferredLastMile]);
+  }, [plan, lang, preferredLastMile, selectedTopMode, selectedDirectBusIdx]);
 
   // Live GPS proximity step detection
   const liveProgress = useMemo(() => {
@@ -477,7 +567,7 @@ export const ActiveTripDrawer: React.FC = () => {
                         ? 'bg-[var(--pink)] text-[var(--white)]'
                         : step.kind === 'metro' || step.kind === 'transfer'
                           ? `${lineColors.solid} text-[var(--white)]`
-                          : step.kind === 'exit'
+                          : step.kind === 'bus' || step.kind === 'exit'
                             ? 'bg-[var(--green)] text-[var(--white)]'
                             : 'bg-[var(--nav-blue)] text-[var(--white)]'
                     }`}
@@ -486,6 +576,8 @@ export const ActiveTripDrawer: React.FC = () => {
                       <Footprints className="w-3 h-3" />
                     ) : step.kind === 'metro' ? (
                       <TrainFront className="w-3 h-3" />
+                    ) : step.kind === 'bus' ? (
+                      <BusFront className="w-3 h-3" />
                     ) : step.kind === 'transfer' ? (
                       <ArrowLeftRight className="w-3 h-3" />
                     ) : step.kind === 'exit' ? (
@@ -503,7 +595,7 @@ export const ActiveTripDrawer: React.FC = () => {
                             ? 'text-[var(--pink)]'
                             : step.kind === 'metro' || step.kind === 'transfer'
                               ? lineColors.text
-                              : step.kind === 'exit'
+                              : step.kind === 'bus' || step.kind === 'exit'
                                 ? 'text-[var(--green)]'
                                 : 'text-[var(--nav-blue)]'
                         }

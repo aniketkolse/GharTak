@@ -48,21 +48,73 @@ export interface DoorToDoorAutoFare {
   routeGeometry?: [number, number][];
 }
 
+export type TopRouteMode = 'metro' | 'direct_bus' | 'auto_walk';
+
+export interface WalkLegDetail {
+  distanceKm: number;
+  distanceMeters: number;
+  durationMin: number;
+  walkOnly: boolean;
+  guidanceNote?: string;
+  routeGeometry?: [number, number][];
+}
+
 export interface DoorToDoorPmpmlMatch {
   routeNumber: string;
   routeName: string;
+  isAc?: boolean;
   isMetroFeeder: boolean;
   boardingStopName: string;
+  boardingStopCoords?: LatLng;
   boardingWalkMeters: number;
+  boardingWalkGeometry?: [number, number][];
   dropStopName: string;
   dropStopCoords: LatLng;
   stopsCount: number;
   busDistanceKm: number;
+  estimatedRideMin?: number;
   estimatedFareInr: number;
+  busRouteGeometry?: [number, number][];
   walkToDestinationKm: number;
   walkToDestinationMin: number;
   walkGeometry?: [number, number][];
   frequencyText: string;
+}
+
+export interface DirectBusLeg {
+  routeNumber: string;
+  routeName: string;
+  isAc?: boolean;
+  isMetroFeeder: boolean;
+  boardingStopName: string;
+  boardingStopCoords: LatLng;
+  dropStopName: string;
+  dropStopCoords: LatLng;
+  stopsCount: number;
+  busDistanceKm: number;
+  estimatedRideMin: number;
+  estimatedFareInr: number;
+  frequencyText: string;
+  routeGeometry?: [number, number][];
+}
+
+export interface DirectBusItinerary {
+  kind: 'direct' | 'one_transfer';
+  headline: string;
+  legs: DirectBusLeg[];
+  transferStopName?: string;
+  transferStopCoords?: LatLng;
+  transferWaitMin?: number;
+  walkToFirstStopKm: number;
+  walkToFirstStopMin: number;
+  walkToFirstStopGeometry?: [number, number][];
+  walkFromLastStopKm: number;
+  walkFromLastStopMin: number;
+  walkFromLastStopGeometry?: [number, number][];
+  totalFareInr: number;
+  totalDurationMin: number;
+  totalDistanceKm: number;
+  source: 'pmpml_gtfs' | 'google_transit';
 }
 
 export interface PlatformDirectionSpec {
@@ -112,12 +164,16 @@ export interface DoorToDoorPlan {
   };
   skipMetro: boolean;
   skipMetroReason?: string;
+  recommendedTopMode?: TopRouteMode;
   firstMile?: {
     distanceKm: number;
+    distanceMeters?: number;
     walkMin: number;
+    walkOnly?: boolean;
     estimatedAutoInr: number;
     buses: DoorToDoorPmpmlMatch[];
     routeGeometry?: [number, number][];
+    walkGeometry?: [number, number][];
   };
   metroLeg?: {
     boardingStation: DoorToDoorMetroStation;
@@ -147,10 +203,21 @@ export interface DoorToDoorPlan {
     liveExitWarnings: DoorToDoorLiveAlert[];
     alternateExitSuggestion?: string;
   };
+  lastMileWalk?: WalkLegDetail;
   pmpmlOption: {
     available: boolean;
     matches: DoorToDoorPmpmlMatch[];
     note: string;
+  };
+  directBusOption?: {
+    available: boolean;
+    itineraries: DirectBusItinerary[];
+    note: string;
+  };
+  directAutoWalkOption?: {
+    walk: WalkLegDetail;
+    auto: DoorToDoorAutoFare;
+    preferWalk: boolean;
   };
   autoOption: DoorToDoorAutoFare;
   modeRecommendation?: TravelModeRecommendation;

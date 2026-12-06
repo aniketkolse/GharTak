@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Volume2,
@@ -18,10 +18,13 @@ import {
   ArrowDown,
   Layers,
   Flag,
+  Sparkles,
+  CheckCircle2,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { speakWithGeminiOrBrowser } from '../lib/audio';
 import { formatDistance } from '../lib/distance';
+import type { TopRouteMode } from '../types/doorToDoor';
 
 type LastMileChoice = 'walk' | 'bus' | 'auto';
 
@@ -67,20 +70,55 @@ export const TripPlanResult: React.FC = () => {
     showToast,
   } = useApp();
 
-  const [selectedChoice, setSelectedChoice] = useState<LastMileChoice>(
-    latestTripResult?.preferredLastMile ||
-      latestTripResult?.structuredPlan?.modeRecommendation?.recommendedMode ||
-      'auto'
+  const initialTopMode: TopRouteMode =
+    latestTripResult?.preferredTopMode ||
+    latestTripResult?.structuredPlan?.recommendedTopMode ||
+    (latestTripResult?.structuredPlan?.skipMetro ? 'auto_walk' : 'metro');
+
+  const initialLastMile: LastMileChoice =
+    latestTripResult?.structuredPlan?.lastMileWalk?.walkOnly
+      ? 'walk'
+      : latestTripResult?.preferredLastMile ||
+        latestTripResult?.structuredPlan?.modeRecommendation?.recommendedMode ||
+        'auto';
+
+  const [selectedTopMode, setSelectedTopMode] = useState<TopRouteMode>(initialTopMode);
+  const [selectedChoice, setSelectedChoice] = useState<LastMileChoice>(initialLastMile);
+  const [selectedDirectBusIdx, setSelectedDirectBusIdx] = useState<number>(
+    latestTripResult?.selectedDirectBusIndex ?? 0
   );
   const [speaking, setSpeaking] = useState(false);
+  const [speakingFare, setSpeakingFare] = useState(false);
   const [savedAsTrip, setSavedAsTrip] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
+
+  // Sync tab and sub-mode whenever a brand new trip result arrives
+  useEffect(() => {
+    if (!latestTripResult) return;
+    const nextTop: TopRouteMode =
+      latestTripResult.preferredTopMode ||
+      latestTripResult.structuredPlan?.recommendedTopMode ||
+      (latestTripResult.structuredPlan?.skipMetro ? 'auto_walk' : 'metro');
+    const nextLastMile: LastMileChoice =
+      latestTripResult.structuredPlan?.lastMileWalk?.walkOnly
+        ? 'walk'
+        : latestTripResult.preferredLastMile ||
+          latestTripResult.structuredPlan?.modeRecommendation?.recommendedMode ||
+          'auto';
+    setSelectedTopMode(nextTop);
+    setSelectedChoice(nextLastMile);
+    setSelectedDirectBusIdx(latestTripResult.selectedDirectBusIndex ?? 0);
+  }, [latestTripResult?.updatedAtMs]);
 
   if (!latestTripResult || !latestTripResult.plan) {
     return (
       <div className="h-full min-h-0 px-4 py-6 gt-page flex flex-col items-center justify-center text-center gap-4">
         <p className="text-base font-extrabold text-[var(--ink)]">
-          No trip planned yet.
+          {lang === 'mr'
+            ? 'अजून कोणताही प्रवास नियोजित नाही.'
+            : lang === 'hi'
+              ? 'अभी कोई यात्रा योजना नहीं बनी है।'
+              : 'No trip planned yet.'}
         </p>
         <button
           type="button"
@@ -97,11 +135,28 @@ export const TripPlanResult: React.FC = () => {
   const metro = structuredPlan?.metroLeg ?? null;
   const firstMile = structuredPlan?.firstMile ?? null;
   const firstMileBuses = firstMile?.buses ?? [];
+  const lastMileWalk = structuredPlan?.lastMileWalk ?? null;
+  const isLastMileWalkOnly = Boolean(lastMileWalk?.walkOnly);
+  const effectiveLastMileChoice: LastMileChoice = isLastMileWalkOnly ? 'walk' : selectedChoice;
+
   const allPmpmlMatches = structuredPlan?.pmpmlOption?.matches ?? [];
   const allPmpmlBusNumbers = Array.from(new Set(allPmpmlMatches.map((b) => b.routeNumber)));
   const topBus = allPmpmlMatches[0] ?? null;
   const autoOpt = structuredPlan?.autoOption ?? null;
   const combinedFares = structuredPlan?.combinedFares ?? null;
+
+  const directBusOption = structuredPlan?.directBusOption ?? null;
+  const directBusItineraries = directBusOption?.itineraries ?? [];
+  const hasDirectBus = Boolean(directBusOption?.available && directBusItineraries.length > 0);
+  const safeBusIdx =
+    selectedDirectBusIdx >= 0 && selectedDirectBusIdx < directBusItineraries.length
+      ? selectedDirectBusIdx
+      : 0;
+  const activeDirectBus = directBusItineraries[safeBusIdx] ?? null;
+
+  const directAutoWalk = structuredPlan?.directAutoWalkOption ?? null;
+  const recommendedTopMode: TopRouteMode =
+    structuredPlan?.recommendedTopMode || (structuredPlan?.skipMetro ? 'auto_walk' : 'metro');
 
   const isClosedRedirect = Boolean(
     plan.origin_station.warning ||
@@ -110,6 +165,16 @@ export const TripPlanResult: React.FC = () => {
 
   const fareInr = autoOpt?.finalFareInr ?? plan.fair_fare.estimated_inr;
   const roadKm = autoOpt?.distanceKm ?? plan.fair_fare.distance_km;
+  const walkExitKm = lastMileWalk?.distanceKm ?? roadKm;
+  const walkExitMin = lastMileWalk?.durationMin ?? Math.max(1, Math.round(walkExitKm * 12));
+
+  const directWalkKm = directAutoWalk?.walk.distanceKm ?? roadKm;
+  const directWalkMin = directAutoWalk?.walk.durationMin ?? Math.max(1, Math.round(directWalkKm * 12));
+  const directAutoFareInr = directAutoWalk?.auto.finalFareInr ?? fareInr;
+  const directAutoKm = directAutoWalk?.auto.distanceKm ?? roadKm;
+  const directAutoMin = directAutoWalk?.auto.durationMin ?? Math.max(4, Math.round(directAutoKm * 3.5));
+  const directPrefersWalk = Boolean(directAutoWalk?.preferWalk);
+
   const alightingId = metro?.alightingStation?.id || plan.destination_station.id;
   const stationAlertCount = liveReports.filter((r) => r.stationId === alightingId).length;
 
@@ -123,39 +188,233 @@ export const TripPlanResult: React.FC = () => {
   const hasLineSwitch =
     linesUsed.length > 1 || Boolean(metro?.interchangeNote || plan.interchange_note);
 
-  const totalMinutes = structuredPlan?.skipMetro
-    ? Math.max(4, autoOpt?.durationMin ?? Math.round(roadKm * 3.5))
+  // Per-tab summary metrics for upfront tab previews and KPI bar
+  const metroTotalMinutes = structuredPlan?.skipMetro
+    ? directPrefersWalk
+      ? directWalkMin
+      : directAutoMin
     : (metro?.estimatedRideMin ?? 12) +
       (firstMile?.walkMin ?? 5) +
-      (selectedChoice === 'walk'
-        ? Math.max(3, Math.round(roadKm * 12))
-        : selectedChoice === 'bus' && topBus
+      (effectiveLastMileChoice === 'walk'
+        ? walkExitMin
+        : effectiveLastMileChoice === 'bus' && topBus
           ? Math.max(5, Math.round(topBus.busDistanceKm * 3 + topBus.walkToDestinationMin))
           : autoOpt?.durationMin ?? 6);
 
-  const totalDistanceKm =
+  const metroTotalDistanceKm =
     (firstMile?.distanceKm ?? 0) +
     (metro ? Math.max(1.2, (metro.stopsCount || 1) * 1.15) : 0) +
-    roadKm;
+    (effectiveLastMileChoice === 'walk' ? walkExitKm : roadKm);
 
-  const estimatedTotalFare = combinedFares
-    ? selectedChoice === 'bus'
-      ? `₹${combinedFares.busTotalInr}`
-      : selectedChoice === 'walk'
-        ? `₹${metro?.estimatedMetroFareInr ?? 20}`
-        : `₹${combinedFares.autoTotalInr}`
-    : `₹${(metro?.estimatedMetroFareInr ?? 0) + (selectedChoice === 'auto' ? fareInr : 0)}`;
+  const metroTotalFareNum = isLastMileWalkOnly
+    ? metro?.estimatedMetroFareInr ?? 20
+    : combinedFares
+      ? effectiveLastMileChoice === 'bus'
+        ? combinedFares.busTotalInr
+        : effectiveLastMileChoice === 'walk'
+          ? metro?.estimatedMetroFareInr ?? 20
+          : combinedFares.autoTotalInr
+      : (metro?.estimatedMetroFareInr ?? 0) + (effectiveLastMileChoice === 'auto' ? fareInr : 0);
+
+  // Active tab KPI values
+  const activeKpiCorridorLabel =
+    selectedTopMode === 'direct_bus'
+      ? activeDirectBus?.kind === 'one_transfer'
+        ? lang === 'mr'
+          ? 'PMPML बस (१ बदल)'
+          : lang === 'hi'
+            ? 'PMPML बस (1 बदलाव)'
+            : 'PMPML Bus · 1 Transfer'
+        : lang === 'mr'
+          ? 'PMPML थेट बस'
+          : lang === 'hi'
+            ? 'PMPML सीधी बस'
+            : 'PMPML Direct Bus'
+      : selectedTopMode === 'auto_walk'
+        ? directPrefersWalk
+          ? lang === 'mr'
+            ? 'थेट चालत मार्ग'
+            : lang === 'hi'
+              ? 'सीधा पैदल मार्ग'
+              : 'Direct Pedestrian Walk'
+          : lang === 'mr'
+            ? 'थेट रिक्षा / चालत'
+            : lang === 'hi'
+              ? 'सीधा ऑटो / पैदल'
+              : 'Direct Auto / Walk'
+        : structuredPlan?.skipMetro
+          ? lang === 'mr'
+            ? 'जवळचे अंतर · मेट्रो टाळली'
+            : lang === 'hi'
+              ? 'कम दूरी · मेट्रो छोड़ी गई'
+              : 'Short Trip · Metro Skipped'
+          : corridorLabels.join(' · ');
+
+  const activeKpiMinutes =
+    selectedTopMode === 'direct_bus' && activeDirectBus
+      ? activeDirectBus.totalDurationMin
+      : selectedTopMode === 'auto_walk'
+        ? directPrefersWalk
+          ? directWalkMin
+          : directAutoMin
+        : metroTotalMinutes;
+
+  const activeKpiFare =
+    selectedTopMode === 'direct_bus' && activeDirectBus
+      ? `₹${activeDirectBus.totalFareInr}`
+      : selectedTopMode === 'auto_walk'
+        ? directPrefersWalk
+          ? lang === 'mr'
+            ? 'मोफत'
+            : lang === 'hi'
+              ? 'मुफ़्त'
+              : 'Free'
+          : `₹${directAutoFareInr}`
+        : `₹${metroTotalFareNum}`;
+
+  const activeKpiDistanceKm =
+    selectedTopMode === 'direct_bus' && activeDirectBus
+      ? activeDirectBus.totalDistanceKm
+      : selectedTopMode === 'auto_walk'
+        ? directPrefersWalk
+          ? directWalkKm
+          : directAutoKm
+        : metroTotalDistanceKm;
+
+  const activeKpiFourthLabel =
+    selectedTopMode === 'direct_bus'
+      ? lang === 'mr'
+        ? 'बस'
+        : lang === 'hi'
+          ? 'बस'
+          : 'Bus'
+      : selectedTopMode === 'auto_walk'
+        ? lang === 'mr'
+          ? 'मार्ग'
+          : lang === 'hi'
+            ? 'रूट'
+            : 'Route'
+        : hasLineSwitch
+          ? lang === 'mr'
+            ? 'बदल'
+            : lang === 'hi'
+              ? 'बदलाव'
+              : 'Switch'
+          : lang === 'mr'
+            ? 'थांबे'
+            : lang === 'hi'
+              ? 'स्टॉप'
+              : 'Stops';
+
+  const activeKpiFourthValue =
+    selectedTopMode === 'direct_bus' && activeDirectBus
+      ? activeDirectBus.kind === 'one_transfer'
+        ? `${activeDirectBus.legs[0].routeNumber}→${activeDirectBus.legs[1]?.routeNumber ?? ''}`
+        : activeDirectBus.legs[0].routeNumber
+      : selectedTopMode === 'auto_walk'
+        ? directPrefersWalk
+          ? lang === 'mr'
+            ? 'चालत'
+            : lang === 'hi'
+              ? 'पैदल'
+              : 'Walk'
+          : lang === 'mr'
+            ? 'थेट'
+            : lang === 'hi'
+              ? 'सीधा'
+              : 'Direct'
+        : structuredPlan?.skipMetro
+          ? lang === 'mr'
+            ? 'थेट'
+            : lang === 'hi'
+              ? 'सीधा'
+              : 'Direct'
+          : hasLineSwitch
+            ? '1'
+            : `${metro?.stopsCount ?? 0}`;
+
+  const persistSelection = (
+    nextTopMode: TopRouteMode = selectedTopMode,
+    nextLastMile: LastMileChoice = effectiveLastMileChoice,
+    nextBusIdx: number = safeBusIdx
+  ) => {
+    setLatestTripResult({
+      ...latestTripResult,
+      preferredTopMode: nextTopMode,
+      preferredLastMile: nextLastMile,
+      selectedDirectBusIndex: nextBusIdx,
+    });
+  };
+
+  const handleSelectTopMode = (mode: TopRouteMode) => {
+    setSelectedTopMode(mode);
+    persistSelection(mode, effectiveLastMileChoice, safeBusIdx);
+  };
+
+  const handleSelectLastMile = (choice: LastMileChoice) => {
+    setSelectedChoice(choice);
+    persistSelection(selectedTopMode, choice, safeBusIdx);
+  };
+
+  const handleSelectDirectBusIdx = (idx: number) => {
+    setSelectedDirectBusIdx(idx);
+    persistSelection('direct_bus', effectiveLastMileChoice, idx);
+  };
 
   const handleSpeak = async () => {
     if (speaking) return;
     setSpeaking(true);
     try {
+      let spoken = replyText || plan.spoken_summary;
+      if (selectedTopMode === 'direct_bus' && activeDirectBus) {
+        const leg1 = activeDirectBus.legs[0];
+        const leg2 = activeDirectBus.legs[1];
+        spoken =
+          activeDirectBus.kind === 'one_transfer' && leg2
+            ? lang === 'mr'
+              ? `थेट बस मार्ग: ${leg1.boardingStopName} येथून पीएमपीएमएल बस ${leg1.routeNumber} पकडा, ${activeDirectBus.transferStopName} येथे उतरून बस ${leg2.routeNumber} घ्या. एकूण भाडे सुमारे ${activeDirectBus.totalFareInr} रुपये आणि वेळ ${activeDirectBus.totalDurationMin} मिनिटे.`
+              : lang === 'hi'
+                ? `बस रूट: ${leg1.boardingStopName} से पीएमपीएमएल बस ${leg1.routeNumber} लें, ${activeDirectBus.transferStopName} पर उतरकर बस ${leg2.routeNumber} पकड़ें। कुल किराया लगभग ${activeDirectBus.totalFareInr} रुपये और समय ${activeDirectBus.totalDurationMin} मिनट है।`
+                : `PMPML 1-transfer bus route: Board bus ${leg1.routeNumber} at ${leg1.boardingStopName}, switch at ${activeDirectBus.transferStopName} to bus ${leg2.routeNumber}. Total fare about ₹${activeDirectBus.totalFareInr}, around ${activeDirectBus.totalDurationMin} minutes.`
+            : lang === 'mr'
+              ? `थेट बस उपलब्ध आहे: ${leg1.boardingStopName} येथून पीएमपीएमएल बस ${leg1.routeNumber} थेट ${leg1.dropStopName} पर्यंत जाते. भाडे फक्त ${activeDirectBus.totalFareInr} रुपये आणि वेळ सुमारे ${activeDirectBus.totalDurationMin} मिनिटे.`
+              : lang === 'hi'
+                ? `सीधी बस उपलब्ध है: ${leg1.boardingStopName} से पीएमपीएमएल बस ${leg1.routeNumber} सीधे ${leg1.dropStopName} जाती है। किराया लगभग ${activeDirectBus.totalFareInr} रुपये और समय ${activeDirectBus.totalDurationMin} मिनट है।`
+                : `Direct PMPML bus ${leg1.routeNumber} goes straight from ${leg1.boardingStopName} to ${leg1.dropStopName} for about ₹${activeDirectBus.totalFareInr} in roughly ${activeDirectBus.totalDurationMin} minutes.`;
+      } else if (selectedTopMode === 'auto_walk') {
+        spoken = directPrefersWalk
+          ? lang === 'mr'
+            ? `हे अंतर फक्त ${formatDistance(directWalkKm, { lang })} आहे. तुम्ही सुमारे ${directWalkMin} मिनिटांत चालत पोहोचू शकता.`
+            : lang === 'hi'
+              ? `यह दूरी सिर्फ ${formatDistance(directWalkKm, { lang })} है। आप लगभग ${directWalkMin} मिनट में पैदल पहुंच सकते हैं।`
+              : `Your destination is just ${formatDistance(directWalkKm, { lang })} away — an easy ${directWalkMin} minute walk.`
+          : lang === 'mr'
+            ? `पुणे आरटीए मीटरप्रमाणे रिक्षाचे योग्य भाडे ${directAutoFareInr} रुपये आहे (${formatDistance(directAutoKm, { lang })}).`
+            : lang === 'hi'
+              ? `पुणे आरटीए मीटर के अनुसार ऑटो का सही किराया ${directAutoFareInr} रुपये है (${formatDistance(directAutoKm, { lang })})।`
+              : `Official Pune RTA fair meter auto fare is ₹${directAutoFareInr} for ${formatDistance(directAutoKm, { lang })}.`;
+      }
       await speakWithGeminiOrBrowser({
-        text: replyText || plan.spoken_summary,
+        text: spoken,
         lang,
       });
     } finally {
       setSpeaking(false);
+    }
+  };
+
+  const handleSpeakFareInMarathi = async (amountInr: number, distKm: number) => {
+    if (speakingFare) return;
+    setSpeakingFare(true);
+    try {
+      const distText =
+        distKm < 1 ? `${Math.round(distKm * 1000)} मीटर` : `${distKm.toFixed(1)} किलोमीटर`;
+      await speakWithGeminiOrBrowser({
+        text: `पुणे आरटीए नियमाप्रमाणे ${distText} अंतराचे योग्य मीटर रिक्षा भाडे ${amountInr} रुपये होते. पहिले दीड किलोमीटर ३० रुपये आणि त्यानंतर २० रुपये प्रति किलोमीटर. रात्री १२ ते पहाटे ५ या वेळेतच २५ टक्के जादा भाडे लागू असते.`,
+        lang: 'mr',
+      });
+    } finally {
+      setSpeakingFare(false);
     }
   };
 
@@ -171,8 +430,12 @@ export const TripPlanResult: React.FC = () => {
         destinationStationId: plan.destination_station.id,
         destinationName: structuredPlan?.destination?.name || plan.destination_station.name,
         recommendedExit: plan.destination_station.recommended_exit,
-        busHint: topBus ? `Bus ${topBus.routeNumber}` : undefined,
-        autoFareInr: fareInr,
+        busHint: activeDirectBus
+          ? `Direct Bus ${activeDirectBus.legs[0].routeNumber}`
+          : topBus
+            ? `Bus ${topBus.routeNumber}`
+            : undefined,
+        autoFareInr: selectedTopMode === 'auto_walk' ? directAutoFareInr : fareInr,
         savedAtMs: Date.now(),
       });
       if (user && user.emailVerified) {
@@ -190,15 +453,47 @@ export const TripPlanResult: React.FC = () => {
     }
   };
 
+  const handleViewOnMap = () => {
+    persistSelection(selectedTopMode, effectiveLastMileChoice, safeBusIdx);
+    setSelectedStationId(alightingId);
+    navigate('/map');
+  };
+
   const handleStartTrip = () => {
-    setLatestTripResult({
-      ...latestTripResult,
-      preferredLastMile: selectedChoice,
-    });
+    persistSelection(selectedTopMode, effectiveLastMileChoice, safeBusIdx);
     startActiveTrip();
   };
 
   const transferAccent = getCorridorAccent(linesUsed[1] || linesUsed[0]);
+  const tabHeightClass = 'min-h-[58px]';
+
+  const tabLabels = {
+    metro: lang === 'mr' ? 'मेट्रो' : lang === 'hi' ? 'मेट्रो' : 'Metro',
+    directBus:
+      activeDirectBus?.kind === 'one_transfer'
+        ? lang === 'mr'
+          ? 'बस बदल'
+          : lang === 'hi'
+            ? 'बस बदलें'
+            : 'Bus Switch'
+        : lang === 'mr'
+          ? 'थेट बस'
+          : lang === 'hi'
+            ? 'सीधी बस'
+            : 'Direct Bus',
+    autoWalk: directPrefersWalk
+      ? lang === 'mr'
+        ? 'चालत'
+        : lang === 'hi'
+          ? 'पैदल'
+          : 'Walk'
+      : lang === 'mr'
+        ? 'रिक्षा / चालत'
+        : lang === 'hi'
+          ? 'ऑटो / पैदल'
+          : 'Auto / Walk',
+    bestBadge: lang === 'mr' ? 'सर्वोत्तम' : lang === 'hi' ? 'बेस्ट' : 'Best',
+  };
 
   return (
     <div className="h-full min-h-0 gt-page flex flex-col">
@@ -227,10 +522,7 @@ export const TripPlanResult: React.FC = () => {
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={() => {
-              setSelectedStationId(alightingId);
-              navigate('/map');
-            }}
+            onClick={handleViewOnMap}
             aria-label={t.d2dViewOnMapBtn}
             className="gt-icon-btn"
           >
@@ -250,13 +542,189 @@ export const TripPlanResult: React.FC = () => {
       {/* Scrollable Symmetrical Luxury Journey Report */}
       <div className="gt-scroll-body gt-no-scrollbar px-4 py-3.5 flex flex-col gap-3.5">
         {/* Closed Station Warning Banner */}
-        {isClosedRedirect && (
+        {isClosedRedirect && selectedTopMode === 'metro' && (
           <div className="rounded-[16px] bg-[var(--yellow-soft)] text-[var(--ink)] border border-[var(--orange)] px-3.5 py-2.5 flex items-center gap-2.5">
             <AlertTriangle className="w-4 h-4 text-[var(--orange-ink)] shrink-0" />
             <div className="text-xs font-extrabold leading-snug">
               {metro?.closedStationWarnings[0] || plan.origin_station.warning}
             </div>
           </div>
+        )}
+
+        {/* Top Route Mode Tabs: Metro | Direct Bus | Auto / Walk */}
+        <div
+          role="tablist"
+          aria-label={
+            lang === 'mr'
+              ? 'प्रवासाचा पर्याय निवडा'
+              : lang === 'hi'
+                ? 'यात्रा विकल्प चुनें'
+                : 'Choose travel option'
+          }
+          className="grid grid-cols-3 gap-2"
+        >
+          {/* TAB 1 — METRO */}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={selectedTopMode === 'metro'}
+            onClick={() => handleSelectTopMode('metro')}
+            className={`${tabHeightClass} relative rounded-[16px] border px-2 py-2 flex flex-col items-center justify-center gap-0.5 text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ink)] active:scale-[0.98] ${
+              selectedTopMode === 'metro'
+                ? 'bg-[var(--pink-soft)] border-[var(--pink)] ring-1 ring-[var(--pink)] shadow-[var(--shadow-sm)]'
+                : 'bg-[var(--white)] border-[var(--line)] hover:bg-[var(--cream)]'
+            }`}
+          >
+            {recommendedTopMode === 'metro' && !structuredPlan?.skipMetro && (
+              <span className="absolute -top-2 right-2 px-1.5 py-0.5 rounded-full bg-[var(--pink)] text-[var(--white)] text-[9px] font-extrabold tracking-wide uppercase">
+                {tabLabels.bestBadge}
+              </span>
+            )}
+            <TrainFront
+              className={`w-4 h-4 ${
+                selectedTopMode === 'metro' ? 'text-[var(--pink)]' : 'text-[var(--muted)]'
+              }`}
+            />
+            <span className="text-xs font-extrabold text-[var(--ink)] leading-tight">
+              {tabLabels.metro}
+            </span>
+            <span className="text-[10px] font-bold text-[var(--muted)] gt-num leading-tight truncate max-w-full">
+              {structuredPlan?.skipMetro
+                ? lang === 'mr'
+                  ? 'टाळले'
+                  : lang === 'hi'
+                    ? 'जरूरी नहीं'
+                    : 'Skipped'
+                : `₹${metroTotalFareNum} · ~${metroTotalMinutes}m`}
+            </span>
+          </button>
+
+          {/* TAB 2 — DIRECT BUS */}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={selectedTopMode === 'direct_bus'}
+            onClick={() => handleSelectTopMode('direct_bus')}
+            className={`${tabHeightClass} relative rounded-[16px] border px-2 py-2 flex flex-col items-center justify-center gap-0.5 text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ink)] active:scale-[0.98] ${
+              selectedTopMode === 'direct_bus'
+                ? 'bg-[var(--green-soft)] border-[var(--green)] ring-1 ring-[var(--green)] shadow-[var(--shadow-sm)]'
+                : 'bg-[var(--white)] border-[var(--line)] hover:bg-[var(--cream)]'
+            }`}
+          >
+            {recommendedTopMode === 'direct_bus' && hasDirectBus && (
+              <span className="absolute -top-2 right-2 px-1.5 py-0.5 rounded-full bg-[var(--green)] text-[var(--white)] text-[9px] font-extrabold tracking-wide uppercase">
+                {tabLabels.bestBadge}
+              </span>
+            )}
+            <BusFront
+              className={`w-4 h-4 ${
+                selectedTopMode === 'direct_bus' ? 'text-[var(--green)]' : 'text-[var(--muted)]'
+              }`}
+            />
+            <span className="text-xs font-extrabold text-[var(--ink)] leading-tight">
+              {tabLabels.directBus}
+            </span>
+            <span
+              className={`text-[10px] font-bold gt-num leading-tight truncate max-w-full ${
+                hasDirectBus ? 'text-[var(--green)]' : 'text-[var(--muted)]'
+              }`}
+            >
+              {hasDirectBus && activeDirectBus
+                ? `${activeDirectBus.legs[0].routeNumber} · ₹${activeDirectBus.totalFareInr}`
+                : lang === 'mr'
+                  ? 'नाही'
+                  : lang === 'hi'
+                    ? 'नहीं'
+                    : 'No direct'}
+            </span>
+          </button>
+
+          {/* TAB 3 — AUTO / WALK */}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={selectedTopMode === 'auto_walk'}
+            onClick={() => handleSelectTopMode('auto_walk')}
+            className={`${tabHeightClass} relative rounded-[16px] border px-2 py-2 flex flex-col items-center justify-center gap-0.5 text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ink)] active:scale-[0.98] ${
+              selectedTopMode === 'auto_walk'
+                ? directPrefersWalk
+                  ? 'bg-[var(--blue-soft)] border-[var(--blue)] ring-1 ring-[var(--blue)] shadow-[var(--shadow-sm)]'
+                  : 'bg-[var(--yellow-soft)] border-[var(--yellow)] ring-2 ring-[var(--yellow)] shadow-[var(--shadow-sm)]'
+                : 'bg-[var(--white)] border-[var(--line)] hover:bg-[var(--cream)]'
+            }`}
+          >
+            {recommendedTopMode === 'auto_walk' && (
+              <span
+                className={`absolute -top-2 right-2 px-1.5 py-0.5 rounded-full text-[9px] font-extrabold tracking-wide uppercase ${
+                  directPrefersWalk
+                    ? 'bg-[var(--blue)] text-[var(--white)]'
+                    : 'bg-[var(--yellow)] text-[var(--ink)]'
+                }`}
+              >
+                {tabLabels.bestBadge}
+              </span>
+            )}
+            {directPrefersWalk ? (
+              <Footprints
+                className={`w-4 h-4 ${
+                  selectedTopMode === 'auto_walk' ? 'text-[var(--blue)]' : 'text-[var(--muted)]'
+                }`}
+              />
+            ) : (
+              <CarFront
+                className={`w-4 h-4 ${
+                  selectedTopMode === 'auto_walk' ? 'text-[var(--ink)]' : 'text-[var(--muted)]'
+                }`}
+              />
+            )}
+            <span className="text-xs font-extrabold text-[var(--ink)] leading-tight">
+              {tabLabels.autoWalk}
+            </span>
+            <span className="text-[10px] font-bold text-[var(--muted)] gt-num leading-tight truncate max-w-full">
+              {directPrefersWalk
+                ? `${lang === 'mr' ? 'मोफत' : lang === 'hi' ? 'मुफ़्त' : 'Free'} · ~${directWalkMin}m`
+                : `₹${directAutoFareInr} · ~${directAutoMin}m`}
+            </span>
+          </button>
+        </div>
+
+        {/* Direct Bus Callout Banner when viewing Metro and a direct cheaper bus exists */}
+        {selectedTopMode === 'metro' && hasDirectBus && activeDirectBus && !structuredPlan?.skipMetro && (
+          <button
+            type="button"
+            onClick={() => handleSelectTopMode('direct_bus')}
+            className="w-full min-h-[48px] text-left rounded-[16px] bg-[var(--green-soft)] border border-[var(--green)]/35 px-3.5 py-2.5 flex items-center justify-between gap-2.5 hover:brightness-[0.98] active:scale-[0.99] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ink)]"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-8 h-8 rounded-[10px] bg-[var(--green)] text-[var(--white)] flex items-center justify-center shrink-0">
+                <BusFront className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-xs font-extrabold text-[var(--ink)] leading-tight">
+                  {activeDirectBus.kind === 'direct'
+                    ? lang === 'mr'
+                      ? `थेट बस ${activeDirectBus.legs[0].routeNumber} उपलब्ध (फक्त ₹${activeDirectBus.totalFareInr})`
+                      : lang === 'hi'
+                        ? `सीधी बस ${activeDirectBus.legs[0].routeNumber} उपलब्ध (सिर्फ ₹${activeDirectBus.totalFareInr})`
+                        : `Direct Bus ${activeDirectBus.legs[0].routeNumber} goes straight there (₹${activeDirectBus.totalFareInr})`
+                    : lang === 'mr'
+                      ? `PMPML बस ${activeDirectBus.legs[0].routeNumber} → ${activeDirectBus.legs[1]?.routeNumber ?? ''} उपलब्ध (₹${activeDirectBus.totalFareInr})`
+                      : lang === 'hi'
+                        ? `PMPML बस ${activeDirectBus.legs[0].routeNumber} → ${activeDirectBus.legs[1]?.routeNumber ?? ''} उपलब्ध (₹${activeDirectBus.totalFareInr})`
+                        : `PMPML Bus ${activeDirectBus.legs[0].routeNumber} → ${activeDirectBus.legs[1]?.routeNumber ?? ''} available (₹${activeDirectBus.totalFareInr})`}
+                </div>
+                <div className="text-[11px] font-semibold text-[var(--muted)] truncate mt-0.5">
+                  ~{activeDirectBus.totalDurationMin} min ·{' '}
+                  {lang === 'mr'
+                    ? 'थेट बस पाहण्यासाठी टॅप करा'
+                    : lang === 'hi'
+                      ? 'बस रूट देखने के लिए टैप करें'
+                      : 'Tap to compare without taking Metro'}
+                </div>
+              </div>
+            </div>
+            <ArrowRight className="w-4 h-4 text-[var(--green)] shrink-0" />
+          </button>
         )}
 
         {/* Crisp White 4-Cell KPI Summary Card with 3-Line Accent Bar */}
@@ -271,8 +739,16 @@ export const TripPlanResult: React.FC = () => {
           </div>
           <div className="px-4 pt-3 pb-2.5 flex items-center justify-between gap-2 border-b border-[var(--line)]">
             <div className="min-w-0">
-              <div className={`text-[10px] font-extrabold uppercase tracking-[0.12em] ${primaryAccent.text}`}>
-                {corridorLabels.join(' · ')}
+              <div
+                className={`text-[10px] font-extrabold uppercase tracking-[0.12em] ${
+                  selectedTopMode === 'direct_bus'
+                    ? 'text-[var(--green)]'
+                    : selectedTopMode === 'auto_walk'
+                      ? 'text-[var(--blue)]'
+                      : primaryAccent.text
+                }`}
+              >
+                {activeKpiCorridorLabel}
               </div>
               <div className="text-sm font-extrabold text-[var(--ink)] truncate mt-0.5">
                 {structuredPlan?.origin?.label || plan.origin_station.name} →{' '}
@@ -285,7 +761,7 @@ export const TripPlanResult: React.FC = () => {
                 onClick={() => setDetailsOpen(true)}
                 className="px-2.5 py-1 rounded-full bg-[var(--pink-soft)] text-[11px] font-extrabold text-[var(--pink)] border border-[var(--pink)]/20 shrink-0"
               >
-                Full guide
+                {lang === 'mr' ? 'पूर्ण माहिती' : lang === 'hi' ? 'पूरा गाइड' : 'Full guide'}
               </button>
             )}
           </div>
@@ -294,388 +770,879 @@ export const TripPlanResult: React.FC = () => {
           <div className="grid grid-cols-4 divide-x divide-[var(--line)] bg-[var(--cream)]/50">
             <div className="px-2 py-2.5 text-center">
               <div className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--muted)]">
-                Time
+                {lang === 'mr' ? 'वेळ' : lang === 'hi' ? 'समय' : 'Time'}
               </div>
               <div className="text-[15px] font-extrabold text-[var(--ink)] gt-num mt-0.5 leading-tight">
-                ~{totalMinutes}m
+                ~{activeKpiMinutes}m
               </div>
             </div>
 
             <div className="px-2 py-2.5 text-center">
               <div className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--muted)]">
-                Est. Fare
+                {lang === 'mr' ? 'अंदाजे भाडे' : lang === 'hi' ? 'किराया' : 'Est. Fare'}
               </div>
-              <div className="text-[15px] font-extrabold text-[var(--pink)] gt-num mt-0.5 leading-tight">
-                {estimatedTotalFare}
-              </div>
-            </div>
-
-            <div className="px-2 py-2.5 text-center">
-              <div className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--muted)]">
-                Distance
-              </div>
-              <div className="text-[15px] font-extrabold text-[var(--ink)] gt-num mt-0.5 leading-tight">
-                {formatDistance(totalDistanceKm, { lang, compact: true })}
+              <div
+                className={`text-[15px] font-extrabold gt-num mt-0.5 leading-tight ${
+                  selectedTopMode === 'direct_bus' ? 'text-[var(--green)]' : 'text-[var(--pink)]'
+                }`}
+              >
+                {activeKpiFare}
               </div>
             </div>
 
             <div className="px-2 py-2.5 text-center">
               <div className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--muted)]">
-                {hasLineSwitch ? 'Switch' : 'Stops'}
+                {lang === 'mr' ? 'अंतर' : lang === 'hi' ? 'दूरी' : 'Distance'}
               </div>
               <div className="text-[15px] font-extrabold text-[var(--ink)] gt-num mt-0.5 leading-tight">
-                {structuredPlan?.skipMetro
-                  ? 'Direct'
-                  : hasLineSwitch
-                    ? '1'
-                    : `${metro?.stopsCount ?? 0}`}
+                {formatDistance(activeKpiDistanceKm, { lang, compact: true })}
+              </div>
+            </div>
+
+            <div className="px-2 py-2.5 text-center">
+              <div className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--muted)]">
+                {activeKpiFourthLabel}
+              </div>
+              <div className="text-[15px] font-extrabold text-[var(--ink)] gt-num mt-0.5 leading-tight truncate">
+                {activeKpiFourthValue}
               </div>
             </div>
           </div>
         </section>
 
-        {/* Categorized Color-Coded Vertical Journey Timeline */}
-        <section
-          aria-label="Step by step journey timeline"
-          className="gt-card p-4 flex flex-col gap-3.5"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-xs font-extrabold uppercase tracking-wider text-[var(--muted)] m-0">
-              Journey Timeline
-            </h2>
-            <span className="text-[11px] font-bold text-[var(--muted)] gt-num">
-              {plan.train_estimate}
-            </span>
-          </div>
-
-          <div className="relative pl-6 ml-3 border-l-2 border-[var(--line)] flex flex-col gap-3.5">
-            {/* STEP 1 — START / FIRST MILE (Walk · PMPML · Auto) */}
-            <div className="relative">
-              <span className="absolute -left-[37px] top-0 w-7 h-7 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] border-2 border-[var(--white)] shadow-sm flex items-center justify-center">
-                <Footprints className="w-3.5 h-3.5" />
+        {/* =================================================================== */}
+        {/* MODE 1: METRO TAB TIMELINE                                          */}
+        {/* =================================================================== */}
+        {selectedTopMode === 'metro' && (
+          <section
+            role="tabpanel"
+            aria-label="Metro journey timeline"
+            className="gt-card p-4 flex flex-col gap-3.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xs font-extrabold uppercase tracking-wider text-[var(--muted)] m-0">
+                {lang === 'mr' ? 'प्रवासाचे टप्पे' : lang === 'hi' ? 'यात्रा के चरण' : 'Journey Timeline'}
+              </h2>
+              <span className="text-[11px] font-bold text-[var(--muted)] gt-num">
+                {plan.train_estimate}
               </span>
-              <div className="rounded-[14px] bg-[var(--cream)] border border-[var(--line)] px-3 py-2.5 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--blue)]">
-                    {structuredPlan?.skipMetro ? 'Start' : 'Start · Reach Station'}
+            </div>
+
+            {structuredPlan?.skipMetro ? (
+              <div className="rounded-[16px] bg-[var(--blue-soft)]/60 border border-[var(--blue)]/30 p-3.5 space-y-3">
+                <div className="flex items-start gap-2.5">
+                  <span className="w-8 h-8 rounded-full bg-[var(--blue)] text-[var(--white)] flex items-center justify-center shrink-0">
+                    <Sparkles className="w-4 h-4" />
                   </span>
-                  {firstMile && (
-                    <span className="text-[11px] font-extrabold text-[var(--ink)] gt-num">
-                      {formatDistance(firstMile.distanceKm, { lang })}
+                  <div className="space-y-1">
+                    <div className="text-xs font-extrabold text-[var(--ink)]">
+                      {lang === 'mr'
+                        ? 'मेट्रोची गरज नाही — ठिकाण जवळच आहे'
+                        : lang === 'hi'
+                          ? 'मेट्रो की जरूरत नहीं — मंजिल पास ही है'
+                          : 'No need for Metro — destination is right nearby'}
+                    </div>
+                    <p className="text-xs font-semibold text-[var(--muted)] m-0 leading-snug">
+                      {structuredPlan.skipMetroReason ||
+                        'Under 1.5 km total distance — walking or a direct bus/auto gets you there faster than climbing up to the Metro platform.'}
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectTopMode('auto_walk')}
+                    className="min-h-[48px] rounded-[12px] bg-[var(--white)] border border-[var(--blue)] text-xs font-extrabold text-[var(--ink)] inline-flex items-center justify-center gap-1.5"
+                  >
+                    {directPrefersWalk ? (
+                      <Footprints className="w-4 h-4 text-[var(--blue)]" />
+                    ) : (
+                      <CarFront className="w-4 h-4 text-[var(--ink)]" />
+                    )}
+                    <span>
+                      {directPrefersWalk
+                        ? lang === 'mr'
+                          ? 'चालत मार्ग पहा'
+                          : lang === 'hi'
+                            ? 'पैदल रूट देखें'
+                            : 'View Walk Route'
+                        : lang === 'mr'
+                          ? 'रिक्षा / चालत पहा'
+                          : lang === 'hi'
+                            ? 'ऑटो / पैदल देखें'
+                            : 'View Auto / Walk'}
                     </span>
+                  </button>
+                  {hasDirectBus && (
+                    <button
+                      type="button"
+                      onClick={() => handleSelectTopMode('direct_bus')}
+                      className="min-h-[48px] rounded-[12px] bg-[var(--green-soft)] border border-[var(--green)] text-xs font-extrabold text-[var(--ink)] inline-flex items-center justify-center gap-1.5"
+                    >
+                      <BusFront className="w-4 h-4 text-[var(--green)]" />
+                      <span>
+                        {lang === 'mr'
+                          ? `थेट बस ${activeDirectBus?.legs[0].routeNumber ?? ''}`
+                          : lang === 'hi'
+                            ? `सीधी बस ${activeDirectBus?.legs[0].routeNumber ?? ''}`
+                            : `Direct Bus ${activeDirectBus?.legs[0].routeNumber ?? ''}`}
+                      </span>
+                    </button>
                   )}
                 </div>
-                <div className="text-xs font-extrabold text-[var(--ink)]">
-                  {structuredPlan?.skipMetro
-                    ? structuredPlan.origin.label
-                    : `${structuredPlan?.origin?.label || 'Your location'} → ${metro?.boardingStation?.name || plan.origin_station.name}`}
-                </div>
-
-                {!structuredPlan?.skipMetro && (
-                  <div className="space-y-1.5">
-                    <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                      <div className="rounded-[10px] bg-[var(--white)] border border-[var(--line)] px-2.5 py-1.5 flex items-center justify-between">
-                        <span className="font-extrabold text-[var(--blue)] inline-flex items-center gap-1">
-                          <Footprints className="w-3 h-3" />
-                          <span>Walk</span>
+              </div>
+            ) : (
+              <div className="relative pl-6 ml-3 border-l-2 border-[var(--line)] flex flex-col gap-3.5">
+                {/* STEP 1 — START / FIRST MILE */}
+                <div className="relative">
+                  <span className="absolute -left-[37px] top-0 w-7 h-7 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] border-2 border-[var(--white)] shadow-sm flex items-center justify-center">
+                    <Footprints className="w-3.5 h-3.5" />
+                  </span>
+                  <div className="rounded-[14px] bg-[var(--cream)] border border-[var(--line)] px-3 py-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--blue)]">
+                        {lang === 'mr'
+                          ? 'सुरुवात · स्टेशन गाठा'
+                          : lang === 'hi'
+                            ? 'शुरुआत · स्टेशन पहुंचें'
+                            : 'Start · Reach Station'}
+                      </span>
+                      {firstMile && (
+                        <span className="text-[11px] font-extrabold text-[var(--ink)] gt-num">
+                          {formatDistance(firstMile.distanceKm, { lang })}
                         </span>
-                        <span className="font-bold text-[var(--ink)] gt-num">
-                          {firstMile ? `${firstMile.walkMin} min` : '5–8 min'}
-                        </span>
-                      </div>
-
-                      <div className="rounded-[10px] bg-[var(--yellow-soft)] border border-[var(--yellow)] px-2.5 py-1.5 flex items-center justify-between">
-                        <span className="font-extrabold text-[var(--ink)] inline-flex items-center gap-1">
-                          <CarFront className="w-3 h-3 text-[var(--ink)]" />
-                          <span>Auto</span>
-                        </span>
-                        <span className="font-extrabold text-[var(--ink)] gt-num">
-                          {firstMile ? `~₹${firstMile.estimatedAutoInr}` : '~₹30'}
-                        </span>
-                      </div>
+                      )}
+                    </div>
+                    <div className="text-xs font-extrabold text-[var(--ink)]">
+                      {`${structuredPlan?.origin?.label || 'Your location'} → ${metro?.boardingStation?.name || plan.origin_station.name}`}
                     </div>
 
-                    {firstMileBuses.length > 0 && (
-                      <div className="rounded-[10px] bg-[var(--white)] border border-[var(--line)] px-2.5 py-1.5 flex flex-wrap items-center gap-1">
-                        <span className="text-[10.5px] font-extrabold text-[var(--green)] inline-flex items-center gap-1 mr-1">
-                          <BusFront className="w-3 h-3" />
-                          <span>PMPML</span>
-                        </span>
-                        {firstMileBuses.map((b) => (
-                          <span
-                            key={b.routeNumber}
-                            className="px-1.5 py-0.5 rounded bg-[var(--green-soft)] text-[var(--green)] text-[10px] font-extrabold gt-num"
-                          >
-                            {b.routeNumber}
+                    {firstMile?.walkOnly ? (
+                      <div className="rounded-[10px] bg-[var(--blue-soft)]/70 border border-[var(--blue)]/30 px-2.5 py-2 flex items-center justify-between gap-2 text-xs">
+                        <span className="font-extrabold text-[var(--blue)] inline-flex items-center gap-1.5">
+                          <Footprints className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {lang === 'mr'
+                              ? 'फक्त चालत जा (जवळचे स्टेशन)'
+                              : lang === 'hi'
+                                ? 'सिर्फ पैदल जाएं (स्टेशन पास है)'
+                                : 'Easy walk straight to station gate'}
                           </span>
-                        ))}
+                        </span>
+                        <span className="font-extrabold text-[var(--ink)] gt-num shrink-0">
+                          ~{firstMile.walkMin} min
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                          <div className="rounded-[10px] bg-[var(--white)] border border-[var(--line)] px-2.5 py-1.5 flex items-center justify-between">
+                            <span className="font-extrabold text-[var(--blue)] inline-flex items-center gap-1">
+                              <Footprints className="w-3 h-3" />
+                              <span>{lang === 'mr' ? 'चालत' : lang === 'hi' ? 'पैदल' : 'Walk'}</span>
+                            </span>
+                            <span className="font-bold text-[var(--ink)] gt-num">
+                              {firstMile ? `${firstMile.walkMin} min` : '5–8 min'}
+                            </span>
+                          </div>
+
+                          <div className="rounded-[10px] bg-[var(--yellow-soft)] border border-[var(--yellow)] px-2.5 py-1.5 flex items-center justify-between">
+                            <span className="font-extrabold text-[var(--ink)] inline-flex items-center gap-1">
+                              <CarFront className="w-3 h-3 text-[var(--ink)]" />
+                              <span>{lang === 'mr' ? 'रिक्षा' : lang === 'hi' ? 'ऑटो' : 'Auto'}</span>
+                            </span>
+                            <span className="font-extrabold text-[var(--ink)] gt-num">
+                              {firstMile ? `~₹${firstMile.estimatedAutoInr}` : '~₹30'}
+                            </span>
+                          </div>
+                        </div>
+
+                        {firstMileBuses.length > 0 && (
+                          <div className="rounded-[10px] bg-[var(--white)] border border-[var(--line)] px-2.5 py-1.5 flex flex-wrap items-center gap-1">
+                            <span className="text-[10.5px] font-extrabold text-[var(--green)] inline-flex items-center gap-1 mr-1">
+                              <BusFront className="w-3 h-3" />
+                              <span>PMPML</span>
+                            </span>
+                            {firstMileBuses.map((b) => (
+                              <span
+                                key={b.routeNumber}
+                                className="px-1.5 py-0.5 rounded bg-[var(--green-soft)] text-[var(--green)] text-[10px] font-extrabold gt-num"
+                              >
+                                {b.routeNumber}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     )}
+                  </div>
+                </div>
+
+                {/* STEP 2 — BOARD METRO */}
+                <div className="relative">
+                  <span
+                    className={`absolute -left-[37px] top-0 w-7 h-7 rounded-full ${primaryAccent.solid} text-[var(--white)] border-2 border-[var(--white)] shadow-sm flex items-center justify-center`}
+                  >
+                    <TrainFront className="w-3.5 h-3.5" />
+                  </span>
+                  <div
+                    className={`rounded-[14px] ${primaryAccent.bgSoft} border ${primaryAccent.border} px-3 py-2.5`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={`text-[10px] font-extrabold uppercase tracking-wider ${primaryAccent.text}`}>
+                        Metro · {corridorLabels[0]}
+                      </span>
+                      <span className="text-[11px] font-extrabold text-[var(--ink)] gt-num">
+                        {metro
+                          ? `${metro.stopsCount} stops · ~${metro.estimatedRideMin} min · ₹${metro.estimatedMetroFareInr}`
+                          : '₹30'}
+                      </span>
+                    </div>
+                    <div className="text-xs font-extrabold text-[var(--ink)] mt-0.5">
+                      {metro
+                        ? `${metro.boardingStation.name} → ${metro.alightingStation.name}`
+                        : `${plan.origin_station.name} → ${plan.destination_station.name}`}
+                    </div>
+
+                    {metro?.boardingPlatform && (
+                      <div className="mt-2 rounded-[10px] bg-[var(--white)]/90 border border-[var(--line)] px-2.5 py-2 space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="font-extrabold text-[var(--ink)] inline-flex items-center gap-1">
+                            <Layers className="w-3.5 h-3.5 text-[var(--pink)] shrink-0" />
+                            <span>{metro.boardingPlatform.floorLabel}</span>
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold text-[var(--white)] ${primaryAccent.solid} shrink-0`}
+                          >
+                            Platform {metro.boardingPlatform.platformNumber}
+                          </span>
+                        </div>
+                        <div className="text-[11px] font-semibold text-[var(--muted)] leading-snug">
+                          Towards <strong className="text-[var(--ink)]">{metro.boardingPlatform.towards}</strong> (
+                          {metro.boardingPlatform.directionCompass}) · {metro.boardingPlatform.sideHint}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="text-[11px] font-semibold text-[var(--muted)] mt-1.5">
+                      {plan.destination_station.lift_available ? 'Lift & escalator available' : 'Check station lift at gate'}
+                      {metro?.headwayNote ? ` · ${metro.headwayNote}` : ''}
+                    </div>
+                  </div>
+                </div>
+
+                {/* STEP 2B — DISTRICT COURT FLOOR CHANGE */}
+                {hasLineSwitch && (
+                  <div className="relative">
+                    <span
+                      className={`absolute -left-[37px] top-0 w-7 h-7 rounded-full ${transferAccent.solid} text-[var(--white)] border-2 border-[var(--white)] shadow-sm flex items-center justify-center`}
+                    >
+                      {metro?.interchangeTransfer?.verticalDirection === 'UP' ||
+                      metro?.interchangeTransfer?.verticalDirection === 'SKYWALK_UP' ? (
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      ) : metro?.interchangeTransfer?.verticalDirection === 'DOWN' ||
+                        metro?.interchangeTransfer?.verticalDirection === 'SKYWALK_DOWN' ? (
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      ) : (
+                        <ArrowLeftRight className="w-3.5 h-3.5" />
+                      )}
+                    </span>
+                    <div
+                      className={`rounded-[14px] ${transferAccent.bgSoft} border ${transferAccent.border} px-3.5 py-3 space-y-2.5`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className={`text-[10.5px] font-extrabold uppercase tracking-wider ${transferAccent.text}`}>
+                          Change Metro · District Court
+                        </span>
+                        {metro?.interchangeTransfer?.separateTicketRequired && (
+                          <span className="px-2 py-0.5 rounded-full bg-[var(--yellow)] text-[var(--ink)] text-[10px] font-extrabold shrink-0">
+                            Separate Ticket
+                          </span>
+                        )}
+                      </div>
+
+                      {metro?.interchangeTransfer ? (
+                        <>
+                          <div className="flex items-center gap-2 text-xs font-extrabold text-[var(--ink)] bg-[var(--white)] border border-[var(--line)] rounded-[12px] px-3 py-2 flex-wrap">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${primaryAccent.bgSoft} ${primaryAccent.text}`}
+                            >
+                              {metro.interchangeTransfer.fromFloorLabel}
+                            </span>
+                            <ArrowRight className="w-3.5 h-3.5 text-[var(--muted)] shrink-0" />
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${transferAccent.bgSoft} ${transferAccent.text}`}
+                            >
+                              {metro.interchangeTransfer.toFloorLabel}
+                            </span>
+                          </div>
+
+                          <ol className="m-0 pl-4 space-y-1.5 text-xs font-semibold text-[var(--ink)] leading-snug">
+                            {metro.interchangeTransfer.stepByStep.map((stepText, idx) => (
+                              <li key={idx}>{stepText}</li>
+                            ))}
+                          </ol>
+
+                          <div className="rounded-[10px] bg-[var(--white)] border border-[var(--line)] px-3 py-1.5 flex items-center justify-between gap-2 text-[11.5px]">
+                            <span className="font-bold text-[var(--ink)] truncate">
+                              Board <strong>Platform {metro.interchangeTransfer.nextPlatform.platformNumber}</strong> · Towards{' '}
+                              <strong>{metro.interchangeTransfer.nextPlatform.towards}</strong>
+                            </span>
+                          </div>
+                        </>
+                      ) : (
+                        <div className="text-xs font-semibold text-[var(--ink)] leading-snug">
+                          {metro?.interchangeNote ||
+                            plan.interchange_note ||
+                            'Get off at District Court and follow the signs to your connecting Metro line.'}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
-              </div>
-            </div>
 
-            {/* STEP 2 — BOARD METRO (Floor Level + Platform 1/2 + Side) */}
-            {!structuredPlan?.skipMetro && (
-              <div className="relative">
-                <span
-                  className={`absolute -left-[37px] top-0 w-7 h-7 rounded-full ${primaryAccent.solid} text-[var(--white)] border-2 border-[var(--white)] shadow-sm flex items-center justify-center`}
-                >
-                  <TrainFront className="w-3.5 h-3.5" />
-                </span>
-                <div
-                  className={`rounded-[14px] ${primaryAccent.bgSoft} border ${primaryAccent.border} px-3 py-2.5`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className={`text-[10px] font-extrabold uppercase tracking-wider ${primaryAccent.text}`}>
-                      Metro · {corridorLabels[0]}
-                    </span>
-                    <span className="text-[11px] font-extrabold text-[var(--ink)] gt-num">
-                      {metro ? `${metro.stopsCount} stops · ~${metro.estimatedRideMin} min · ₹${metro.estimatedMetroFareInr}` : '₹30'}
-                    </span>
-                  </div>
-                  <div className="text-xs font-extrabold text-[var(--ink)] mt-0.5">
-                    {metro
-                      ? `${metro.boardingStation.name} → ${metro.alightingStation.name}`
-                      : `${plan.origin_station.name} → ${plan.destination_station.name}`}
-                  </div>
-
-                  {/* Platform 1/2 + Floor Level Details */}
-                  {metro?.boardingPlatform && (
-                    <div className="mt-2 rounded-[10px] bg-[var(--white)]/90 border border-[var(--line)] px-2.5 py-2 space-y-1">
-                      <div className="flex items-center justify-between gap-2 text-[11px]">
-                        <span className="font-extrabold text-[var(--ink)] inline-flex items-center gap-1">
-                          <Layers className="w-3.5 h-3.5 text-[var(--pink)] shrink-0" />
-                          <span>{metro.boardingPlatform.floorLabel}</span>
-                        </span>
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold text-[var(--white)] ${primaryAccent.solid} shrink-0`}>
-                          Platform {metro.boardingPlatform.platformNumber}
-                        </span>
-                      </div>
-                      <div className="text-[11px] font-semibold text-[var(--muted)] leading-snug">
-                        Towards <strong className="text-[var(--ink)]">{metro.boardingPlatform.towards}</strong> ({metro.boardingPlatform.directionCompass}) · {metro.boardingPlatform.sideHint}
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="text-[11px] font-semibold text-[var(--muted)] mt-1.5">
-                    {plan.destination_station.lift_available ? 'Lift & escalator available' : 'Check station lift at gate'}
-                    {metro?.headwayNote ? ` · ${metro.headwayNote}` : ''}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* STEP 2B — DISTRICT COURT SIMPLE FLOOR CHANGE */}
-            {!structuredPlan?.skipMetro && hasLineSwitch && (
-              <div className="relative">
-                <span
-                  className={`absolute -left-[37px] top-0 w-7 h-7 rounded-full ${transferAccent.solid} text-[var(--white)] border-2 border-[var(--white)] shadow-sm flex items-center justify-center`}
-                >
-                  {metro?.interchangeTransfer?.verticalDirection === 'UP' ||
-                  metro?.interchangeTransfer?.verticalDirection === 'SKYWALK_UP' ? (
-                    <ArrowUp className="w-3.5 h-3.5" />
-                  ) : metro?.interchangeTransfer?.verticalDirection === 'DOWN' ||
-                    metro?.interchangeTransfer?.verticalDirection === 'SKYWALK_DOWN' ? (
-                    <ArrowDown className="w-3.5 h-3.5" />
-                  ) : (
-                    <ArrowLeftRight className="w-3.5 h-3.5" />
-                  )}
-                </span>
-                <div className={`rounded-[14px] ${transferAccent.bgSoft} border ${transferAccent.border} px-3.5 py-3 space-y-2.5`}>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className={`text-[10.5px] font-extrabold uppercase tracking-wider ${transferAccent.text}`}>
-                      Change Metro · District Court
-                    </span>
-                    {metro?.interchangeTransfer?.separateTicketRequired && (
-                      <span className="px-2 py-0.5 rounded-full bg-[var(--yellow)] text-[var(--ink)] text-[10px] font-extrabold shrink-0">
-                        Separate Ticket
+                {/* STEP 3 — ALIGHT & EXIT STATION */}
+                <div className="relative">
+                  <span className="absolute -left-[37px] top-0 w-7 h-7 rounded-full bg-[var(--green-soft)] text-[var(--green)] border-2 border-[var(--white)] shadow-sm flex items-center justify-center">
+                    <DoorOpen className="w-3.5 h-3.5" />
+                  </span>
+                  <div className="rounded-[14px] bg-[var(--cream)] border border-[var(--line)] px-3 py-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--green)]">
+                        {lang === 'mr' ? 'उतरा आणि बाहेर पडा' : lang === 'hi' ? 'उतरें और बाहर निकलें' : 'Alight & Exit'}
                       </span>
+                      <span className="text-[11px] font-bold text-[var(--muted)] truncate">
+                        {metro?.recommendedExit?.side || 'Nearest road side'}
+                      </span>
+                    </div>
+                    <div className="text-xs font-extrabold text-[var(--ink)] mt-0.5">
+                      {metro?.alightingStation?.name || plan.destination_station.name} ·{' '}
+                      {metro?.recommendedExit?.label || plan.destination_station.recommended_exit}
+                    </div>
+                    {metro?.alightingFloorLabel && (
+                      <div className="text-[11px] font-semibold text-[var(--muted)] mt-0.5">
+                        {metro.alightingFloorLabel}
+                      </div>
                     )}
                   </div>
+                </div>
 
-                  {metro?.interchangeTransfer ? (
-                    <>
-                      {/* Simple Floor-to-Floor Visual Row */}
-                      <div className="flex items-center gap-2 text-xs font-extrabold text-[var(--ink)] bg-[var(--white)] border border-[var(--line)] rounded-[12px] px-3 py-2 flex-wrap">
-                        <span className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${primaryAccent.bgSoft} ${primaryAccent.text}`}>
-                          {metro.interchangeTransfer.fromFloorLabel}
+                {/* STEP 4 — FINAL DESTINATION (Walk-Only <=350m OR 3-Mode Selector >350m) */}
+                <div className="relative">
+                  <span className="absolute -left-[37px] top-0 w-7 h-7 rounded-full bg-[var(--pink)] text-[var(--white)] border-2 border-[var(--white)] shadow-sm flex items-center justify-center">
+                    <Flag className="w-3.5 h-3.5" />
+                  </span>
+
+                  {isLastMileWalkOnly ? (
+                    <div className="rounded-[14px] bg-[var(--blue-soft)]/70 border border-[var(--blue)]/35 px-3.5 py-3 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--blue)] inline-flex items-center gap-1">
+                          <Footprints className="w-3.5 h-3.5" />
+                          <span>
+                            {lang === 'mr'
+                              ? 'थेट एक्झिटमधून चालत जा'
+                              : lang === 'hi'
+                                ? 'एग्जिट से सीधे पैदल जाएं'
+                                : 'Walk Directly from Exit'}
+                          </span>
                         </span>
-                        <ArrowRight className="w-3.5 h-3.5 text-[var(--muted)] shrink-0" />
-                        <span className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${transferAccent.bgSoft} ${transferAccent.text}`}>
-                          {metro.interchangeTransfer.toFloorLabel}
+                        <span className="px-2 py-0.5 rounded-full bg-[var(--blue)] text-[var(--white)] text-[10.5px] font-extrabold gt-num shrink-0">
+                          {formatDistance(walkExitKm, { lang })} · ~{walkExitMin} min
                         </span>
                       </div>
 
-                      <ol className="m-0 pl-4 space-y-1.5 text-xs font-semibold text-[var(--ink)] leading-snug">
-                        {metro.interchangeTransfer.stepByStep.map((stepText, idx) => (
-                          <li key={idx}>{stepText}</li>
-                        ))}
-                      </ol>
+                      <div className="text-xs font-extrabold text-[var(--ink)]">
+                        {structuredPlan?.destination?.name || plan.destination_station.name}
+                      </div>
 
-                      <div className="rounded-[10px] bg-[var(--white)] border border-[var(--line)] px-3 py-1.5 flex items-center justify-between gap-2 text-[11.5px]">
-                        <span className="font-bold text-[var(--ink)] truncate">
-                          Board <strong>Platform {metro.interchangeTransfer.nextPlatform.platformNumber}</strong> · Towards{' '}
-                          <strong>{metro.interchangeTransfer.nextPlatform.towards}</strong>
+                      <div className="rounded-[10px] bg-[var(--white)] border border-[var(--line)] px-3 py-2 text-xs font-semibold text-[var(--ink)] leading-snug flex items-start gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-[var(--green)] shrink-0 mt-0.5" />
+                        <span>
+                          {lastMileWalk?.guidanceNote ||
+                            (lang === 'mr'
+                              ? 'लिफ्ट किंवा पायऱ्यांनी खाली उतरा — तुमचे ठिकाण स्टेशनच्या बाहेर अगदी जवळ आहे. रिक्षा किंवा बसची गरज नाही.'
+                              : lang === 'hi'
+                                ? 'लिफ्ट या सीढ़ियों से नीचे उतरें — आपकी मंजिल स्टेशन एग्जिट के पास ही है। ऑटो या बस की जरूरत नहीं।'
+                                : 'Take the stairs or lift down — your destination is right outside the station exit. No auto or bus needed.')}
                         </span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="rounded-[14px] bg-[var(--pink-soft)]/50 border border-[var(--pink)]/25 px-3 py-2.5 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--pink)]">
+                          {lang === 'mr'
+                            ? 'शेवटचा टप्पा · पर्याय निवडा'
+                            : lang === 'hi'
+                              ? 'अंतिम चरण · विकल्प चुनें'
+                              : 'Reach Destination · Choose Final Mode'}
+                        </span>
+                        <span className="text-[11px] font-extrabold text-[var(--ink)] gt-num">
+                          {formatDistance(effectiveLastMileChoice === 'walk' ? walkExitKm : roadKm, { lang })}
+                        </span>
+                      </div>
+
+                      <div className="text-xs font-extrabold text-[var(--ink)] -mt-1">
+                        {structuredPlan?.destination?.name || plan.destination_station.name}
+                      </div>
+
+                      {/* Inline Walk | PMPML Bus | Fair Auto Selector */}
+                      <div className="grid grid-cols-3 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleSelectLastMile('walk')}
+                          className={`min-h-[68px] rounded-[12px] border px-2 py-1.5 flex flex-col items-center justify-center gap-0.5 text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ink)] ${
+                            effectiveLastMileChoice === 'walk'
+                              ? 'bg-[var(--blue-soft)] border-[var(--blue)] ring-1 ring-[var(--blue)]'
+                              : 'bg-[var(--white)] border-[var(--line)]'
+                          }`}
+                        >
+                          <Footprints className="w-4 h-4 text-[var(--blue)]" />
+                          <span className="text-[11.5px] font-extrabold text-[var(--ink)]">
+                            {lang === 'mr' ? 'चालत' : lang === 'hi' ? 'पैदल' : 'Walk'}
+                          </span>
+                          <span className="text-[10.5px] font-bold text-[var(--muted)] gt-num">
+                            {formatDistance(walkExitKm, { lang, compact: true })}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleSelectLastMile('bus')}
+                          className={`min-h-[68px] rounded-[12px] border px-2 py-1.5 flex flex-col items-center justify-center gap-0.5 text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ink)] ${
+                            effectiveLastMileChoice === 'bus'
+                              ? 'bg-[var(--green-soft)] border-[var(--green)] ring-1 ring-[var(--green)]'
+                              : 'bg-[var(--white)] border-[var(--line)]'
+                          }`}
+                        >
+                          <BusFront className="w-4 h-4 text-[var(--green)]" />
+                          <span className="text-[11.5px] font-extrabold text-[var(--ink)] truncate max-w-full">
+                            {allPmpmlBusNumbers.length > 1
+                              ? `${allPmpmlBusNumbers.length} Buses`
+                              : topBus
+                                ? `Bus ${topBus.routeNumber}`
+                                : 'PMPML Bus'}
+                          </span>
+                          <span className="text-[10.5px] font-bold text-[var(--green)] gt-num">
+                            {topBus
+                              ? `${formatDistance(topBus.busDistanceKm, { lang, compact: true })} · ₹${topBus.estimatedFareInr}`
+                              : 'Check bay'}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleSelectLastMile('auto')}
+                          className={`min-h-[68px] rounded-[12px] border px-2 py-1.5 flex flex-col items-center justify-center gap-0.5 text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ink)] ${
+                            effectiveLastMileChoice === 'auto'
+                              ? 'bg-[var(--yellow-soft)] border-[var(--yellow)] ring-2 ring-[var(--yellow)]'
+                              : 'bg-[var(--yellow-soft)]/55 border-[var(--yellow)]/60'
+                          }`}
+                        >
+                          <CarFront className="w-4 h-4 text-[var(--ink)]" />
+                          <span className="text-[11.5px] font-extrabold text-[var(--ink)]">
+                            {lang === 'mr' ? 'योग्य रिक्षा' : lang === 'hi' ? 'सही ऑटो' : 'Fair Auto'}
+                          </span>
+                          <span className="text-[10.5px] font-extrabold text-[var(--ink)] gt-num">
+                            ~₹{fareInr} meter
+                          </span>
+                        </button>
+                      </div>
+
+                      <div className="rounded-[12px] bg-[var(--white)] border border-[var(--line)] px-3 py-2 text-xs font-semibold text-[var(--ink)] leading-snug gt-num space-y-1.5">
+                        {effectiveLastMileChoice === 'bus' && topBus ? (
+                          <div>
+                            PMPML <strong>{topBus.routeNumber}</strong>: {topBus.boardingStopName} →{' '}
+                            <strong>{topBus.dropStopName}</strong> (~₹{topBus.estimatedFareInr} ·{' '}
+                            {formatDistance(topBus.walkToDestinationKm, { lang })} walk).
+                          </div>
+                        ) : effectiveLastMileChoice === 'auto' ? (
+                          <div className="space-y-2">
+                            <div>
+                              Fair RTA meter: <strong>₹{fareInr}</strong> ({formatDistance(roadKm, { lang })} · ₹30 first 1.5 km + ₹20/km, +25% only 12AM–5AM).
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => void handleSpeakFareInMarathi(fareInr, roadKm)}
+                              className="w-full min-h-[40px] rounded-[10px] bg-[var(--yellow-soft)] border border-[var(--yellow)] px-3 py-1.5 text-[11px] font-extrabold text-[var(--ink)] inline-flex items-center justify-center gap-1.5"
+                            >
+                              <Volume2 className={`w-3.5 h-3.5 ${speakingFare ? 'animate-pulse' : ''}`} />
+                              <span>मराठीत भाडे ऐका · Speak Fair Fare in Marathi</span>
+                            </button>
+                          </div>
+                        ) : (
+                          <div>
+                            Walk <strong>{formatDistance(walkExitKm, { lang })}</strong> (~{walkExitMin} min) to{' '}
+                            {structuredPlan?.destination?.name || plan.destination_station.name}.
+                          </div>
+                        )}
+
+                        {allPmpmlBusNumbers.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1 pt-1.5 border-t border-[var(--line)]">
+                            <span className="text-[10.5px] font-extrabold text-[var(--green)] mr-0.5">
+                              All PMPML buses:
+                            </span>
+                            {allPmpmlBusNumbers.map((num) => (
+                              <span
+                                key={num}
+                                className="px-2 py-0.5 rounded-md bg-[var(--green-soft)] text-[var(--green)] border border-[var(--green)]/25 text-[10px] font-extrabold gt-num"
+                              >
+                                {num}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* =================================================================== */}
+        {/* MODE 2: DIRECT & 1-TRANSFER PMPML BUS TAB                           */}
+        {/* =================================================================== */}
+        {selectedTopMode === 'direct_bus' && (
+          <section
+            role="tabpanel"
+            aria-label="Direct PMPML bus options"
+            className="gt-card p-4 flex flex-col gap-3.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xs font-extrabold uppercase tracking-wider text-[var(--green)] m-0">
+                {lang === 'mr'
+                  ? 'PMPML थेट बस मार्ग'
+                  : lang === 'hi'
+                    ? 'PMPML सीधी बस रूट'
+                    : 'PMPML Direct & Transfer Bus'}
+              </h2>
+              {activeDirectBus && (
+                <span className="px-2 py-0.5 rounded-full bg-[var(--green-soft)] text-[var(--green)] text-[10.5px] font-extrabold gt-num">
+                  {activeDirectBus.kind === 'direct'
+                    ? lang === 'mr'
+                      ? 'थेट · बदल नाही'
+                      : lang === 'hi'
+                        ? 'सीधी · कोई बदलाव नहीं'
+                        : 'Direct · No Switch'
+                    : lang === 'mr'
+                      ? '१ बस बदल'
+                      : lang === 'hi'
+                        ? '1 बस बदलाव'
+                        : '1 Bus Switch'}
+                </span>
+              )}
+            </div>
+
+            {!hasDirectBus || !activeDirectBus ? (
+              <div className="rounded-[16px] bg-[var(--cream)] border border-[var(--line)] p-4 text-center space-y-3">
+                <BusFront className="w-7 h-7 text-[var(--muted)] mx-auto" />
+                <div className="space-y-1">
+                  <div className="text-xs font-extrabold text-[var(--ink)]">
+                    {lang === 'mr'
+                      ? 'या मार्गावर थेट PMPML बस सापडली नाही'
+                      : lang === 'hi'
+                        ? 'इस रूट पर सीधी PMPML बस नहीं मिली'
+                        : 'No direct PMPML bus matched right near both ends'}
+                  </div>
+                  <p className="text-[11.5px] font-semibold text-[var(--muted)] m-0 leading-snug">
+                    {lang === 'mr'
+                      ? 'मेट्रो + फीडर बस किंवा योग्य मीटर रिक्षा वापरणे अधिक सोयीचे आहे.'
+                      : lang === 'hi'
+                        ? 'मेट्रो या सही मीटर ऑटो का विकल्प ज़्यादा तेज़ रहेगा।'
+                        : 'Metro or direct Auto / Walk is faster and more reliable for this pair.'}
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {!structuredPlan?.skipMetro && (
+                    <button
+                      type="button"
+                      onClick={() => handleSelectTopMode('metro')}
+                      className="min-h-[48px] rounded-[12px] bg-[var(--pink-soft)] border border-[var(--pink)] text-xs font-extrabold text-[var(--ink)]"
+                    >
+                      {tabLabels.metro}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleSelectTopMode('auto_walk')}
+                    className="min-h-[48px] rounded-[12px] bg-[var(--yellow-soft)] border border-[var(--yellow)] text-xs font-extrabold text-[var(--ink)]"
+                  >
+                    {tabLabels.autoWalk}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                {/* Route Option Switcher Pills when multiple direct/transfer bus itineraries exist */}
+                {directBusItineraries.length > 1 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {directBusItineraries.map((itin, idx) => {
+                      const active = idx === safeBusIdx;
+                      const label =
+                        itin.kind === 'one_transfer' && itin.legs[1]
+                          ? `${itin.legs[0].routeNumber} → ${itin.legs[1].routeNumber}`
+                          : `Bus ${itin.legs[0].routeNumber}`;
+                      return (
+                        <button
+                          key={`${itin.kind}-${itin.legs.map((l) => l.routeNumber).join('-')}-${idx}`}
+                          type="button"
+                          onClick={() => handleSelectDirectBusIdx(idx)}
+                          className={`min-h-[40px] px-3 py-1.5 rounded-full border text-xs font-extrabold gt-num transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ink)] ${
+                            active
+                              ? 'bg-[var(--green)] text-[var(--white)] border-[var(--green)]'
+                              : 'bg-[var(--white)] text-[var(--ink)] border-[var(--line)] hover:bg-[var(--green-soft)]'
+                          }`}
+                        >
+                          {label} · ₹{itin.totalFareInr} · ~{itin.totalDurationMin}m
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="relative pl-6 ml-3 border-l-2 border-[var(--line)] flex flex-col gap-3.5">
+                  {/* BUS STEP 1 — WALK TO BOARDING STOP */}
+                  <div className="relative">
+                    <span className="absolute -left-[37px] top-0 w-7 h-7 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] border-2 border-[var(--white)] shadow-sm flex items-center justify-center">
+                      <Footprints className="w-3.5 h-3.5" />
+                    </span>
+                    <div className="rounded-[14px] bg-[var(--cream)] border border-[var(--line)] px-3 py-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--blue)]">
+                          {lang === 'mr'
+                            ? 'थांब्यापर्यंत चालत जा'
+                            : lang === 'hi'
+                              ? 'बस स्टॉप तक पैदल जाएं'
+                              : 'Walk to Bus Stop'}
+                        </span>
+                        <span className="text-[11px] font-extrabold text-[var(--ink)] gt-num">
+                          {formatDistance(activeDirectBus.walkToFirstStopKm, { lang })} · ~
+                          {activeDirectBus.walkToFirstStopMin} min
+                        </span>
+                      </div>
+                      <div className="text-xs font-extrabold text-[var(--ink)] mt-0.5">
+                        {activeDirectBus.legs[0].boardingStopName}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* BUS STEP 2 — BOARD BUS LEG 1 */}
+                  <div className="relative">
+                    <span className="absolute -left-[37px] top-0 w-7 h-7 rounded-full bg-[var(--green)] text-[var(--white)] border-2 border-[var(--white)] shadow-sm flex items-center justify-center">
+                      <BusFront className="w-3.5 h-3.5" />
+                    </span>
+                    <div className="rounded-[14px] bg-[var(--green-soft)] border border-[var(--green)]/35 px-3 py-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="px-2 py-0.5 rounded-md bg-[var(--green)] text-[var(--white)] text-[11px] font-extrabold gt-num">
+                          PMPML {activeDirectBus.legs[0].routeNumber}
+                        </span>
+                        <span className="text-[11px] font-extrabold text-[var(--ink)] gt-num">
+                          {activeDirectBus.legs[0].stopsCount} stops · ~{activeDirectBus.legs[0].estimatedRideMin} min · ₹
+                          {activeDirectBus.legs[0].estimatedFareInr}
+                        </span>
+                      </div>
+                      <div className="text-xs font-extrabold text-[var(--ink)]">
+                        {activeDirectBus.legs[0].boardingStopName} → {activeDirectBus.legs[0].dropStopName}
+                      </div>
+                      <div className="text-[11px] font-semibold text-[var(--muted)]">
+                        {activeDirectBus.legs[0].frequencyText}
+                        {activeDirectBus.legs[0].isAc ? ' · AC / e-Bus' : ''}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* BUS STEP 2B — OPTIONAL 1-TRANSFER HUB */}
+                  {activeDirectBus.kind === 'one_transfer' && activeDirectBus.legs[1] && (
+                    <>
+                      <div className="relative">
+                        <span className="absolute -left-[37px] top-0 w-7 h-7 rounded-full bg-[var(--orange)] text-[var(--white)] border-2 border-[var(--white)] shadow-sm flex items-center justify-center">
+                          <ArrowLeftRight className="w-3.5 h-3.5" />
+                        </span>
+                        <div className="rounded-[14px] bg-[var(--yellow-soft)] border border-[var(--orange)]/40 px-3 py-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--orange-ink)]">
+                              {lang === 'mr'
+                                ? 'बस बदला'
+                                : lang === 'hi'
+                                  ? 'बस बदलें'
+                                  : 'Switch Bus at Hub'}
+                            </span>
+                            <span className="text-[11px] font-bold text-[var(--ink)] gt-num">
+                              ~5–8 min wait
+                            </span>
+                          </div>
+                          <div className="text-xs font-extrabold text-[var(--ink)] mt-0.5">
+                            {activeDirectBus.transferStopName || activeDirectBus.legs[1].boardingStopName}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="relative">
+                        <span className="absolute -left-[37px] top-0 w-7 h-7 rounded-full bg-[var(--green)] text-[var(--white)] border-2 border-[var(--white)] shadow-sm flex items-center justify-center">
+                          <BusFront className="w-3.5 h-3.5" />
+                        </span>
+                        <div className="rounded-[14px] bg-[var(--green-soft)] border border-[var(--green)]/35 px-3 py-2.5 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="px-2 py-0.5 rounded-md bg-[var(--green)] text-[var(--white)] text-[11px] font-extrabold gt-num">
+                              PMPML {activeDirectBus.legs[1].routeNumber}
+                            </span>
+                            <span className="text-[11px] font-extrabold text-[var(--ink)] gt-num">
+                              {activeDirectBus.legs[1].stopsCount} stops · ~{activeDirectBus.legs[1].estimatedRideMin} min · ₹
+                              {activeDirectBus.legs[1].estimatedFareInr}
+                            </span>
+                          </div>
+                          <div className="text-xs font-extrabold text-[var(--ink)]">
+                            {activeDirectBus.legs[1].boardingStopName} → {activeDirectBus.legs[1].dropStopName}
+                          </div>
+                          <div className="text-[11px] font-semibold text-[var(--muted)]">
+                            {activeDirectBus.legs[1].frequencyText}
+                          </div>
+                        </div>
                       </div>
                     </>
-                  ) : (
-                    <div className="text-xs font-semibold text-[var(--ink)] leading-snug">
-                      {metro?.interchangeNote ||
-                        plan.interchange_note ||
-                        'Get off at District Court and follow the signs to your connecting Metro line.'}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* STEP 3 — ALIGHT & EXIT STATION */}
-            {!structuredPlan?.skipMetro && (
-              <div className="relative">
-                <span className="absolute -left-[37px] top-0 w-7 h-7 rounded-full bg-[var(--green-soft)] text-[var(--green)] border-2 border-[var(--white)] shadow-sm flex items-center justify-center">
-                  <DoorOpen className="w-3.5 h-3.5" />
-                </span>
-                <div className="rounded-[14px] bg-[var(--cream)] border border-[var(--line)] px-3 py-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--green)]">
-                      Alight &amp; Exit
-                    </span>
-                    <span className="text-[11px] font-bold text-[var(--muted)] truncate">
-                      {metro?.recommendedExit?.side || 'Nearest road side'}
-                    </span>
-                  </div>
-                  <div className="text-xs font-extrabold text-[var(--ink)] mt-0.5">
-                    {metro?.alightingStation?.name || plan.destination_station.name} ·{' '}
-                    {metro?.recommendedExit?.label || plan.destination_station.recommended_exit}
-                  </div>
-                  {metro?.alightingFloorLabel && (
-                    <div className="text-[11px] font-semibold text-[var(--muted)] mt-0.5">
-                      {metro.alightingFloorLabel}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* FINAL STEP — REACH DESTINATION (Merged Directly into Timeline Flow) */}
-            <div className="relative">
-              <span className="absolute -left-[37px] top-0 w-7 h-7 rounded-full bg-[var(--pink)] text-[var(--white)] border-2 border-[var(--white)] shadow-sm flex items-center justify-center">
-                <Flag className="w-3.5 h-3.5" />
-              </span>
-              <div className="rounded-[14px] bg-[var(--pink-soft)]/50 border border-[var(--pink)]/25 px-3 py-2.5 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--pink)]">
-                    Reach Destination · Choose Final Mode
-                  </span>
-                  <span className="text-[11px] font-extrabold text-[var(--ink)] gt-num">
-                    {formatDistance(roadKm, { lang })}
-                  </span>
-                </div>
-
-                <div className="text-xs font-extrabold text-[var(--ink)] -mt-1">
-                  {structuredPlan?.destination?.name || plan.destination_station.name}
-                </div>
-
-                {/* Inline Walk | PMPML Bus | Fair Auto Selector */}
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedChoice('walk')}
-                    className={`min-h-[68px] rounded-[12px] border px-2 py-1.5 flex flex-col items-center justify-center gap-0.5 text-center transition-all ${
-                      selectedChoice === 'walk'
-                        ? 'bg-[var(--blue-soft)] border-[var(--blue)] ring-1 ring-[var(--blue)]'
-                        : 'bg-[var(--white)] border-[var(--line)]'
-                    }`}
-                  >
-                    <Footprints className="w-4 h-4 text-[var(--blue)]" />
-                    <span className="text-[11.5px] font-extrabold text-[var(--ink)]">Walk</span>
-                    <span className="text-[10.5px] font-bold text-[var(--muted)] gt-num">
-                      {formatDistance(roadKm, { lang, compact: true })}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setSelectedChoice('bus')}
-                    className={`min-h-[68px] rounded-[12px] border px-2 py-1.5 flex flex-col items-center justify-center gap-0.5 text-center transition-all ${
-                      selectedChoice === 'bus'
-                        ? 'bg-[var(--green-soft)] border-[var(--green)] ring-1 ring-[var(--green)]'
-                        : 'bg-[var(--white)] border-[var(--line)]'
-                    }`}
-                  >
-                    <BusFront className="w-4 h-4 text-[var(--green)]" />
-                    <span className="text-[11.5px] font-extrabold text-[var(--ink)] truncate max-w-full">
-                      {allPmpmlBusNumbers.length > 1
-                        ? `${allPmpmlBusNumbers.length} Buses`
-                        : topBus
-                          ? `Bus ${topBus.routeNumber}`
-                          : 'PMPML Bus'}
-                    </span>
-                    <span className="text-[10.5px] font-bold text-[var(--green)] gt-num">
-                      {topBus
-                        ? `${formatDistance(topBus.busDistanceKm, { lang, compact: true })} · ₹${topBus.estimatedFareInr}`
-                        : 'Check bay'}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setSelectedChoice('auto')}
-                    className={`min-h-[68px] rounded-[12px] border px-2 py-1.5 flex flex-col items-center justify-center gap-0.5 text-center transition-all ${
-                      selectedChoice === 'auto'
-                        ? 'bg-[var(--yellow-soft)] border-[var(--yellow)] ring-2 ring-[var(--yellow)]'
-                        : 'bg-[var(--yellow-soft)]/55 border-[var(--yellow)]/60'
-                    }`}
-                  >
-                    <CarFront className="w-4 h-4 text-[var(--ink)]" />
-                    <span className="text-[11.5px] font-extrabold text-[var(--ink)]">Fair Auto</span>
-                    <span className="text-[10.5px] font-extrabold text-[var(--ink)] gt-num">
-                      ~₹{fareInr} meter
-                    </span>
-                  </button>
-                </div>
-
-                <div className="rounded-[12px] bg-[var(--white)] border border-[var(--line)] px-3 py-2 text-xs font-semibold text-[var(--ink)] leading-snug gt-num space-y-1.5">
-                  {selectedChoice === 'bus' && topBus ? (
-                    <div>
-                      PMPML <strong>{topBus.routeNumber}</strong>: {topBus.boardingStopName} →{' '}
-                      <strong>{topBus.dropStopName}</strong> (~₹{topBus.estimatedFareInr} ·{' '}
-                      {formatDistance(topBus.walkToDestinationKm, { lang })} walk).
-                    </div>
-                  ) : selectedChoice === 'auto' ? (
-                    <div>
-                      Fair RTA meter: <strong>₹{fareInr}</strong> ({formatDistance(roadKm, { lang })} · ₹30 first 1.5 km + ₹20/km).
-                    </div>
-                  ) : (
-                    <div>
-                      Walk <strong>{formatDistance(roadKm, { lang })}</strong> to{' '}
-                      {structuredPlan?.destination?.name || plan.destination_station.name}.
-                    </div>
                   )}
 
-                  {allPmpmlBusNumbers.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1 pt-1.5 border-t border-[var(--line)]">
-                      <span className="text-[10.5px] font-extrabold text-[var(--green)] mr-0.5">
-                        All PMPML buses:
-                      </span>
-                      {allPmpmlBusNumbers.map((num) => (
-                        <span
-                          key={num}
-                          className="px-2 py-0.5 rounded-md bg-[var(--green-soft)] text-[var(--green)] border border-[var(--green)]/25 text-[10px] font-extrabold gt-num"
-                        >
-                          {num}
+                  {/* BUS STEP 3 — WALK TO DESTINATION */}
+                  <div className="relative">
+                    <span className="absolute -left-[37px] top-0 w-7 h-7 rounded-full bg-[var(--pink)] text-[var(--white)] border-2 border-[var(--white)] shadow-sm flex items-center justify-center">
+                      <Flag className="w-3.5 h-3.5" />
+                    </span>
+                    <div className="rounded-[14px] bg-[var(--pink-soft)]/50 border border-[var(--pink)]/25 px-3 py-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--pink)]">
+                          {lang === 'mr'
+                            ? 'थांब्यावरून चालत जा'
+                            : lang === 'hi'
+                              ? 'स्टॉप से पैदल पहुंचें'
+                              : 'Walk to Destination'}
                         </span>
-                      ))}
+                        <span className="text-[11px] font-extrabold text-[var(--ink)] gt-num">
+                          {formatDistance(activeDirectBus.walkFromLastStopKm, { lang })} · ~
+                          {activeDirectBus.walkFromLastStopMin} min
+                        </span>
+                      </div>
+                      <div className="text-xs font-extrabold text-[var(--ink)] mt-0.5">
+                        {structuredPlan?.destination?.name || plan.destination_station.name}
+                      </div>
                     </div>
-                  )}
+                  </div>
                 </div>
+
+                <div className="rounded-[12px] bg-[var(--cream)] border border-[var(--line)] px-3 py-2 text-[11px] font-semibold text-[var(--muted)] leading-snug">
+                  {lang === 'mr'
+                    ? 'कंडक्टरकडे UPI किंवा रोख तिकीट काढा. पीक वेळेत बस दर ५–१५ मिनिटांनी येतात.'
+                    : lang === 'hi'
+                      ? 'कंडक्टर को UPI या नकद किराया दें। व्यस्त समय में बस हर 5–15 मिनट में मिलती हैं।'
+                      : 'Pay conductor via UPI or cash inside the bus. Buses run roughly every 5–15 min in peak hours.'}
+                </div>
+              </>
+            )}
+          </section>
+        )}
+
+        {/* =================================================================== */}
+        {/* MODE 3: DIRECT AUTO / WALK TAB                                      */}
+        {/* =================================================================== */}
+        {selectedTopMode === 'auto_walk' && (
+          <section
+            role="tabpanel"
+            aria-label="Direct walk and fair meter auto options"
+            className="gt-card p-4 flex flex-col gap-3.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xs font-extrabold uppercase tracking-wider text-[var(--muted)] m-0">
+                {lang === 'mr'
+                  ? 'थेट चालत आणि योग्य रिक्षा पर्याय'
+                  : lang === 'hi'
+                    ? 'सीधा पैदल और सही ऑटो विकल्प'
+                    : 'Direct Walk & Pune RTA Fair Auto'}
+              </h2>
+            </div>
+
+            {/* Direct Pedestrian Walk Card */}
+            <div
+              className={`rounded-[16px] border p-3.5 space-y-2 ${
+                directPrefersWalk
+                  ? 'bg-[var(--blue-soft)]/75 border-[var(--blue)] ring-1 ring-[var(--blue)]'
+                  : 'bg-[var(--cream)] border-[var(--line)]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[var(--blue)]">
+                  <Footprints className="w-4 h-4" />
+                  <span>
+                    {lang === 'mr'
+                      ? 'थेट चालत मार्ग'
+                      : lang === 'hi'
+                        ? 'सीधा पैदल मार्ग'
+                        : 'Direct Walk'}
+                  </span>
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full bg-[var(--blue)] text-[var(--white)] text-[11px] font-extrabold gt-num">
+                  {lang === 'mr' ? 'मोफत' : lang === 'hi' ? 'मुफ़्त' : 'Free'} · ~{directWalkMin} min
+                </span>
+              </div>
+
+              <div className="text-xs font-extrabold text-[var(--ink)]">
+                {structuredPlan?.origin?.label || plan.origin_station.name} →{' '}
+                {structuredPlan?.destination?.name || plan.destination_station.name} (
+                {formatDistance(directWalkKm, { lang })})
+              </div>
+
+              <div className="text-[11.5px] font-semibold text-[var(--muted)] leading-snug">
+                {directAutoWalk?.walk.guidanceNote ||
+                  (directPrefersWalk
+                    ? lang === 'mr'
+                      ? 'जवळचे अंतर आहे — चालत जाणे सर्वात सोपे आणि जलद आहे.'
+                      : lang === 'hi'
+                        ? 'दूरी कम है — पैदल जाना सबसे आसान और तेज़ है।'
+                        : 'Short distance — walking is the quickest, zero-wait way to get there.'
+                    : lang === 'mr'
+                      ? 'चालत मार्ग उपलब्ध आहे, पण अंतर जास्त असल्याने रिक्षा किंवा बस अधिक आरामदायी ठरेल.'
+                      : lang === 'hi'
+                        ? 'पैदल रास्ता उपलब्ध है, लेकिन दूरी के कारण ऑटो या बस ज़्यादा आरामदायक होगी।'
+                        : 'Pedestrian path available, though auto or bus is more comfortable at this distance.')}
               </div>
             </div>
-          </div>
-        </section>
+
+            {/* Official Pune RTA Fair Meter Auto Card */}
+            <div className="rounded-[16px] bg-[var(--yellow-soft)] border border-[var(--yellow)] overflow-hidden">
+              <div className="bg-[var(--yellow)] px-3.5 py-2 flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[var(--ink)]">
+                  <CarFront className="w-4 h-4" />
+                  <span>
+                    {lang === 'mr'
+                      ? `₹${directAutoFareInr} योग्य मीटर भाडे`
+                      : lang === 'hi'
+                        ? `₹${directAutoFareInr} सही मीटर किराया`
+                        : `₹${directAutoFareInr} Fair Meter Fare`}
+                  </span>
+                </span>
+                <span className="text-[11px] font-extrabold text-[var(--ink)] gt-num">
+                  {formatDistance(directAutoKm, { lang })} · ~{directAutoMin} min
+                </span>
+              </div>
+
+              <div className="p-3.5 space-y-2.5 bg-[var(--white)]">
+                <div className="text-xs font-semibold text-[var(--ink)] leading-snug">
+                  {directAutoWalk?.auto.nightRuleNote ||
+                    'Pune RTA official meter: ₹30 first 1.5 km, ₹20/km after, +25% night surcharge only 12AM–5AM.'}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void handleSpeakFareInMarathi(directAutoFareInr, directAutoKm)}
+                  className="w-full min-h-[48px] rounded-[12px] bg-[var(--yellow-soft)] border border-[var(--yellow)] px-3 py-2 text-xs font-extrabold text-[var(--ink)] inline-flex items-center justify-center gap-2 hover:brightness-[0.98] active:scale-[0.98] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ink)]"
+                >
+                  <Volume2 className={`w-4 h-4 ${speakingFare ? 'animate-pulse' : ''}`} />
+                  <span>मराठीत भाडे ऐका · Speak Fair Fare in Marathi</span>
+                </button>
+              </div>
+            </div>
+          </section>
+        )}
 
         {/* Live Exit Status Row */}
         <button
@@ -720,10 +1687,7 @@ export const TripPlanResult: React.FC = () => {
       <footer className="shrink-0 bg-[var(--white)] border-t border-[var(--line)] px-4 py-2.5 grid grid-cols-2 gap-2.5">
         <button
           type="button"
-          onClick={() => {
-            setSelectedStationId(alightingId);
-            navigate('/map');
-          }}
+          onClick={handleViewOnMap}
           className="gt-btn gt-btn-secondary text-xs font-extrabold"
         >
           <MapIcon className="w-4 h-4 text-[var(--blue)]" />

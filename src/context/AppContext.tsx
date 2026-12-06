@@ -29,7 +29,7 @@ import {
   type MapViewportBounds,
   type PmpmlRouteDetail,
 } from '../lib/transitApi';
-import type { DoorToDoorPlan } from '../types/doorToDoor';
+import type { DoorToDoorPlan, TopRouteMode } from '../types/doorToDoor';
 
 export interface LiveTrainVehicleItem {
   id: string;
@@ -223,7 +223,9 @@ export interface LatestTripResultState {
   replyText: string;
   plan: TripPlanResponsePayload | null;
   structuredPlan: DoorToDoorPlan | null;
+  preferredTopMode?: TopRouteMode;
   preferredLastMile?: 'walk' | 'bus' | 'auto';
+  selectedDirectBusIndex?: number;
   updatedAtMs: number;
 }
 
@@ -985,6 +987,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
   const mapViewportBoundsRef = useRef<MapViewportBounds | null>(null);
+  const mapViewportCenterRef = useRef<{ lat: number; lng: number } | null>(null);
   const liveVisionSenderRef = useRef<
     ((base64Jpeg: string, cueText?: string) => boolean) | null
   >(null);
@@ -1606,12 +1609,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (opts?.bounds !== undefined) {
         mapViewportBoundsRef.current = opts.bounds;
       }
+      if (typeof opts?.lat === 'number' && typeof opts?.lng === 'number') {
+        mapViewportCenterRef.current = { lat: opts.lat, lng: opts.lng };
+      }
       setLivePmpmlLoading(true);
       try {
         const effectiveBounds = opts?.bounds ?? mapViewportBoundsRef.current;
+        const effectiveLat = opts?.lat ?? mapViewportCenterRef.current?.lat ?? userLocation?.lat;
+        const effectiveLng = opts?.lng ?? mapViewportCenterRef.current?.lng ?? userLocation?.lng;
         const payload = await fetchLivePmpmlBuses({
-          lat: opts?.lat ?? userLocation?.lat,
-          lng: opts?.lng ?? userLocation?.lng,
+          lat: effectiveLat,
+          lng: effectiveLng,
           bounds: effectiveBounds,
           route: opts?.route,
           limit: opts?.limit ?? 260,

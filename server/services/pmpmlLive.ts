@@ -25,11 +25,13 @@ export interface LivePmpmlBus {
   frequencyText?: string;
   stopCount?: number;
   nextStopName: string;
+  nextStopCoords?: LatLng;
   etaNextStopSec: number;
   speedKmh: number;
   fareMinInr: number;
   fareMaxInr: number;
   frequencyMin: number;
+  fixEpochSec?: number;
   source: 'reclaim_live' | 'gtfs_schedule_realtime';
   updatedAtIso: string;
 }
@@ -94,6 +96,16 @@ let cachedLiveFetch: {
   buses: LivePmpmlBus[];
   source: 'reclaim_live' | 'gtfs_schedule_realtime';
 } | null = null;
+
+interface PrevBusTelemetry {
+  lat: number;
+  lng: number;
+  fixEpochSec: number;
+  bearingDeg: number;
+  speedKmh: number;
+  lastMovedAtMs: number;
+}
+const prevLiveBusTelemetry = new Map<string, PrevBusTelemetry>();
 
 /**
  * Official Pune PMPML non-AC / general stage fare calculator:
@@ -360,13 +372,14 @@ function computeNextStopForProgress(
   route: CompiledGtfsRoute,
   stops: Record<string, CompiledGtfsStop>,
   elapsedMin: number
-): { nextStopName: string; etaNextStopSec: number } {
+): { nextStopName: string; nextStopCoords?: LatLng; etaNextStopSec: number } {
   const offsets = route.stopOffsetsMin;
   for (let i = 0; i < offsets.length; i += 1) {
     if (offsets[i] >= elapsedMin) {
       const stop = stops[route.stopIds[i]];
       return {
         nextStopName: stop?.name || route.headsign,
+        nextStopCoords: stop ? { lat: stop.lat, lng: stop.lng } : undefined,
         etaNextStopSec: Math.max(15, Math.round((offsets[i] - elapsedMin) * 60)),
       };
     }
@@ -374,6 +387,7 @@ function computeNextStopForProgress(
   const lastStop = stops[route.stopIds[route.stopIds.length - 1]];
   return {
     nextStopName: lastStop?.name || route.headsign,
+    nextStopCoords: lastStop ? { lat: lastStop.lat, lng: lastStop.lng } : undefined,
     etaNextStopSec: 60,
   };
 }
@@ -401,7 +415,7 @@ function synthesizeGtfsRealtimeBuses(now = new Date()): LivePmpmlBus[] {
       const elapsedMin = minOfDay - depMin;
       const progress = Math.max(0, Math.min(1, elapsedMin / dur));
       const pos = interpolateShapePoint(route.shape, progress);
-      const { nextStopName, etaNextStopSec } = computeNextStopForProgress(route, gtfs.stops, elapsedMin);
+      const { nextStopName, nextStopCoords, etaNextStopSec } = computeNextStopForProgress(route, gtfs.stops, elapsedMin);
       const firstStop = gtfs.stops[route.stopIds[0]];
       const lastStop = gtfs.stops[route.stopIds[route.stopIds.length - 1]];
       const routeDistKm = firstStop && lastStop ? haversineKm(firstStop, lastStop) * 1.25 : 12;
@@ -437,11 +451,13 @@ function synthesizeGtfsRealtimeBuses(now = new Date()): LivePmpmlBus[] {
         frequencyText: catalogMeta?.frequencyText,
         stopCount: catalogMeta?.stopCount ?? route.stopIds.length,
         nextStopName,
+        nextStopCoords,
         etaNextStopSec,
         speedKmh: isElectricAcRoute ? 24 : 20,
         fareMinInr: isElectricAcRoute ? 15 : 10,
         fareMaxInr: calculatePmpmlStageFare(routeDistKm, isElectricAcRoute),
         frequencyMin: route.frequencyMin,
+        fixEpochSec: Math.floor(now.getTime() / 1000),
         source: 'gtfs_schedule_realtime',
         updatedAtIso,
       });
@@ -531,13 +547,16 @@ async function fetchReclaimLiveBuses(): Promise<LivePmpmlBus[] | null> {
         const isAc = flags.includes('a');
 
         let nextStopName = headsign;
+        let nextStopCoords: LatLng | undefined;
         let etaNextStopSec = 90;
         if (route && gtfs && etaFlat.length >= 2) {
           const stopIdx = Number(etaFlat[0]);
           const dtSec = Number(etaFlat[1]);
           if (Number.isFinite(stopIdx) && stopIdx >= 0 && stopIdx < route.stopIds.length) {
             const stId = route.stopIds[stopIdx];
-            nextStopName = gtfs.stops[stId]?.name || headsign;
+            const stObj = gtfs.stops[stId];
+            nextStopName = stObj?.name || headsign;
+            if (stObj) nextStopCoords = { lat: stObj.lat, lng: stObj.lng };
             const ageSec = Math.max(0, Math.floor(nowMs / 1000) - fixEpoch);
             if (Number.isFinite(dtSec)) {
               etaNextStopSec = Math.max(15, dtSec - ageSec);
@@ -549,17 +568,69 @@ async function fetchReclaimLiveBuses(): Promise<LivePmpmlBus[] | null> {
         const lastStop = route && gtfs ? gtfs.stops[route.stopIds[route.stopIds.length - 1]] : null;
         const routeDistKm = firstStop && lastStop ? haversineKm(firstStop, lastStop) * 1.25 : 14;
 
+        const busId = `live-${reg}`;
+        const roundedLat = Math.round(lat * 100000) / 100000;
+        const roundedLng = Math.round(lng * 100000) / 100000;
+        let computedBearing = Math.round((bearing + 360) % 360);
+        let computedSpeedKmh = 20;
+
+        const prevTel = prevLiveBusTelemetry.get(busId);
+        if (prevTel) {
+          const movedKm = haversineKm({ lat: prevTel.lat, lng: prevTel.lng }, { lat: roundedLat, lng: roundedLng });
+          const dtFixSec = fixEpoch - prevTel.fixEpochSec;
+          if (movedKm >= 0.008 && dtFixSec > 0 && dtFixSec <= 180) {
+            const measuredSpeed = (movedKm / dtFixSec) * 3600;
+            computedSpeedKmh = Math.max(6, Math.min(58, Math.round(measuredSpeed)));
+            const dLat = roundedLat - prevTel.lat;
+            const dLng = (roundedLng - prevTel.lng) * Math.cos((roundedLat * Math.PI) / 180);
+            if (Math.hypot(dLat, dLng) > 1e-6 && (!bearing || bearing === 0)) {
+              computedBearing = Math.round(((Math.atan2(dLng, dLat) * 180) / Math.PI + 360) % 360);
+            }
+            prevLiveBusTelemetry.set(busId, {
+              lat: roundedLat,
+              lng: roundedLng,
+              fixEpochSec: fixEpoch,
+              bearingDeg: computedBearing,
+              speedKmh: computedSpeedKmh,
+              lastMovedAtMs: nowMs,
+            });
+          } else {
+            // Same GPS fix or stopped at signal: preserve recent realistic speed if fresh, decay if stale > 75s
+            const staleSec = (nowMs - prevTel.lastMovedAtMs) / 1000;
+            computedSpeedKmh = staleSec > 75 ? 0 : prevTel.speedKmh;
+            if (!bearing || bearing === 0) computedBearing = prevTel.bearingDeg;
+          }
+        } else {
+          prevLiveBusTelemetry.set(busId, {
+            lat: roundedLat,
+            lng: roundedLng,
+            fixEpochSec: fixEpoch,
+            bearingDeg: computedBearing,
+            speedKmh: computedSpeedKmh,
+            lastMovedAtMs: nowMs,
+          });
+        }
+
+        // If bearing is still 0 and we know nextStopCoords, infer heading toward next stop
+        if (computedBearing === 0 && nextStopCoords) {
+          const dLat = nextStopCoords.lat - roundedLat;
+          const dLng = (nextStopCoords.lng - roundedLng) * Math.cos((roundedLat * Math.PI) / 180);
+          if (Math.hypot(dLat, dLng) > 1e-5) {
+            computedBearing = Math.round(((Math.atan2(dLng, dLat) * 180) / Math.PI + 360) % 360);
+          }
+        }
+
         parsed.push({
-          id: `live-${reg}`,
+          id: busId,
           registration: reg,
           routeId: route?.routeId || rawRouteId,
           routeNumber: displayNumber,
           routeName,
           headsign,
           direction: route?.direction ?? 'UP',
-          lat: Math.round(lat * 100000) / 100000,
-          lng: Math.round(lng * 100000) / 100000,
-          bearingDeg: Math.round((bearing + 360) % 360),
+          lat: roundedLat,
+          lng: roundedLng,
+          bearingDeg: computedBearing,
           isAc,
           isMetroFeeder:
             serviceCategory === 'METRO_SHUTTLE' ||
@@ -571,11 +642,13 @@ async function fetchReclaimLiveBuses(): Promise<LivePmpmlBus[] | null> {
           frequencyText: catalogMeta?.frequencyText,
           stopCount: catalogMeta?.stopCount ?? route?.stopIds.length,
           nextStopName,
+          nextStopCoords,
           etaNextStopSec,
-          speedKmh: 22,
+          speedKmh: computedSpeedKmh,
           fareMinInr: isAc ? 15 : 10,
           fareMaxInr: calculatePmpmlStageFare(routeDistKm, isAc),
           frequencyMin: route?.frequencyMin ?? 20,
+          fixEpochSec: fixEpoch,
           source: 'reclaim_live',
           updatedAtIso,
         });
@@ -616,7 +689,7 @@ export async function getLivePmpmlBuses(options: {
     options.nowMs === undefined &&
     (!cachedLiveFetch ||
       (cachedLiveFetch.source === 'reclaim_live'
-        ? nowMs - cachedLiveFetch.fetchedAtMs > 5_000
+        ? nowMs - cachedLiveFetch.fetchedAtMs > 3_000
         : nowMs - cachedLiveFetch.fetchedAtMs > 30_000));
 
   if (shouldAttemptReclaim) {
@@ -660,8 +733,10 @@ export async function getLivePmpmlBuses(options: {
   }
 
   if (options.bounds && !options.routeNumber?.trim()) {
-    const padLat = 0.008;
-    const padLng = 0.008;
+    // Generous ~2.6 km viewport buffer prevents edge buses from dropping out while zoomed in
+    // and then suddenly re-appearing/teleporting when the user pans or zooms out.
+    const padLat = 0.024;
+    const padLng = 0.024;
     const { south, west, north, east } = options.bounds;
     const inBounds = pool.filter(
       (b) =>

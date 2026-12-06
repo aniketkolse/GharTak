@@ -113,7 +113,7 @@ test('planDoorToDoorTrip: closed Baner Gaon redirects cleanly with warning', asy
   assert.match(plan.metroLeg.closedStationWarnings[0], /CLOSED/i);
 });
 
-test('planDoorToDoorTrip: short trip <= 2.5 km skips Metro', async () => {
+test('planDoorToDoorTrip: short trip <= 1.5 km skips Metro', async () => {
   const plan = await planDoorToDoorTrip({
     destinationQuery: 'Xion Mall',
     userCoords: { lat: 18.5913, lng: 73.7389 },
@@ -175,6 +175,7 @@ test('planDoorToDoorTrip: resolves real GTFS bus + drop stop + walking km across
     { origin: { lat: 18.5913, lng: 73.7389 }, dest: 'Fergusson College Pune' },
     { origin: { lat: 18.5074, lng: 73.8077 }, dest: 'Shaniwar Wada' },
     { origin: { lat: 18.5308, lng: 73.8475 }, dest: 'Balewadi Stadium' },
+    { origin: { lat: 18.5308, lng: 73.8475 }, dest: 'Phoenix Mall of Millennium' },
   ];
 
   for (const s of scenarios) {
@@ -188,9 +189,14 @@ test('planDoorToDoorTrip: resolves real GTFS bus + drop stop + walking km across
     assert.equal(plan.metroLeg.boardingStation.status, 'open');
     assert.equal(plan.metroLeg.alightingStation.status, 'open');
     assert.ok(plan.metroLeg.recommendedExit.label.length > 0);
-    assert.ok(plan.pmpmlOption.matches.length >= 1, `Expected PMPML bus match for ${s.dest}`);
-    assert.ok(plan.pmpmlOption.matches[0].dropStopName.length > 0);
-    assert.ok(plan.pmpmlOption.matches[0].walkToDestinationKm >= 0);
+    if (plan.lastMileWalk?.walkOnly) {
+      assert.equal(plan.modeRecommendation?.recommendedMode, 'walk', `Expected walk mode for ${s.dest}`);
+      assert.ok(plan.lastMileWalk.distanceMeters <= 350);
+    } else {
+      assert.ok(plan.pmpmlOption.matches.length >= 1, `Expected PMPML bus match for ${s.dest}`);
+      assert.ok(plan.pmpmlOption.matches[0].dropStopName.length > 0);
+      assert.ok(plan.pmpmlOption.matches[0].walkToDestinationKm >= 0);
+    }
     assert.ok(plan.autoOption.finalFareInr >= 30);
     assert.ok(plan.modeRecommendation, `Expected modeRecommendation for ${s.dest}`);
   }
@@ -219,7 +225,40 @@ test('planDoorToDoorTrip: recommends bus under NO_AUTOS alert when walk > 1.1 km
   assert.match(plan.modeRecommendation?.reason || '', /pmpml|bus/i);
 });
 
-test('getLivePmpmlBuses: filters all Pune corridors within map viewport bounds', async () => {
+test('planDoorToDoorTrip: Garware College returns walk-only <=350m exit without auto/bus clutter', async () => {
+  const plan = await planDoorToDoorTrip({
+    destinationQuery: 'Garware College',
+    userCoords: { lat: 18.5913, lng: 73.7389 }, // Hinjawadi Phase 1 -> Garware College
+    currentTimeIST: new Date('2026-12-05T09:00:00Z'),
+  });
+
+  assert.equal(plan.status, 'ok');
+  assert.equal(plan.skipMetro, false);
+  assert.ok(plan.metroLeg);
+  assert.equal(plan.metroLeg.alightingStation.id, 'garware-college');
+  assert.ok(plan.lastMileWalk);
+  assert.equal(plan.lastMileWalk.walkOnly, true);
+  assert.ok(plan.lastMileWalk.distanceMeters <= 350, `Expected <=350m, got ${plan.lastMileWalk.distanceMeters}m`);
+  assert.equal(plan.modeRecommendation?.recommendedMode, 'walk');
+  assert.equal(plan.pmpmlOption.matches.length, 0);
+});
+
+test('planDoorToDoorTrip: Karve Nagar -> Garware College surfaces Direct PMPML Bus alongside Metro', async () => {
+  const plan = await planDoorToDoorTrip({
+    destinationQuery: 'Garware College',
+    userCoords: { lat: 18.4910, lng: 73.8165 }, // Karve Nagar
+    currentTimeIST: new Date('2026-12-05T09:00:00Z'),
+  });
+
+  assert.equal(plan.status, 'ok');
+  assert.ok(plan.directBusOption, 'Expected directBusOption to be evaluated');
+  assert.equal(plan.directBusOption.available, true, 'Expected a direct or 1-transfer PMPML bus from Karve Nagar to Garware College');
+  assert.ok(plan.directBusOption.itineraries.length >= 1);
+  assert.ok(plan.directBusOption.itineraries[0].totalFareInr <= 40);
+  assert.ok(plan.directAutoWalkOption, 'Expected directAutoWalkOption alongside Metro and Direct Bus');
+});
+
+test('getLivePmpmlBuses: filters all Pune corridors within padded viewport bounds and includes fixEpochSec', async () => {
   const { getLivePmpmlBuses } = await import('./pmpmlLive.js');
   const eastPuneBounds = {
     south: 18.48,
@@ -234,12 +273,13 @@ test('getLivePmpmlBuses: filters all Pune corridors within map viewport bounds',
   });
   assert.ok(res.buses.length > 0, 'Expected moving buses inside East/Central Pune bounds');
   for (const bus of res.buses) {
+    assert.equal(typeof bus.fixEpochSec, 'number');
     assert.ok(
-      bus.lat >= eastPuneBounds.south - 0.01 &&
-        bus.lat <= eastPuneBounds.north + 0.01 &&
-        bus.lng >= eastPuneBounds.west - 0.01 &&
-        bus.lng <= eastPuneBounds.east + 0.01,
-      `Bus ${bus.routeNumber} outside viewport bounds: ${bus.lat}, ${bus.lng}`
+      bus.lat >= eastPuneBounds.south - 0.026 &&
+        bus.lat <= eastPuneBounds.north + 0.026 &&
+        bus.lng >= eastPuneBounds.west - 0.026 &&
+        bus.lng <= eastPuneBounds.east + 0.026,
+      `Bus ${bus.routeNumber} outside padded viewport bounds: ${bus.lat}, ${bus.lng}`
     );
   }
 });
