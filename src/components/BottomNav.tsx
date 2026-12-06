@@ -14,6 +14,7 @@ const HIDDEN_BOTTOM_NAV_ROUTES = [
   '/complaint',
   '/privacy',
   '/about',
+  '/settings',
 ];
 
 export const BottomNav: React.FC = () => {

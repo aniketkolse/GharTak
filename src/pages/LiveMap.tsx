@@ -9,6 +9,7 @@ import {
   X,
   Layers,
   MapPin,
+  ArrowLeft,
 } from 'lucide-react';
 import { useApp, type LiveTrainVehicleItem } from '../context/AppContext';
 import { TransitMap, type MapAlertPin } from '../features/map/TransitMap';
@@ -16,6 +17,7 @@ import { safeFetchJson } from '../lib/api';
 import {
   fetchPlaceDetails,
   fetchPlacesAutocomplete,
+  getInstantLocalPlaceSuggestions,
   type MapLinePayload,
   type PlaceSuggestion,
 } from '../lib/transitApi';
@@ -55,6 +57,8 @@ export const LiveMap: React.FC = () => {
     setMapTypeId,
     openMetroAiSession,
     navigate,
+    goBack,
+    canGoBack,
     showToast,
   } = useApp();
 
@@ -65,6 +69,8 @@ export const LiveMap: React.FC = () => {
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [selectedTrain, setSelectedTrain] = useState<LiveTrainVehicleItem | null>(null);
   const [stationSheetOpen, setStationSheetOpen] = useState(false);
+  const [stationFocusNonce, setStationFocusNonce] = useState(0);
+  const [recenterNonce, setRecenterNonce] = useState(0);
 
   // Enforce unified All-Pune mode on mount (no sub-filters)
   useEffect(() => {
@@ -87,7 +93,7 @@ export const LiveMap: React.FC = () => {
     };
   }, []);
 
-  // Debounced Google Places + Pune Towns Autocomplete
+  // Instant 0ms Pune Gazetteer + debounced Google Places API (New) Autocomplete
   useEffect(() => {
     const q = searchText.trim();
     if (q.length < 2) {
@@ -95,25 +101,32 @@ export const LiveMap: React.FC = () => {
       return;
     }
     let active = true;
+    const instant = getInstantLocalPlaceSuggestions(q);
+    if (instant.length > 0) {
+      setSuggestions(instant);
+    }
     const timer = window.setTimeout(async () => {
       try {
         const biasCoords = manualOriginCoords || userLocation;
         const res = await fetchPlacesAutocomplete(
           q,
-          biasCoords ? { lat: biasCoords.lat, lng: biasCoords.lng } : null
+          biasCoords ? { lat: biasCoords.lat, lng: biasCoords.lng } : null,
+          (partial) => {
+            if (active) setSuggestions(partial);
+          }
         );
         if (active && Array.isArray(res.suggestions)) {
           setSuggestions(res.suggestions);
         }
       } catch {
-        if (active) setSuggestions([]);
+        if (active && instant.length === 0) setSuggestions([]);
       }
-    }, 180);
+    }, 260);
     return () => {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [searchText, userLocation?.lat, userLocation?.lng]);
+  }, [searchText, manualOriginCoords?.lat, manualOriginCoords?.lng, userLocation?.lat, userLocation?.lng]);
 
   const fallbackLines: MapLinePayload[] = useMemo(() => {
     if (lines.length > 0) return lines;
@@ -238,6 +251,7 @@ export const LiveMap: React.FC = () => {
     if (matched) {
       setFocusedStreetPoint(null);
       setSelectedStationId(matched.id);
+      setStationFocusNonce((n) => n + 1);
       setStationSheetOpen(true);
       return;
     }
@@ -307,10 +321,20 @@ export const LiveMap: React.FC = () => {
           isTripNavigating ? 'px-3 py-1.5' : 'px-3.5 py-2'
         } flex flex-col gap-1.5 shrink-0 relative z-30 bg-[var(--white)] border-b border-[var(--line)]`}
       >
-        <div className="relative">
+        <div className="relative flex items-center gap-2">
+          {canGoBack && (
+            <button
+              type="button"
+              onClick={() => goBack('/')}
+              aria-label={t.backBtnLabel}
+              className={`gt-icon-btn shrink-0 ${isTripNavigating ? '!w-[38px] !h-[38px]' : '!w-[44px] !h-[44px]'}`}
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+          )}
           <form
             onSubmit={(e) => void handleSearchSubmit(e)}
-            className={`flex items-center gap-2 px-3 ${
+            className={`flex-1 min-w-0 flex items-center gap-2 px-3 ${
               isTripNavigating ? 'min-h-[38px]' : 'min-h-[44px]'
             } rounded-[16px] bg-[var(--cream)] border border-[var(--line)] focus-within:border-[var(--pink)]`}
           >
@@ -420,11 +444,14 @@ export const LiveMap: React.FC = () => {
           lines={fallbackLines}
           lang={lang}
           selectedStationId={selectedStationId}
+          stationFocusNonce={stationFocusNonce}
+          recenterNonce={recenterNonce}
           onSelectStation={(stId) => {
             setFocusedStreetPoint(null);
             void selectBusForRouteTrace(null);
             setSelectedTrain(null);
             setSelectedStationId(stId);
+            setStationFocusNonce((n) => n + 1);
             setStationSheetOpen(true);
           }}
           doorToDoorPlan={activeDoorToDoorPlan}
@@ -479,6 +506,7 @@ export const LiveMap: React.FC = () => {
             type="button"
             onClick={() => {
               setFocusedStreetPoint(null);
+              setRecenterNonce((n) => n + 1);
               requestLocation();
             }}
             aria-label={t.locateMeBtn}

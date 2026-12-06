@@ -20,6 +20,7 @@ import {
   LEGAL_SECTIONS,
   GRIEVANCE_OFFICER_PLACEHOLDER,
 } from '../data/legalAndAbout';
+import { buildPersonalDataPdfBlob } from '../lib/pdfExport';
 
 const LANG_OPTIONS: Array<{ code: Lang; label: string }> = [
   { code: 'mr', label: 'मराठी' },
@@ -33,6 +34,7 @@ export const PrivacySecurity: React.FC = () => {
     setLang,
     t,
     navigate,
+    goBack,
     dpdpConsent,
     updateDpdpConsent,
     exportLocalAppData,
@@ -45,6 +47,7 @@ export const PrivacySecurity: React.FC = () => {
     privacy: false,
     'it-rules': false,
     'transit-disclaimers': true,
+    'open-data-licensing': true,
     grievance: true,
   });
   const [confirmEraseOpen, setConfirmEraseOpen] = useState(false);
@@ -62,22 +65,21 @@ export const PrivacySecurity: React.FC = () => {
     setOpenSections(map);
   };
 
-  const handleDownloadJson = () => {
+  const handleDownloadPdf = () => {
     try {
       const payload = exportLocalAppData();
-      const json = JSON.stringify(payload, null, 2);
-      const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+      const blob = buildPersonalDataPdfBlob(payload);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `ghartak-dpdp-data-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `ghartak-my-data-${new Date().toISOString().slice(0, 10)}.pdf`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
       showToast(t.privacyExportedToast);
     } catch {
-      showToast('Could not export local data.');
+      showToast('Could not generate PDF data report.');
     }
   };
 
@@ -147,8 +149,8 @@ export const PrivacySecurity: React.FC = () => {
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
-            onClick={() => navigate('/')}
-            aria-label={t.privacyBackHomeBtn}
+            onClick={() => goBack('/')}
+            aria-label={t.backBtnLabel}
             className="gt-icon-btn"
           >
             <ArrowLeft className="w-5 h-5" />
@@ -253,11 +255,11 @@ export const PrivacySecurity: React.FC = () => {
             ))}
           </div>
 
-          {/* Right to Access (JSON Export) & Right to Erasure (Clear All Data) */}
+          {/* Right to Access (PDF Report) & Right to Erasure (Clear All Data) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <button
               type="button"
-              onClick={handleDownloadJson}
+              onClick={handleDownloadPdf}
               className="gt-btn gt-btn-surface w-full text-xs"
             >
               <Download className="w-4 h-4 text-[var(--blue)] shrink-0" />

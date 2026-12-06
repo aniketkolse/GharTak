@@ -25,7 +25,7 @@ const LANG_OPTIONS: Array<{ code: Lang; label: string }> = [
 const FEATURE_ICONS = [Compass, TrainFront, ScanLine, IndianRupee, Megaphone, Bus];
 
 export const About: React.FC = () => {
-  const { lang, setLang, t, navigate } = useApp();
+  const { lang, setLang, t, navigate, goBack } = useApp();
 
   return (
     <div className="h-full min-h-0 gt-page flex flex-col">
@@ -34,8 +34,8 @@ export const About: React.FC = () => {
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
-            onClick={() => navigate('/')}
-            aria-label={t.privacyBackHomeBtn}
+            onClick={() => goBack('/')}
+            aria-label={t.backBtnLabel}
             className="gt-icon-btn"
           >
             <ArrowLeft className="w-5 h-5" />

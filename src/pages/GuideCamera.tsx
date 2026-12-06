@@ -30,7 +30,7 @@ export const GuideCamera: React.FC = () => {
   const {
     lang,
     t,
-    navigate,
+    goBack,
     nearestStation,
     liveReports,
     activeDoorToDoorPlan,
@@ -116,8 +116,8 @@ export const GuideCamera: React.FC = () => {
     stopActiveSpeech();
     stopCameraTracks();
     setMetroAiOpen(false);
-    navigate('/');
-  }, [navigate, setMetroAiOpen, stopCameraTracks]);
+    goBack('/');
+  }, [goBack, setMetroAiOpen, stopCameraTracks]);
 
   const handleToggleAiPause = useCallback(() => {
     if (aiPaused) {

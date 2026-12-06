@@ -31,6 +31,7 @@ import { ReplyToRiders } from './pages/desk/ReplyToRiders';
 import { TeamConsole } from './pages/team/TeamConsole';
 import { PrivacySecurity } from './pages/PrivacySecurity';
 import { About } from './pages/About';
+import { Settings } from './pages/Settings';
 import { NotFound404 } from './pages/NotFound404';
 import { readTokenColor } from './lib/tokens';
 
@@ -100,6 +101,7 @@ function GharTakRouterShell() {
     if (routePath === '/complaint') return <ComplaintReady />;
     if (routePath === '/privacy') return <PrivacySecurity />;
     if (routePath === '/about') return <About />;
+    if (routePath === '/settings') return <Settings />;
     if (activeView === 'not-found') return <NotFound404 />;
     return <Home />;
   };

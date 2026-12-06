@@ -22,7 +22,7 @@ const AGENCIES = [
 ];
 
 export const ComplaintReady: React.FC = () => {
-  const { lang, setLang, t, navigate, complaintTarget, nearestStation, showToast } = useApp();
+  const { lang, setLang, t, goBack, complaintTarget, nearestStation, showToast } = useApp();
 
   const station =
     complaintTarget?.station || nearestStation?.name[lang] || nearestStation?.name.en || 'Pune Metro Station';
@@ -149,8 +149,8 @@ export const ComplaintReady: React.FC = () => {
       <header className="shrink-0 bg-[var(--white)] border-b border-[var(--line)] px-4 py-2.5 flex items-center gap-3">
         <button
           type="button"
-          onClick={() => navigate('/report/thanks')}
-          aria-label="Back"
+          onClick={() => goBack('/report/thanks')}
+          aria-label={t.backBtnLabel}
           className="gt-icon-btn"
         >
           <ArrowLeft className="w-5 h-5" />

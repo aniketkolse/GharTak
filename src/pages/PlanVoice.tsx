@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { X, Mic, Keyboard, Sparkles, MapPin, Navigation, ArrowRight } from 'lucide-react';
+import { ArrowLeft, Mic, Keyboard, Sparkles, MapPin, Navigation, ArrowRight } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { TakuMascot } from '../components/TakuMascot';
 import { RoutePlanningLoader } from '../components/RoutePlanningLoader';
@@ -7,6 +7,7 @@ import { safeFetchJson } from '../lib/api';
 import {
   fetchPlaceDetails,
   fetchPlacesAutocomplete,
+  getInstantLocalPlaceSuggestions,
   type PlaceSuggestion,
 } from '../lib/transitApi';
 import type { DoorToDoorPlan } from '../types/doorToDoor';
@@ -17,6 +18,7 @@ export const PlanVoice: React.FC = () => {
     setLang,
     t,
     navigate,
+    goBack,
     userLocation,
     geoStatus,
     requestLocation,
@@ -51,25 +53,35 @@ export const PlanVoice: React.FC = () => {
     }
   }, [prefillPlanQuery]);
 
-  // Debounced Places Autocomplete for Destination
+  // Instant 0ms Pune Gazetteer + debounced Google Places API (New) Autocomplete for Destination
   useEffect(() => {
     const q = transcript.trim();
     if (q.length < 2) {
       setDestSuggestions([]);
       return;
     }
+    let active = true;
+    const instant = getInstantLocalPlaceSuggestions(q);
+    if (instant.length > 0) {
+      setDestSuggestions(instant);
+    }
     const timer = window.setTimeout(async () => {
       try {
-        const res = await fetchPlacesAutocomplete(q, userLocation);
-        setDestSuggestions(res.suggestions || []);
+        const res = await fetchPlacesAutocomplete(q, userLocation, (partial) => {
+          if (active) setDestSuggestions(partial);
+        });
+        if (active) setDestSuggestions(res.suggestions || []);
       } catch {
-        setDestSuggestions([]);
+        if (active && instant.length === 0) setDestSuggestions([]);
       }
-    }, 240);
-    return () => window.clearTimeout(timer);
+    }, 260);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
   }, [transcript, userLocation]);
 
-  // Debounced Places Autocomplete for Manual Origin
+  // Instant 0ms Pune Gazetteer + debounced Google Places API (New) Autocomplete for Manual Origin
   useEffect(() => {
     if (!editingOrigin) {
       setOriginSuggestions([]);
@@ -80,15 +92,25 @@ export const PlanVoice: React.FC = () => {
       setOriginSuggestions([]);
       return;
     }
+    let active = true;
+    const instant = getInstantLocalPlaceSuggestions(q);
+    if (instant.length > 0) {
+      setOriginSuggestions(instant);
+    }
     const timer = window.setTimeout(async () => {
       try {
-        const res = await fetchPlacesAutocomplete(q, userLocation);
-        setOriginSuggestions(res.suggestions || []);
+        const res = await fetchPlacesAutocomplete(q, userLocation, (partial) => {
+          if (active) setOriginSuggestions(partial);
+        });
+        if (active) setOriginSuggestions(res.suggestions || []);
       } catch {
-        setOriginSuggestions([]);
+        if (active && instant.length === 0) setOriginSuggestions([]);
       }
-    }, 240);
-    return () => window.clearTimeout(timer);
+    }, 260);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
   }, [editingOrigin, manualOriginText, userLocation]);
 
   const handleSelectDest = async (s: PlaceSuggestion) => {
@@ -206,11 +228,11 @@ export const PlanVoice: React.FC = () => {
       <header className="shrink-0 bg-[var(--white)] border-b border-[var(--line)] px-4 py-2.5 flex items-center justify-between gap-2">
         <button
           type="button"
-          onClick={() => navigate('/')}
-          aria-label="Close planner"
+          onClick={() => goBack('/')}
+          aria-label={t.backBtnLabel}
           className="gt-icon-btn"
         >
-          <X className="w-5 h-5" />
+          <ArrowLeft className="w-5 h-5" />
         </button>
 
         <div className="min-w-0 text-center">

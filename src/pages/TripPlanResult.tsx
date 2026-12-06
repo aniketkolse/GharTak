@@ -56,6 +56,7 @@ export const TripPlanResult: React.FC = () => {
     t,
     user,
     navigate,
+    goBack,
     latestTripResult,
     setLatestTripResult,
     addSavedTripToList,
@@ -206,8 +207,8 @@ export const TripPlanResult: React.FC = () => {
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
-            onClick={() => navigate('/plan')}
-            aria-label="Edit trip"
+            onClick={() => goBack('/plan')}
+            aria-label={t.backBtnLabel}
             className="gt-icon-btn"
           >
             <ArrowLeft className="w-4 h-4" />

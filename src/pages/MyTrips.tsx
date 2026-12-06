@@ -10,6 +10,7 @@ import {
   MapPin,
   Navigation,
   Loader2,
+  ArrowLeft,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ListCardSkeleton } from '../components/Skeletons';
@@ -17,6 +18,7 @@ import { safeFetchJson } from '../lib/api';
 import {
   fetchPlaceDetails,
   fetchPlacesAutocomplete,
+  getInstantLocalPlaceSuggestions,
   type PlaceSuggestion,
 } from '../lib/transitApi';
 import type { DoorToDoorPlan } from '../types/doorToDoor';
@@ -34,6 +36,8 @@ export const MyTrips: React.FC = () => {
     removeSavedRoute,
     stationsLoading,
     navigate,
+    goBack,
+    canGoBack,
     userLocation,
     nearestStation,
     nearestStreet,
@@ -61,7 +65,7 @@ export const MyTrips: React.FC = () => {
 
   const [runningId, setRunningId] = useState<string | null>(null);
 
-  // Autocomplete for custom Start Location
+  // Instant 0ms Pune Gazetteer + debounced Google Places API (New) for custom Start Location
   useEffect(() => {
     if (!adding || useLiveGpsOrigin) {
       setOriginSuggestions([]);
@@ -73,24 +77,30 @@ export const MyTrips: React.FC = () => {
       return;
     }
     let active = true;
+    const instant = getInstantLocalPlaceSuggestions(q).slice(0, 5);
+    if (instant.length > 0) {
+      setOriginSuggestions(instant);
+    }
     const timer = window.setTimeout(async () => {
       setLoadingOriginSug(true);
       try {
-        const res = await fetchPlacesAutocomplete(q, userLocation);
-        if (active) setOriginSuggestions((res.suggestions || []).slice(0, 5));
+        const res = await fetchPlacesAutocomplete(q, userLocation, (partial) => {
+          if (active) setOriginSuggestions(partial.slice(0, 6));
+        });
+        if (active) setOriginSuggestions((res.suggestions || []).slice(0, 6));
       } catch {
-        if (active) setOriginSuggestions([]);
+        if (active && instant.length === 0) setOriginSuggestions([]);
       } finally {
         if (active) setLoadingOriginSug(false);
       }
-    }, 220);
+    }, 260);
     return () => {
       active = false;
       window.clearTimeout(timer);
     };
   }, [adding, useLiveGpsOrigin, originQuery, userLocation]);
 
-  // Autocomplete for End Location / Destination
+  // Instant 0ms Pune Gazetteer + debounced Google Places API (New) for End Location / Destination
   useEffect(() => {
     if (!adding) {
       setDestSuggestions([]);
@@ -102,17 +112,23 @@ export const MyTrips: React.FC = () => {
       return;
     }
     let active = true;
+    const instant = getInstantLocalPlaceSuggestions(q).slice(0, 5);
+    if (instant.length > 0) {
+      setDestSuggestions(instant);
+    }
     const timer = window.setTimeout(async () => {
       setLoadingDestSug(true);
       try {
-        const res = await fetchPlacesAutocomplete(q, userLocation);
-        if (active) setDestSuggestions((res.suggestions || []).slice(0, 5));
+        const res = await fetchPlacesAutocomplete(q, userLocation, (partial) => {
+          if (active) setDestSuggestions(partial.slice(0, 6));
+        });
+        if (active) setDestSuggestions((res.suggestions || []).slice(0, 6));
       } catch {
-        if (active) setDestSuggestions([]);
+        if (active && instant.length === 0) setDestSuggestions([]);
       } finally {
         if (active) setLoadingDestSug(false);
       }
-    }, 220);
+    }, 260);
     return () => {
       active = false;
       window.clearTimeout(timer);
@@ -300,17 +316,29 @@ export const MyTrips: React.FC = () => {
     <div className="h-full min-h-0 gt-page flex flex-col">
       {/* Elevated Header */}
       <header className="shrink-0 bg-[var(--white)] border-b border-[var(--line)] px-4 py-3 flex items-center justify-between gap-2">
-        <div className="min-w-0">
-          <h1 className="text-[20px] font-extrabold text-[var(--ink)] leading-tight truncate">
-            {t.navMyTrips}
-          </h1>
-          <p className="text-xs font-semibold text-[var(--muted)] truncate">
-            {lang === 'mr'
-              ? 'सुरुवात ते गंतव्य · एका टॅपवर मार्ग'
-              : lang === 'hi'
-                ? 'शुरुआत से मंजिल · 1-टैप रूट'
-                : 'Start to End · 1-tap door-to-door route'}
-          </p>
+        <div className="flex items-center gap-2.5 min-w-0">
+          {canGoBack && (
+            <button
+              type="button"
+              onClick={() => goBack('/')}
+              aria-label={t.backBtnLabel}
+              className="gt-icon-btn shrink-0"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+          )}
+          <div className="min-w-0">
+            <h1 className="text-[20px] font-extrabold text-[var(--ink)] leading-tight truncate">
+              {t.navMyTrips}
+            </h1>
+            <p className="text-xs font-semibold text-[var(--muted)] truncate">
+              {lang === 'mr'
+                ? 'सुरुवात ते गंतव्य · एका टॅपवर मार्ग'
+                : lang === 'hi'
+                  ? 'शुरुआत से मंजिल · 1-टैप रूट'
+                  : 'Start to End · 1-tap door-to-door route'}
+            </p>
+          </div>
         </div>
         <button
           type="button"

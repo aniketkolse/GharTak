@@ -67,7 +67,7 @@ export const LEGAL_SECTIONS: LegalSectionItem[] = [
         body: 'Under the Digital Personal Data Protection Act, 2023, every user ("Data Principal") has the right to:',
         points: [
           'Right to Withdraw Consent (Sec. 6(4)): Disable GPS, AI processing, local history, or report submission anytime using the controls above. Withdrawal is as easy as giving consent.',
-          'Right to Access Information (Sec. 11): Export a readable JSON snapshot of all data stored locally on your device using "Download My Data (JSON)".',
+          'Right to Access Information (Sec. 11): Export a mobile-readable PDF report of all data stored locally on your device using "Download My Data".',
           'Right to Correction & Erasure (Sec. 12): Update your saved trips/origin directly or tap "Clear All Local Data" to erase all browser-stored app data immediately.',
           'Right of Grievance Redressal (Sec. 13): Contact our Grievance Officer below for prompt resolution before escalating to the Data Protection Board of India (DPBI).',
           'Right to Nominate (Sec. 14): Nominate an individual to exercise your DPDP rights in the event of death or incapacity by writing to the Grievance Officer.',
@@ -204,6 +204,52 @@ export const LEGAL_SECTIONS: LegalSectionItem[] = [
           'Mapping & Attribution: Interactive maps and routing rely on Google Maps Platform (Google LLC Terms & Privacy) and OpenStreetMap data (© OpenStreetMap contributors, licensed under ODbL).',
           'Emergency & Safety Limitation (112): GharTak provides informational guidance only and is NOT an emergency response service or personal safety guarantee. In any emergency or late-night safety threat, immediately dial 112 (India Emergency) or contact on-duty Metro/Pune Police personnel.',
           'As-Is Warranty & Governing Law: To the fullest extent permitted under Indian law, GharTak is provided on an "AS IS" and "AS AVAILABLE" basis without warranties of continuous uptime or accuracy. Any legal dispute shall be subject to the exclusive jurisdiction of competent courts in Pune, Maharashtra, India.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'open-data-licensing',
+    badge: 'Open Data, GitHub OSS, Maps ToS & Geospatial Law',
+    title: {
+      en: 'Open-Source Repos, Public Feeds, Google Maps ToS & Web/PWA Law',
+      mr: 'ओपन-सोर्स कोड, सार्वजनिक ट्रान्झिट डेटा, Google Maps अटी व भू-स्थानिक कायदा',
+      hi: 'ओपन-सोर्स कोड, सार्वजनिक ट्रांज़िट डेटा, Google Maps शर्तें व भू-स्थानिक कानून',
+    },
+    summary: {
+      en: 'Copyright Act 1957 open-source & ODbL attributions, public PMPML/Metro factual data legality, Google Maps Platform ToS (no scraping), National Geospatial Policy 2022, and CERT-In/PWA browser security.',
+      mr: 'कॉपीराइट कायदा १९५७ ओपन-सोर्स व ODbL श्रेय, PMPML/मेट्रो सार्वजनिक माहिती, Google Maps अटी (स्क्रॅपिंग नाही), राष्ट्रीय भू-स्थानिक धोरण २०२२ आणि PWA सुरक्षा.',
+      hi: 'कॉपीराइट अधिनियम 1957 ओपन-सोर्स व ODbL श्रेय, PMPML/मेट्रो सार्वजनिक डेटा, Google Maps शर्तें (स्क्रैपिंग निषिद्ध), राष्ट्रीय भू-स्थानिक नीति 2022 और PWA सुरक्षा।',
+    },
+    clauses: [
+      {
+        heading: '1. Open-Source Libraries, GitHub Repositories & Copyright Act, 1957',
+        body: 'GharTak builds strictly on permissively licensed open-source software and public community transit resources in full compliance with the Indian Copyright Act, 1957 and respective upstream licenses:',
+        points: [
+          'Permissive OSS Attribution: Core web dependencies (React, Vite, Tailwind CSS, Lucide Icons, Framer Motion, Express, Firebase SDK, and @vis.gl/react-google-maps) are used under their respective MIT / Apache-2.0 / ISC licenses with copyright notices retained.',
+          'Factual Transit Data Principle: Publicly published station names, route numbers, interchange locations, notified RTA meter tariffs, and public timetable frequencies represent factual civic information rather than proprietary creative works.',
+          'Community Open Transit Feeds (reclaim.city & Open GTFS): Live PMPML bus location overlays consume publicly documented civic open-transit endpoints (maps.reclaim.city / Open GTFS static schedules) strictly for non-commercial commuter assistance. Any upstream feed owner may request immediate attribution changes or disconnection via our Grievance Officer.',
+          'OpenStreetMap Attribution (ODbL 1.0): Where OpenStreetMap / Photon / Nominatim geographic data is used for fallback geocoding or corridor geometry, data is © OpenStreetMap contributors and licensed under the Open Database License (ODbL 1.0 — https://www.openstreetmap.org/copyright).',
+        ],
+      },
+      {
+        heading: '2. Google Maps Platform Terms of Service & Strict Anti-Scraping Compliance',
+        body: 'By using GharTak’s interactive map, place autocomplete, and distance estimation features, you are also bound by the Google Maps/Google Earth Additional Terms of Service (https://maps.google.com/help/terms_maps/) and Google Privacy Policy (https://policies.google.com/privacy):',
+        points: [
+          'Official APIs Only — Zero Scraping: GharTak queries Google Maps strictly through official Google Maps Platform APIs (Maps JavaScript API, Places API New, Routes API). GharTak NEVER scrapes Google Maps web pages, never bulk-downloads business listings, and never builds an unauthorized derivative database from Google Maps Content.',
+          'No AI Model Training on Maps Content: In compliance with Google Maps Platform Service Specific Terms and Generative AI Terms, Google Maps Content (place names, coordinates, routes) is NEVER used to train, fine-tune, or improve any AI or machine-learning model.',
+          'Caching & Acceptable Use Policy (AUP): Place autocomplete requests are session-tokenized and debounced; coordinates are never cached beyond permitted limits (≤30 days); and Google Maps features are strictly excluded from high-risk emergency dispatch, autonomous vehicle control, or child-directed profiling.',
+          'Revocable Location Consent: Device GPS access is requested only after explicit browser permission and can be revoked anytime in Settings -> Privacy & Security.',
+        ],
+      },
+      {
+        heading: '3. National Geospatial Policy, 2022 & Indian Web / PWA Compliance',
+        body: 'GharTak operates as a lawful civilian Indian Progressive Web Application (PWA) designed for Pune commuters:',
+        points: [
+          'National Geospatial Policy, 2022 (Dept. of Science & Technology, Govt. of India): GharTak displays exclusively public civilian transport corridors, streets, and landmarks — zero restricted defence, cantonment security, or sensitive critical-infrastructure mapping data is collected or published.',
+          'Transparent Browser & PWA Permissions: GPS, Microphone (voice planner), Camera (on-device face-blurred sign reader), and Notifications are requested strictly at runtime via standard W3C browser permission dialogs and work solely over encrypted HTTPS/TLS.',
+          'CERT-In & IT Act Sec. 43A Security Hygiene: All secret API keys reside strictly on the server (never in browser bundles or public GitHub repos), Firestore security rules deny unauthorized client writes, and server proxies apply input validation and rate limiting.',
+          'Right to Immediate Takedown / Attribution Update: If any open-source author, transit agency (Maha Metro, PITCMRL, PMPML, PMC, PMRDA), or data publisher notices any missing credit or data discrepancy, writing to our Grievance Officer triggers immediate review and removal within 24–36 hours.',
         ],
       },
     ],

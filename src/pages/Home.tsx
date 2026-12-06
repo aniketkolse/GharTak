@@ -16,10 +16,14 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { safeFetchJson } from '../lib/api';
-import { fetchPlaceDetails, fetchPlacesAutocomplete, type PlaceSuggestion } from '../lib/transitApi';
+import {
+  fetchPlaceDetails,
+  fetchPlacesAutocomplete,
+  getInstantLocalPlaceSuggestions,
+  type PlaceSuggestion,
+} from '../lib/transitApi';
 import { formatDistance } from '../lib/distance';
 import { RoutePlanningLoader } from '../components/RoutePlanningLoader';
-import { HomeMenuDrawer } from '../components/HomeMenuDrawer';
 import { TakuMascot } from '../components/TakuMascot';
 import type { DoorToDoorPlan } from '../types/doorToDoor';
 
@@ -69,7 +73,6 @@ export const Home: React.FC = () => {
   } = useApp();
 
   const [locationSheetOpen, setLocationSheetOpen] = useState(false);
-  const [menuDrawerOpen, setMenuDrawerOpen] = useState(false);
   const [goingSavedTrip, setGoingSavedTrip] = useState(false);
   const [originDraft, setOriginDraft] = useState(manualOriginText);
   const [originSuggestions, setOriginSuggestions] = useState<PlaceSuggestion[]>([]);
@@ -85,15 +88,25 @@ export const Home: React.FC = () => {
       setOriginSuggestions([]);
       return;
     }
+    let active = true;
+    const instant = getInstantLocalPlaceSuggestions(q);
+    if (instant.length > 0) {
+      setOriginSuggestions(instant);
+    }
     const timer = window.setTimeout(async () => {
       try {
-        const res = await fetchPlacesAutocomplete(q, userLocation);
-        setOriginSuggestions(res.suggestions || []);
+        const res = await fetchPlacesAutocomplete(q, userLocation, (partial) => {
+          if (active) setOriginSuggestions(partial);
+        });
+        if (active) setOriginSuggestions(res.suggestions || []);
       } catch {
-        setOriginSuggestions([]);
+        if (active && instant.length === 0) setOriginSuggestions([]);
       }
-    }, 240);
-    return () => window.clearTimeout(timer);
+    }, 260);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
   }, [locationSheetOpen, originDraft, userLocation]);
 
   useEffect(() => {
@@ -273,10 +286,8 @@ export const Home: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => setMenuDrawerOpen(true)}
+            onClick={() => navigate('/settings')}
             aria-label={t.menuBtnLabel}
-            aria-expanded={menuDrawerOpen}
-            aria-controls="home-settings-drawer"
             className="w-[44px] h-[44px] rounded-[14px] bg-[var(--navy-surface)]/95 border border-[var(--navy-line)] text-[var(--white)] inline-flex items-center justify-center active:scale-95 transition-transform shrink-0 shadow-[var(--shadow-hard-small)]"
           >
             <Menu className="w-5 h-5 text-[var(--white)]" />
@@ -294,89 +305,8 @@ export const Home: React.FC = () => {
         </div>
       </header>
 
-      {/* Spacious Consumer Cards: Plan, Guide, Report & My Trip Only */}
+      {/* Spacious Consumer Cards: Plan, Guide, Report & My Trip (Active Planned Trip replaces My Trip when active) */}
       <div className="gt-scroll-body gt-no-scrollbar px-4 pt-5 pb-6 flex flex-col gap-4">
-        {/* 0. Resume active trip / view the latest plan */}
-        {activeDoorToDoorPlan && activeDoorToDoorPlan.status === 'ok' && (
-          <section
-            aria-label={isTripNavigating ? t.resumeTripTitle : t.planReadyTitle}
-            className={`gt-card-compact p-4 flex items-center gap-3 shrink-0 border ${
-              isTripNavigating
-                ? 'border-[var(--pink)]/30 bg-[var(--pink-soft)]/45'
-                : 'border-[var(--violet)]/30 bg-[var(--violet-soft)]/45'
-            }`}
-          >
-            <span
-              className={`w-10 h-10 rounded-[12px] flex items-center justify-center shrink-0 ${
-                isTripNavigating
-                  ? 'bg-[var(--pink)] text-[var(--white)]'
-                  : 'bg-[var(--violet)] text-[var(--white)]'
-              }`}
-            >
-              <Navigation className="w-5 h-5" />
-            </span>
-
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5">
-                {isTripNavigating && (
-                  <span
-                    aria-hidden="true"
-                    className="w-1.5 h-1.5 rounded-full bg-[var(--pink)] animate-pulse motion-reduce:animate-none"
-                  />
-                )}
-                <span
-                  className={`text-[11px] font-extrabold uppercase tracking-wider ${
-                    isTripNavigating ? 'text-[var(--pink)]' : 'text-[var(--violet)]'
-                  }`}
-                >
-                  {isTripNavigating ? t.resumeTripTitle : t.planReadyTitle}
-                </span>
-              </div>
-              <div className="text-sm font-extrabold text-[var(--ink)] truncate mt-0.5">
-                {activeDoorToDoorPlan.destination.name}
-              </div>
-              {resumeSubtitle && (
-                <div className="text-[11px] font-semibold text-[var(--muted)] truncate mt-0.5">
-                  {resumeSubtitle}
-                </div>
-              )}
-            </div>
-
-            {isTripNavigating ? (
-              <button
-                type="button"
-                onClick={handleResumeActiveTrip}
-                className="min-h-[40px] px-3 rounded-[12px] bg-[var(--pink)] text-[var(--white)] text-xs font-extrabold inline-flex items-center gap-1 shrink-0 active:scale-95 transition-transform"
-              >
-                <span>{t.resumeTripButton}</span>
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            ) : (
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={handleResumeActiveTrip}
-                  className="min-h-[40px] px-3 rounded-[12px] bg-[var(--violet)] text-[var(--white)] text-xs font-extrabold inline-flex items-center gap-1 active:scale-95 transition-transform"
-                >
-                  <span>{t.planReadyButton}</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveDoorToDoorPlan(null);
-                    setLatestTripResult(null);
-                  }}
-                  aria-label={t.resumeDismissLabel}
-                  className="w-9 h-9 rounded-full bg-[var(--white)] border border-[var(--line)] text-[var(--muted)] flex items-center justify-center shrink-0 active:scale-95 transition-transform"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
-          </section>
-        )}
-
         {/* 1. Primary Plan Card + Metro AI Mic */}
         <section
           aria-label={t.planTitle}
@@ -476,8 +406,101 @@ export const Home: React.FC = () => {
           </button>
         </div>
 
-        {/* 3. My Trip Card (Only bottom card on Home) */}
-        {savedDailyTrip ? (
+        {/* 3. Bottom My Trip Slot — Active Planned Trip replaces saved My Trip until ended */}
+        {hasActivePlan && activeDoorToDoorPlan ? (
+          <section
+            aria-label={isTripNavigating ? t.resumeTripTitle : t.planReadyTitle}
+            className={`gt-card-compact p-4 flex flex-col gap-3 shrink-0 border ${
+              isTripNavigating
+                ? 'border-[var(--pink)]/35 bg-[var(--pink-soft)]/45'
+                : 'border-[var(--violet)]/35 bg-[var(--violet-soft)]/45'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                {isTripNavigating && (
+                  <span
+                    aria-hidden="true"
+                    className="w-2 h-2 rounded-full bg-[var(--pink)] animate-pulse motion-reduce:animate-none shrink-0"
+                  />
+                )}
+                <span
+                  className={`text-[11px] font-extrabold uppercase tracking-wider truncate ${
+                    isTripNavigating ? 'text-[var(--pink)]' : 'text-[var(--violet)]'
+                  }`}
+                >
+                  {t.myTripTitle} · {isTripNavigating ? t.resumeTripTitle : t.planReadyTitle}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => navigate('/trips')}
+                className="min-h-[32px] px-2.5 rounded-[10px] bg-[var(--white)]/90 border border-[var(--line)] text-[11px] font-extrabold text-[var(--ink)] inline-flex items-center gap-1 shrink-0 hover:bg-[var(--white)] transition-colors"
+              >
+                <span>{t.allTripsLinkLabel}</span>
+                <ChevronRight className="w-3 h-3 text-[var(--muted)]" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <span
+                className={`w-11 h-11 rounded-[13px] flex items-center justify-center shrink-0 ${
+                  isTripNavigating
+                    ? 'bg-[var(--pink)] text-[var(--white)]'
+                    : 'bg-[var(--violet)] text-[var(--white)]'
+                }`}
+              >
+                <Navigation className="w-5 h-5" />
+              </span>
+
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-extrabold text-[var(--ink)] truncate">
+                  {activeDoorToDoorPlan.origin?.label || currentLocationLabel} →{' '}
+                  {activeDoorToDoorPlan.destination.name}
+                </div>
+                {resumeSubtitle && (
+                  <div className="text-xs font-semibold text-[var(--muted)] truncate mt-0.5">
+                    {resumeSubtitle}
+                  </div>
+                )}
+              </div>
+
+              {isTripNavigating ? (
+                <button
+                  type="button"
+                  onClick={handleResumeActiveTrip}
+                  className="min-h-[42px] px-3.5 rounded-[12px] bg-[var(--pink)] text-[var(--white)] text-xs font-extrabold inline-flex items-center gap-1 shrink-0 active:scale-95 transition-transform"
+                >
+                  <span>{t.resumeTripButton}</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              ) : (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleResumeActiveTrip}
+                    className="min-h-[42px] px-3.5 rounded-[12px] bg-[var(--violet)] text-[var(--white)] text-xs font-extrabold inline-flex items-center gap-1 active:scale-95 transition-transform"
+                  >
+                    <span>{t.planReadyButton}</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveDoorToDoorPlan(null);
+                      setLatestTripResult(null);
+                    }}
+                    aria-label={t.resumeDismissLabel}
+                    className="w-9 h-9 rounded-full bg-[var(--white)] border border-[var(--line)] text-[var(--muted)] flex items-center justify-center shrink-0 active:scale-95 transition-transform"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+          </section>
+        ) : savedDailyTrip ? (
           <section
             aria-label={t.myTripTitle}
             className="gt-card-compact p-4 border border-[var(--line)] flex items-center justify-between gap-3 shrink-0"
@@ -686,7 +709,6 @@ export const Home: React.FC = () => {
           </div>
         </div>
       )}
-      <HomeMenuDrawer open={menuDrawerOpen} onClose={() => setMenuDrawerOpen(false)} />
     </div>
   );
 };

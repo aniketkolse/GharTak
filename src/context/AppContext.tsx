@@ -87,6 +87,7 @@ export type AppView =
   | 'team'
   | 'privacy'
   | 'about'
+  | 'settings'
   | 'onboarding-lang'
   | 'not-found';
 
@@ -509,6 +510,7 @@ export function pathToAppView(pathname: string): AppView {
   if (clean === '/team') return 'team';
   if (clean === '/privacy') return 'privacy';
   if (clean === '/about') return 'about';
+  if (clean === '/settings') return 'settings';
   return 'not-found';
 }
 
@@ -550,6 +552,8 @@ export function appViewToPath(view: AppView): string {
       return '/privacy';
     case 'about':
       return '/about';
+    case 'settings':
+      return '/settings';
     case 'home':
     default:
       return '/';
@@ -564,6 +568,8 @@ interface AppContextValue {
   completeOnboarding: () => void;
   routePath: string;
   navigate: (path: string) => void;
+  goBack: (fallbackPath?: string) => void;
+  canGoBack: boolean;
   textScale: TextScale;
   setTextScale: (scale: TextScale) => void;
   activeView: AppView;
@@ -973,37 +979,81 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [dpdpConsent.localHistory, isTripNavigating, activeDoorToDoorPlan, latestTripResult, activeTripStartedAtMs]);
 
-  const navigate = useCallback((nextPath: string) => {
+  const navHistoryRef = useRef<string[]>([routePath]);
+  const [canGoBack, setCanGoBack] = useState<boolean>(false);
+
+  const normalizeRoutePath = useCallback((nextPath: string): string => {
     const clean = nextPath.startsWith('/') ? nextPath : `/${nextPath}`;
-    const normalized =
-      clean === '/night' || clean === '/extra-help' || clean === '/onboarding/extra-help'
-        ? '/'
-        : clean === '/trip/arrived'
-          ? '/map'
-          : clean;
-    setRoutePath(normalized);
-    if (typeof window !== 'undefined' && window.location.pathname !== normalized) {
-      window.history.pushState({}, '', normalized);
+    if (clean === '/night' || clean === '/extra-help' || clean === '/onboarding/extra-help') {
+      return '/';
     }
-    if (typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, behavior: 'auto' });
+    if (clean === '/trip/arrived') {
+      return '/map';
     }
+    return clean;
   }, []);
+
+  const navigate = useCallback(
+    (nextPath: string) => {
+      const normalized = normalizeRoutePath(nextPath);
+      const stack = navHistoryRef.current;
+      if (stack[stack.length - 1] !== normalized) {
+        stack.push(normalized);
+        if (stack.length > 40) {
+          stack.splice(0, stack.length - 40);
+        }
+      }
+      setCanGoBack(stack.length > 1);
+      setRoutePath(normalized);
+      if (typeof window !== 'undefined' && window.location.pathname !== normalized) {
+        window.history.pushState({ ghartakPath: normalized }, '', normalized);
+      }
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
+    },
+    [normalizeRoutePath]
+  );
+
+  const goBack = useCallback(
+    (fallbackPath = '/') => {
+      const stack = navHistoryRef.current;
+      let target: string;
+      if (stack.length > 1) {
+        stack.pop();
+        target = stack[stack.length - 1] || normalizeRoutePath(fallbackPath);
+      } else {
+        target = normalizeRoutePath(fallbackPath);
+        navHistoryRef.current = [target];
+      }
+      setCanGoBack(navHistoryRef.current.length > 1);
+      setRoutePath(target);
+      if (typeof window !== 'undefined' && window.location.pathname !== target) {
+        window.history.replaceState({ ghartakPath: target }, '', target);
+      }
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
+    },
+    [normalizeRoutePath]
+  );
 
   useEffect(() => {
     const onPopState = () => {
-      const p = window.location.pathname || '/';
-      if (p === '/night' || p === '/extra-help' || p === '/onboarding/extra-help') {
-        setRoutePath('/');
-      } else if (p === '/trip/arrived') {
-        setRoutePath('/map');
+      const p = normalizeRoutePath(window.location.pathname || '/');
+      const stack = navHistoryRef.current;
+      const existingIdx = stack.lastIndexOf(p);
+      if (existingIdx >= 0) {
+        stack.splice(existingIdx + 1);
       } else {
-        setRoutePath(p);
+        stack.push(p);
       }
+      setCanGoBack(stack.length > 1);
+      setRoutePath(p);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, []);
+  }, [normalizeRoutePath]);
 
   useEffect(() => {
     const onQuota = () => setMapsQuotaExceeded(true);
@@ -2250,6 +2300,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     completeOnboarding,
     routePath,
     navigate,
+    goBack,
+    canGoBack,
     textScale,
     setTextScale,
     activeView,

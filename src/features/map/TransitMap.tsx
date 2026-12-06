@@ -50,6 +50,8 @@ interface Props {
   onSelectTrain?: (train: LiveTrainVehicleItem | null) => void;
   selectedBusRoute?: PmpmlRouteDetail | null;
   focusedStreetPoint?: { lat: number; lng: number; label: string } | null;
+  stationFocusNonce?: number;
+  recenterNonce?: number;
   mapTypeId?: MapTypeOption;
   mapsQuotaExceeded?: boolean;
   showOnlyLiveBuses?: boolean;
@@ -683,7 +685,7 @@ function drawIsometricMetro3D(
       );
     }
 
-    // Leading cab dark aerodynamic windshield cap + crisp solid black direction arrow on roof!
+    // Leading cab dark aerodynamic windshield cap (clean rooftop — direction arrow sits in front of the parallel distance badge)
     if (idx === 1) {
       fillQuad(
         ctx,
@@ -693,19 +695,6 @@ function drawIsometricMetro3D(
         pt(carHalfL * 0.54, -halfW * 0.72, height + 0.25 * scale),
         'rgb(15, 23, 42)'
       );
-      const aTip = pt(carHalfL * 0.42, 0, height + 0.5 * scale);
-      const aL = pt(-carHalfL * 0.26, -halfW * 0.52, height + 0.5 * scale);
-      const aR = pt(-carHalfL * 0.26, halfW * 0.52, height + 0.5 * scale);
-      ctx.beginPath();
-      ctx.moveTo(aTip.x, aTip.y);
-      ctx.lineTo(aL.x, aL.y);
-      ctx.lineTo(aR.x, aR.y);
-      ctx.closePath();
-      ctx.fillStyle = selected ? p.yellow : 'rgb(14, 18, 28)';
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
-      ctx.lineWidth = 0.75;
-      ctx.stroke();
     }
   }
 }
@@ -1088,14 +1077,15 @@ const CanvasVehiclesOverlay: React.FC<{
         ? '800 10px "Plus Jakarta Sans", system-ui, sans-serif'
         : '800 9.5px "Plus Jakarta Sans", system-ui, sans-serif';
       const numWidth = Math.ceil(ctx.measureText(routeNum).width);
-      const arrowChipW = 13;
-      const acTagW = isAc ? 18 : 0;
+      const acTagW = isAc ? 17 : 0;
       const gap = 3.5;
-      const padX = 4.5;
-      const boxW = padX + arrowChipW + gap + numWidth + (isAc ? gap + acTagW : 0) + padX;
-      const boxH = 16;
+      const padX = 5;
+      const rectW = padX + numWidth + (isAc ? gap + acTagW : 0) + padX;
+      const rectH = 16;
+      const arrowSpan = 13;
+      const arrowGap = 3;
 
-      // Bus screen forward vector (fx, fy) and upright text angle parallel to the bus corridor
+      // Bus screen forward vector (fx, fy) and upright angle parallel to the bus body
       const rad = (bearingDeg * Math.PI) / 180;
       const fx = Math.sin(rad);
       const fy = -Math.cos(rad);
@@ -1109,7 +1099,7 @@ const CanvasVehiclesOverlay: React.FC<{
         arrowPointsLeft = true;
       }
 
-      // Choose the normal pointing toward the upper flank of the bus (or right side for N/S routes)
+      // Upper flank normal parallel to bus side (never overlapping the bus rooftop)
       let nx = Math.sin(parallelAngle);
       let ny = -Math.cos(parallelAngle);
       if (ny > 0.15 || (Math.abs(ny) <= 0.15 && nx < 0)) {
@@ -1117,73 +1107,54 @@ const CanvasVehiclesOverlay: React.FC<{
         ny = -ny;
       }
 
-      // Anchor centered just outside the upper bus flank (accounting for 3D roof height elevation)
-      const busVisualOffset = (5.4 + 9.2) * scale;
+      const busVisualOffset = (5.4 + 10.2) * scale;
       const anchorX = cx + nx * busVisualOffset;
-      const anchorY = cy - 4.4 * scale + ny * busVisualOffset;
+      const anchorY = cy - 4.8 * scale + ny * busVisualOffset;
 
       ctx.save();
       ctx.translate(anchorX, anchorY);
       ctx.rotate(parallelAngle);
 
-      const bx = -boxW / 2;
-      const by = -boxH / 2;
+      const totalW = rectW + arrowGap + arrowSpan;
+      const startX = -totalW / 2;
+      const bx = arrowPointsLeft ? startX + arrowSpan + arrowGap : startX;
+      const by = -rectH / 2;
 
-      // Crisp micro-shadow
+      // Crisp micro-shadow under route number rectangle
       ctx.fillStyle = 'rgba(15, 23, 42, 0.16)';
-      drawRoundedRectPath(ctx, bx + 0.5, by + 1.5, boxW, boxH, 5);
+      drawRoundedRectPath(ctx, bx + 0.5, by + 1.5, rectW, rectH, 5);
       ctx.fill();
 
-      // Clean white or selected yellow badge
+      // Route number rectangle (parallel to bus upper flank)
       ctx.fillStyle = selected ? palette.yellow : 'rgba(255, 255, 255, 0.97)';
-      drawRoundedRectPath(ctx, bx, by, boxW, boxH, 5);
+      drawRoundedRectPath(ctx, bx, by, rectW, rectH, 5);
       ctx.fill();
 
-      ctx.strokeStyle = selected
-        ? palette.ink
-        : isAc
-          ? 'rgba(29, 99, 216, 0.55)'
-          : 'rgba(21, 128, 61, 0.58)';
-      ctx.lineWidth = selected ? 1.25 : 1;
-      ctx.stroke();
-
-      // Directional arrow pointing forward along the bus travel line
-      const arrowCx = bx + padX + arrowChipW / 2;
-      const arrowCy = by + boxH / 2;
-      ctx.fillStyle = selected
+      const accentColor = selected
         ? palette.ink
         : isAc
           ? 'rgb(29, 99, 216)'
           : 'rgb(21, 128, 61)';
-      ctx.beginPath();
-      ctx.arc(arrowCx, arrowCy, 5.5, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.strokeStyle = selected
+        ? palette.ink
+        : isAc
+          ? 'rgba(29, 99, 216, 0.6)'
+          : 'rgba(21, 128, 61, 0.62)';
+      ctx.lineWidth = selected ? 1.25 : 1;
+      ctx.stroke();
 
-      ctx.save();
-      ctx.translate(arrowCx, arrowCy);
-      ctx.rotate(arrowPointsLeft ? -Math.PI / 2 : Math.PI / 2);
-      ctx.beginPath();
-      ctx.moveTo(0, -3.1);
-      ctx.lineTo(2.4, 2.1);
-      ctx.lineTo(0, 0.9);
-      ctx.lineTo(-2.4, 2.1);
-      ctx.closePath();
-      ctx.fillStyle = 'rgb(255, 255, 255)';
-      ctx.fill();
-      ctx.restore();
-
-      // Crisp bus route number
-      const textX = bx + padX + arrowChipW + gap;
+      // Bus route number text
+      const textX = bx + padX;
       ctx.fillStyle = selected ? palette.ink : 'rgb(15, 23, 42)';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(routeNum, textX, by + boxH / 2 + 0.4);
+      ctx.fillText(routeNum, textX, by + rectH / 2 + 0.4);
 
       // Compact inline AC tag on AC e-Buses
       if (isAc) {
         const acX = textX + numWidth + gap;
         const acY = by + 2.5;
-        const acH = boxH - 5;
+        const acH = rectH - 5;
         ctx.fillStyle = selected ? 'rgb(15, 23, 42)' : 'rgba(29, 99, 216, 0.14)';
         drawRoundedRectPath(ctx, acX, acY, acTagW, acH, 3);
         ctx.fill();
@@ -1194,37 +1165,140 @@ const CanvasVehiclesOverlay: React.FC<{
         ctx.fillText('AC', acX + acTagW / 2, acY + acH / 2 + 0.2);
       }
 
+      // Leading direction arrow positioned cleanly in front of the bus number rectangle
+      const arrowCx = arrowPointsLeft
+        ? startX + arrowSpan / 2
+        : bx + rectW + arrowGap + arrowSpan / 2;
+      const arrowCy = 0;
+
+      ctx.fillStyle = accentColor;
+      ctx.beginPath();
+      ctx.arc(arrowCx, arrowCy, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.save();
+      ctx.translate(arrowCx, arrowCy);
+      ctx.rotate(arrowPointsLeft ? -Math.PI / 2 : Math.PI / 2);
+      ctx.beginPath();
+      ctx.moveTo(0, -3.3);
+      ctx.lineTo(2.6, 2.2);
+      ctx.lineTo(0, 1.0);
+      ctx.lineTo(-2.6, 2.2);
+      ctx.closePath();
+      ctx.fillStyle = selected ? palette.yellow : 'rgb(255, 255, 255)';
+      ctx.fill();
+      ctx.restore();
+
       ctx.restore();
     };
 
-    const drawMetroDistanceBadge = (
+    const drawMetroSideCallout = (
       ctx: CanvasRenderingContext2D,
       text: string,
       cx: number,
-      bottomY: number,
+      cy: number,
+      bearingDeg: number,
+      scale: number,
+      isParked: boolean,
+      selected: boolean,
       bg: string,
       fg: string,
       border: string
     ) => {
       ctx.font = '800 10px "Plus Jakarta Sans", system-ui, sans-serif';
       const padX = 5.5;
-      const textW = ctx.measureText(text).width;
+      const textW = Math.ceil(ctx.measureText(text).width);
       const pillW = Math.ceil(textW + padX * 2);
-      const pillH = 15;
-      const px = Math.round(cx - pillW / 2);
-      const py = Math.round(bottomY - pillH);
+      const pillH = 16;
+      const arrowSpan = isParked ? 0 : 13;
+      const arrowGap = isParked ? 0 : 3;
 
+      // Train screen forward vector (fx, fy) and upright angle horizontally parallel to the train body
+      const rad = (bearingDeg * Math.PI) / 180;
+      const fx = Math.sin(rad);
+      const fy = -Math.cos(rad);
+      let parallelAngle = Math.atan2(fy, fx);
+      let arrowPointsLeft = false;
+      if (parallelAngle > Math.PI / 2) {
+        parallelAngle -= Math.PI;
+        arrowPointsLeft = true;
+      } else if (parallelAngle < -Math.PI / 2) {
+        parallelAngle += Math.PI;
+        arrowPointsLeft = true;
+      }
+
+      // Anchor parallel beside the train's upper flank (NOT sitting on top of the rooftop)
+      let nx = Math.sin(parallelAngle);
+      let ny = -Math.cos(parallelAngle);
+      if (ny > 0.15 || (Math.abs(ny) <= 0.15 && nx < 0)) {
+        nx = -nx;
+        ny = -ny;
+      }
+
+      const metroVisualOffset = (5.1 + 11.2) * scale;
+      const anchorX = cx + nx * metroVisualOffset;
+      const anchorY = cy - 5.0 * scale + ny * metroVisualOffset;
+
+      ctx.save();
+      ctx.translate(anchorX, anchorY);
+      ctx.rotate(parallelAngle);
+
+      const totalW = pillW + arrowGap + arrowSpan;
+      const startX = -totalW / 2;
+      const px = arrowPointsLeft ? startX + arrowSpan + arrowGap : startX;
+      const py = -pillH / 2;
+
+      // Soft shadow beneath distance rectangle
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.2)';
+      drawRoundedRectPath(ctx, px + 0.5, py + 1.5, pillW, pillH, 5);
+      ctx.fill();
+
+      // Distance / meter rectangle parallel to the train flank
       ctx.fillStyle = bg;
       drawRoundedRectPath(ctx, px, py, pillW, pillH, 5);
       ctx.fill();
-      ctx.lineWidth = 1;
+      ctx.lineWidth = selected ? 1.3 : 1;
       ctx.strokeStyle = border;
       ctx.stroke();
 
       ctx.fillStyle = fg;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(text, cx, py + pillH / 2 + 0.5);
+      ctx.fillText(text, px + pillW / 2, py + pillH / 2 + 0.4);
+
+      // Leading direction arrow placed cleanly in front of the distance rectangle (never on the rooftop)
+      if (!isParked) {
+        const arrowCx = arrowPointsLeft
+          ? startX + arrowSpan / 2
+          : px + pillW + arrowGap + arrowSpan / 2;
+        const arrowCy = 0;
+
+        ctx.fillStyle = selected ? palette.ink : 'rgb(15, 23, 42)';
+        ctx.beginPath();
+        ctx.arc(arrowCx, arrowCy, 6.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = selected ? palette.yellow : 'rgba(255, 255, 255, 0.95)';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+
+        ctx.save();
+        ctx.translate(arrowCx, arrowCy);
+        ctx.rotate(arrowPointsLeft ? -Math.PI / 2 : Math.PI / 2);
+        ctx.beginPath();
+        ctx.moveTo(0, -3.4);
+        ctx.lineTo(2.7, 2.2);
+        ctx.lineTo(0, 1.0);
+        ctx.lineTo(-2.7, 2.2);
+        ctx.closePath();
+        ctx.fillStyle = selected ? palette.yellow : 'rgb(255, 255, 255)';
+        ctx.fill();
+        ctx.restore();
+      }
+
+      ctx.restore();
     };
 
     const renderFrame = (nowMs: number) => {
@@ -1383,11 +1457,15 @@ const CanvasVehiclesOverlay: React.FC<{
             : formatDistance(rawDistKm, { lang: snap.lang, compact: true });
           const badgeBg = item.selected ? palette.yellow : palette.pink;
 
-          drawMetroDistanceBadge(
+          drawMetroSideCallout(
             ctx,
             distLabel,
             item.x,
-            item.y - Math.round(17 * vehicleScale),
+            item.y,
+            item.bearing,
+            vehicleScale,
+            isParked,
+            item.selected,
             badgeBg,
             item.selected ? palette.ink : palette.white,
             item.selected ? palette.ink : palette.white
@@ -1902,6 +1980,8 @@ function MapCameraController({
   selectedBusRoute,
   selectedLiveBus,
   selectedStationId,
+  stationFocusNonce = 0,
+  recenterNonce = 0,
   focusedStreetPoint,
   isNavigating,
   userLocation,
@@ -1911,11 +1991,17 @@ function MapCameraController({
   selectedBusRoute: PmpmlRouteDetail | null;
   selectedLiveBus: LivePmpmlBus | null;
   selectedStationId?: string | null;
+  stationFocusNonce?: number;
+  recenterNonce?: number;
   focusedStreetPoint?: { lat: number; lng: number; label: string } | null;
   isNavigating?: boolean;
   userLocation?: LatLng | null;
 }) {
   const map = useMap();
+  const linesRef = useRef(lines);
+  linesRef.current = lines;
+  const userLocationRef = useRef(userLocation);
+  userLocationRef.current = userLocation;
 
   const routeKey = activeRoute
     ? `${activeRoute.origin.coords.lat.toFixed(4)},${activeRoute.origin.coords.lng.toFixed(4)}->${activeRoute.destination.coords.lat.toFixed(4)},${activeRoute.destination.coords.lng.toFixed(4)}`
@@ -1923,73 +2009,108 @@ function MapCameraController({
   const busRouteKey = selectedBusRoute ? `${selectedBusRoute.routeNumber}:${selectedBusRoute.polyline.length}` : '';
   const busIdKey = selectedLiveBus ? selectedLiveBus.id : '';
   const streetKey = focusedStreetPoint ? `${focusedStreetPoint.lat.toFixed(4)},${focusedStreetPoint.lng.toFixed(4)}` : '';
-  const navFocusDoneRef = useRef<string>('');
 
+  // Track the exact last applied focus target so background GPS ticks, live vehicle updates,
+  // or line reloads NEVER snap the camera back while the user is exploring elsewhere on the map.
+  const lastAppliedTargetRef = useRef<string>('');
+  const lastRecenterNonceRef = useRef<number>(recenterNonce);
+
+  // Explicit "Center on me" button trigger
+  useEffect(() => {
+    if (!map || recenterNonce <= 0 || recenterNonce === lastRecenterNonceRef.current) return;
+    lastRecenterNonceRef.current = recenterNonce;
+    const loc = userLocationRef.current;
+    if (loc) {
+      map.panTo({ lat: loc.lat, lng: loc.lng });
+      if ((map.getZoom() ?? 12) < 15) map.setZoom(15);
+    }
+  }, [map, recenterNonce]);
+
+  // Deliberate target-change camera transitions only
   useEffect(() => {
     if (!map || typeof google === 'undefined' || !google.maps?.LatLngBounds) return;
 
     if (isNavigating && activeRoute) {
-      const targetKey = `${routeKey}:nav`;
-      if (navFocusDoneRef.current !== targetKey) {
-        navFocusDoneRef.current = targetKey;
-        const focusOrigin = userLocation ?? activeRoute.origin.coords;
+      const targetKey = `nav:${routeKey}`;
+      if (lastAppliedTargetRef.current !== targetKey) {
+        lastAppliedTargetRef.current = targetKey;
+        const focusOrigin = userLocationRef.current ?? activeRoute.origin.coords;
         map.panTo(focusOrigin);
         map.setZoom(15);
       }
       return;
     }
-    navFocusDoneRef.current = '';
 
     if (activeRoute) {
-      const bounds = new google.maps.LatLngBounds();
-      bounds.extend(activeRoute.origin.coords);
-      bounds.extend(activeRoute.destination.coords);
-      if (activeRoute.metroLeg) {
-        bounds.extend({
-          lat: activeRoute.metroLeg.boardingStation.lat,
-          lng: activeRoute.metroLeg.boardingStation.lng,
-        });
-        bounds.extend({
-          lat: activeRoute.metroLeg.alightingStation.lat,
-          lng: activeRoute.metroLeg.alightingStation.lng,
-        });
+      const targetKey = `route:${routeKey}`;
+      if (lastAppliedTargetRef.current !== targetKey) {
+        lastAppliedTargetRef.current = targetKey;
+        const bounds = new google.maps.LatLngBounds();
+        bounds.extend(activeRoute.origin.coords);
+        bounds.extend(activeRoute.destination.coords);
+        if (activeRoute.metroLeg) {
+          bounds.extend({
+            lat: activeRoute.metroLeg.boardingStation.lat,
+            lng: activeRoute.metroLeg.boardingStation.lng,
+          });
+          bounds.extend({
+            lat: activeRoute.metroLeg.alightingStation.lat,
+            lng: activeRoute.metroLeg.alightingStation.lng,
+          });
+        }
+        map.fitBounds(bounds, 44);
       }
-      map.fitBounds(bounds, 44);
       return;
     }
 
     if (selectedBusRoute && selectedBusRoute.polyline.length >= 2) {
-      const bounds = new google.maps.LatLngBounds();
-      for (const pt of selectedBusRoute.polyline) {
-        bounds.extend(pt);
+      const targetKey = `busRoute:${busRouteKey}`;
+      if (lastAppliedTargetRef.current !== targetKey) {
+        lastAppliedTargetRef.current = targetKey;
+        const bounds = new google.maps.LatLngBounds();
+        for (const pt of selectedBusRoute.polyline) {
+          bounds.extend(pt);
+        }
+        map.fitBounds(bounds, 40);
       }
-      map.fitBounds(bounds, 40);
       return;
     }
 
     if (focusedStreetPoint) {
-      map.panTo({ lat: focusedStreetPoint.lat, lng: focusedStreetPoint.lng });
-      if ((map.getZoom() ?? 12) < 14) map.setZoom(14);
+      const targetKey = `street:${streetKey}`;
+      if (lastAppliedTargetRef.current !== targetKey) {
+        lastAppliedTargetRef.current = targetKey;
+        map.panTo({ lat: focusedStreetPoint.lat, lng: focusedStreetPoint.lng });
+        if ((map.getZoom() ?? 12) < 14) map.setZoom(14);
+      }
       return;
     }
 
     if (selectedLiveBus) {
-      map.panTo({ lat: selectedLiveBus.lat, lng: selectedLiveBus.lng });
-      if ((map.getZoom() ?? 12) < 14) map.setZoom(14);
+      const targetKey = `bus:${busIdKey}`;
+      if (lastAppliedTargetRef.current !== targetKey) {
+        lastAppliedTargetRef.current = targetKey;
+        map.panTo({ lat: selectedLiveBus.lat, lng: selectedLiveBus.lng });
+        if ((map.getZoom() ?? 12) < 14) map.setZoom(14);
+      }
       return;
     }
 
-    if (selectedStationId) {
-      for (const line of lines) {
-        const st = line.stations.find((s) => s.id === selectedStationId);
-        if (st) {
-          map.panTo({ lat: st.lat, lng: st.lng });
-          if ((map.getZoom() ?? 12) < 13) map.setZoom(13);
-          break;
+    if (stationFocusNonce > 0 && selectedStationId) {
+      const targetKey = `station:${selectedStationId}:${stationFocusNonce}`;
+      if (lastAppliedTargetRef.current !== targetKey) {
+        for (const line of linesRef.current) {
+          const st = line.stations.find((s) => s.id === selectedStationId);
+          if (st) {
+            lastAppliedTargetRef.current = targetKey;
+            map.panTo({ lat: st.lat, lng: st.lng });
+            if ((map.getZoom() ?? 12) < 13) map.setZoom(13);
+            break;
+          }
         }
       }
     }
-  }, [map, lines, routeKey, busRouteKey, busIdKey, streetKey, selectedStationId, isNavigating, userLocation?.lat, userLocation?.lng]);
+  }, [map, routeKey, busRouteKey, busIdKey, streetKey, selectedStationId, stationFocusNonce, isNavigating]);
 
   return null;
 }
@@ -2012,6 +2133,8 @@ export const TransitMap: React.FC<Props> = ({
   onSelectTrain,
   selectedBusRoute = null,
   focusedStreetPoint = null,
+  stationFocusNonce = 0,
+  recenterNonce = 0,
   mapTypeId = 'roadmap',
   mapsQuotaExceeded = false,
   showOnlyLiveBuses = false,
@@ -2307,6 +2430,8 @@ export const TransitMap: React.FC<Props> = ({
             selectedBusRoute={selectedBusRoute}
             selectedLiveBus={selectedLiveBus}
             selectedStationId={selectedStationId}
+            stationFocusNonce={stationFocusNonce}
+            recenterNonce={recenterNonce}
             focusedStreetPoint={focusedStreetPoint}
             isNavigating={isNavigating}
             userLocation={userLocation}

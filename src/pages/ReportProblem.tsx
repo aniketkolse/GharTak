@@ -44,6 +44,7 @@ export const ReportProblem: React.FC = () => {
     lang,
     t,
     navigate,
+    goBack,
     stations,
     nearestStation,
     userLocation,
@@ -214,8 +215,8 @@ export const ReportProblem: React.FC = () => {
       <header className="shrink-0 bg-[var(--white)] border-b border-[var(--line)] px-4 py-2.5 flex items-center gap-3">
         <button
           type="button"
-          onClick={() => navigate('/')}
-          aria-label={t.navHome}
+          onClick={() => goBack('/')}
+          aria-label={t.backBtnLabel}
           className="gt-icon-btn"
         >
           <ArrowLeft className="w-5 h-5" />

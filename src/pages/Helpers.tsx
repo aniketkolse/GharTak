@@ -12,6 +12,7 @@ import {
   Loader2,
   QrCode,
   Info,
+  ArrowLeft,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
@@ -53,7 +54,7 @@ const WALLETS = [
 ] as const;
 
 export const Helpers: React.FC = () => {
-  const { lang, showToast } = useApp();
+  const { lang, t, goBack, canGoBack, showToast } = useApp();
 
   const [selectedPreset, setSelectedPreset] = useState<number | 'custom'>(500);
   const [customAmount, setCustomAmount] = useState('250');
@@ -166,21 +167,33 @@ export const Helpers: React.FC = () => {
     <div className="h-full min-h-0 gt-page flex flex-col">
       {/* Header */}
       <header className="shrink-0 bg-[var(--white)] border-b border-[var(--line)] px-4 py-3 flex items-center justify-between gap-2">
-        <div className="min-w-0">
-          <h1 className="text-[20px] font-extrabold text-[var(--ink)] leading-tight truncate">
-            {lang === 'mr'
-              ? 'डेव्हलपर्सना मदत करा'
-              : lang === 'hi'
-                ? 'डेवलपर्स को सपोर्ट करें'
-                : 'Support Developers'}
-          </h1>
-          <p className="text-xs font-semibold text-[var(--muted)] truncate">
-            {lang === 'mr'
-              ? 'घरतक पुणे कम्युनिटी प्रकल्प · केवळ डेमो पेमेंट'
-              : lang === 'hi'
-                ? 'घरतक पुणे कम्युनिटी प्रोजेक्ट · केवल डेमो पेमेंट'
-                : 'Back the builders of GharTak · Demo Checkout'}
-          </p>
+        <div className="flex items-center gap-2.5 min-w-0">
+          {canGoBack && (
+            <button
+              type="button"
+              onClick={() => goBack('/')}
+              aria-label={t.backBtnLabel}
+              className="gt-icon-btn shrink-0"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+          )}
+          <div className="min-w-0">
+            <h1 className="text-[20px] font-extrabold text-[var(--ink)] leading-tight truncate">
+              {lang === 'mr'
+                ? 'डेव्हलपर्सना मदत करा'
+                : lang === 'hi'
+                  ? 'डेवलपर्स को सपोर्ट करें'
+                  : 'Support Developers'}
+            </h1>
+            <p className="text-xs font-semibold text-[var(--muted)] truncate">
+              {lang === 'mr'
+                ? 'घरतक पुणे कम्युनिटी प्रकल्प · केवळ डेमो पेमेंट'
+                : lang === 'hi'
+                  ? 'घरतक पुणे कम्युनिटी प्रोजेक्ट · केवल डेमो पेमेंट'
+                  : 'Back the builders of GharTak · Demo Checkout'}
+            </p>
+          </div>
         </div>
         <span className="px-2.5 py-1 rounded-full bg-[var(--yellow-soft)] border border-[var(--yellow)] text-[10px] font-extrabold text-[var(--ink)] uppercase tracking-wider shrink-0">
           DEMO ONLY

@@ -6,6 +6,7 @@
  */
 import { safeFetchJson } from './api';
 import type { DoorToDoorPlan, LatLng } from '../types/doorToDoor';
+import { PUNE_PLACES_GAZETTEER, searchLocalPunePlaces } from '../data/punePlacesIndex';
 
 export type TransitLineId = 'pink' | 'purple' | 'aqua';
 export type StationStatus = 'OPEN' | 'CLOSED';
@@ -311,12 +312,50 @@ function resetPlacesSession(): void {
   activePlacesSessionUuid = null;
 }
 
+export function getInstantLocalPlaceSuggestions(query: string): PlaceSuggestion[] {
+  const trimmed = query.trim();
+  if (trimmed.length < 2) return [];
+  return searchLocalPunePlaces(trimmed, 8).map((item) => ({
+    placeId: item.placeId,
+    mainText: item.mainText,
+    secondaryText: item.secondaryText,
+    fullText: item.fullText,
+    lat: item.lat,
+    lng: item.lng,
+  }));
+}
+
+function mergePlaceSuggestions(...lists: PlaceSuggestion[][]): PlaceSuggestion[] {
+  const merged: PlaceSuggestion[] = [];
+  const seen = new Set<string>();
+  for (const list of lists) {
+    for (const item of list) {
+      if (!item.mainText) continue;
+      const normMain = item.mainText.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const normSec = (item.secondaryText || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 14);
+      const key = `${normMain}|${normSec}`;
+      const mainOnlyKey = `m:${normMain}`;
+      if (seen.has(key) || (normMain.length >= 10 && seen.has(mainOnlyKey))) continue;
+      seen.add(key);
+      if (normMain.length >= 10) seen.add(mainOnlyKey);
+      merged.push(item);
+    }
+  }
+  return merged.slice(0, 10);
+}
+
 export async function fetchPlacesAutocomplete(
   query: string,
-  center?: { lat: number; lng: number } | null
+  center?: { lat: number; lng: number } | null,
+  onPartial?: (suggestions: PlaceSuggestion[]) => void
 ): Promise<PlacesAutocompleteResponse> {
   const trimmed = query.trim();
   if (trimmed.length < 2) return { suggestions: [], quotaExceeded: false };
+
+  const localItems = getInstantLocalPlaceSuggestions(trimmed);
+  if (onPartial && localItems.length > 0) {
+    onPartial(localItems);
+  }
 
   const sessionUuid = getOrCreatePlacesSessionUuid();
   const qs = new URLSearchParams({ q: trimmed, sessionToken: sessionUuid });
@@ -380,6 +419,9 @@ export async function fetchPlacesAutocomplete(
           fullText,
         });
       }
+      if (onPartial && items.length > 0) {
+        onPartial(mergePlaceSuggestions(localItems, items));
+      }
       return items;
     } catch {
       return [];
@@ -392,22 +434,9 @@ export async function fetchPlacesAutocomplete(
 
   const [jsItems, serverRes] = await Promise.all([clientJsPlacesPromise, serverPromise]);
 
-  const merged: PlaceSuggestion[] = [];
-  const seen = new Set<string>();
-  const add = (item: PlaceSuggestion) => {
-    const key = `${(item.mainText || '').toLowerCase().trim()}|${(item.secondaryText || '')
-      .toLowerCase()
-      .slice(0, 18)}`;
-    if (!item.mainText || seen.has(key)) return;
-    seen.add(key);
-    merged.push(item);
-  };
-
-  for (const item of jsItems) add(item);
-  for (const item of serverRes.suggestions ?? []) add(item);
-
+  const merged = mergePlaceSuggestions(localItems, jsItems, serverRes.suggestions ?? []);
   return {
-    suggestions: merged.slice(0, 10),
+    suggestions: merged,
     quotaExceeded: serverRes.quotaExceeded,
   };
 }
@@ -416,10 +445,23 @@ export async function fetchPlaceDetails(
   placeId: string,
   fallbackText?: string
 ): Promise<{ name: string; formattedAddress: string; lat: number; lng: number }> {
+  if (placeId && placeId.startsWith('local-pune:')) {
+    const localId = placeId.slice('local-pune:'.length);
+    const match = PUNE_PLACES_GAZETTEER.find((p) => p.id === localId);
+    if (match) {
+      return {
+        name: match.mainText,
+        formattedAddress: `${match.mainText}, ${match.secondaryText}`,
+        lat: match.lat,
+        lng: match.lng,
+      };
+    }
+  }
   // Prefer client-side Places API (New) Place.fetchFields when loaded (bundles cleanly with sessionToken)
   if (
     placeId &&
     !placeId.startsWith('photon:') &&
+    !placeId.startsWith('local-pune:') &&
     typeof google !== 'undefined' &&
     google.maps?.importLibrary
   ) {
