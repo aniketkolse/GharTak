@@ -12,6 +12,19 @@ export interface I18nStrings {
   navGuide: string;
   navReport: string;
   navCivic: string;
+  liveCheckingUpdates: string;
+  liveUpdatesUnavailable: string;
+  liveUpdatesNearbyTemplate: string;
+  liveReportsCityTemplate: string;
+  liveNoReportsNearTemplate: string;
+  liveNoReportsCity: string;
+  resumeTripTitle: string;
+  resumeTripStartedPrefix: string;
+  resumeTripButton: string;
+  planReadyTitle: string;
+  planReadyButton: string;
+  resumeMetroRide: string;
+  resumeDismissLabel: string;
   cityDeskLink: string;
   teamConsoleLink: string;
   signInGoogle: string;
@@ -240,6 +253,19 @@ export const TRANSLATIONS: Record<Lang, I18nStrings> = {
     navGuide: 'Guide',
     navReport: 'Report',
     navCivic: 'City Report Card',
+    liveCheckingUpdates: 'Checking live updates…',
+    liveUpdatesUnavailable: 'Live updates unavailable',
+    liveUpdatesNearbyTemplate: '{count} rider updates near {station}',
+    liveReportsCityTemplate: '{count} rider reports across Pune',
+    liveNoReportsNearTemplate: 'No active rider reports near {station}',
+    liveNoReportsCity: 'No active rider reports in Pune',
+    resumeTripTitle: 'Trip in progress',
+    resumeTripStartedPrefix: 'Started',
+    resumeTripButton: 'Resume',
+    planReadyTitle: 'Your plan is ready',
+    planReadyButton: 'View plan',
+    resumeMetroRide: 'Metro ride',
+    resumeDismissLabel: 'Dismiss active plan',
     cityDeskLink: 'City Desk',
     teamConsoleLink: 'Team',
     signInGoogle: 'Sign in',
@@ -466,6 +492,19 @@ export const TRANSLATIONS: Record<Lang, I18nStrings> = {
     navGuide: 'मार्गदर्शन',
     navReport: 'तक्रार',
     navCivic: 'शहर अहवाल कार्ड',
+    liveCheckingUpdates: 'लाइव्ह अपडेट तपासत आहे…',
+    liveUpdatesUnavailable: 'लाइव्ह अपडेट उपलब्ध नाहीत',
+    liveUpdatesNearbyTemplate: '{station} जवळ {count} प्रवासी अपडेट',
+    liveReportsCityTemplate: 'पुणेभर {count} प्रवासी रिपोर्ट',
+    liveNoReportsNearTemplate: '{station} जवळ सक्रिय रिपोर्ट नाहीत',
+    liveNoReportsCity: 'पुण्यात सक्रिय रिपोर्ट नाहीत',
+    resumeTripTitle: 'प्रवास सुरू आहे',
+    resumeTripStartedPrefix: 'सुरू झाला',
+    resumeTripButton: 'पुन्हा सुरू करा',
+    planReadyTitle: 'तुमचा प्रवास तयार आहे',
+    planReadyButton: 'प्रवास पहा',
+    resumeMetroRide: 'मेट्रो प्रवास',
+    resumeDismissLabel: 'सक्रिय प्रवास काढा',
     cityDeskLink: 'सिटी डेस्क',
     teamConsoleLink: 'टीम',
     signInGoogle: 'साइन इन',
@@ -692,6 +731,19 @@ export const TRANSLATIONS: Record<Lang, I18nStrings> = {
     navGuide: 'गाइड',
     navReport: 'रिपोर्ट',
     navCivic: 'सिटी रिपोर्ट कार्ड',
+    liveCheckingUpdates: 'लाइव अपडेट देख रहे हैं…',
+    liveUpdatesUnavailable: 'लाइव अपडेट उपलब्ध नहीं',
+    liveUpdatesNearbyTemplate: '{station} के पास {count} यात्री अपडेट',
+    liveReportsCityTemplate: 'पूरे पुणे में {count} यात्री रिपोर्ट',
+    liveNoReportsNearTemplate: '{station} के पास कोई सक्रिय रिपोर्ट नहीं',
+    liveNoReportsCity: 'पुणे में कोई सक्रिय रिपोर्ट नहीं',
+    resumeTripTitle: 'यात्रा जारी है',
+    resumeTripStartedPrefix: 'शुरू हुई',
+    resumeTripButton: 'फिर शुरू करें',
+    planReadyTitle: 'आपकी यात्रा योजना तैयार है',
+    planReadyButton: 'योजना देखें',
+    resumeMetroRide: 'मेट्रो यात्रा',
+    resumeDismissLabel: 'सक्रिय योजना हटाएं',
     cityDeskLink: 'सिटी डेस्क',
     teamConsoleLink: 'टीम',
     signInGoogle: 'साइन इन',

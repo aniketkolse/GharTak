@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   MapPin,
   Languages,
@@ -62,11 +62,18 @@ export const Home: React.FC = () => {
     manualOriginCoords,
     setManualOriginCoords,
     liveReports,
+    reportsLoading,
+    reportsError,
     savedDailyTrip,
     savedTripsList,
     setPrefillPlanQuery,
     setLatestTripResult,
     setActiveDoorToDoorPlan,
+    activeDoorToDoorPlan,
+    isTripNavigating,
+    activeTripStartedAtMs,
+    setSelectedStationId,
+    setTargetStationId,
     openMetroAiSession,
   } = useApp();
 
@@ -75,6 +82,7 @@ export const Home: React.FC = () => {
   const [goingSavedTrip, setGoingSavedTrip] = useState(false);
   const [originDraft, setOriginDraft] = useState(manualOriginText);
   const [originSuggestions, setOriginSuggestions] = useState<PlaceSuggestion[]>([]);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
     if (!locationSheetOpen) {
@@ -96,6 +104,13 @@ export const Home: React.FC = () => {
     }, 240);
     return () => window.clearTimeout(timer);
   }, [locationSheetOpen, originDraft, userLocation]);
+
+  useEffect(() => {
+    if (!isTripNavigating) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, [isTripNavigating]);
 
   const getGreeting = () => {
     const hr = new Date().getHours();
@@ -188,6 +203,97 @@ export const Home: React.FC = () => {
     ...openStations.filter((s) => !FEATURED_STATION_IDS.includes(s.id)).slice(0, 6),
   ].slice(0, 14);
 
+  const liveStationName = nearestStation
+    ? nearestStation.name[lang] || nearestStation.name.en
+    : '';
+
+  const nearbyReports = useMemo(() => {
+    if (!nearestStation) return [];
+    return liveReports.filter((r) => r.stationId === nearestStation.id);
+  }, [liveReports, nearestStation]);
+
+  const liveTopLabels = nearbyReports
+    .slice(0, 2)
+    .map((r) => t.problemLabels[r.problemType])
+    .join(' · ');
+
+  let liveStripText = '';
+  let liveStripTone: 'ok' | 'alert' | 'muted' = 'muted';
+  if (reportsLoading && liveReports.length === 0) {
+    liveStripText = t.liveCheckingUpdates;
+  } else if (reportsError && liveReports.length === 0) {
+    liveStripText = t.liveUpdatesUnavailable;
+  } else if (nearestStation) {
+    if (nearbyReports.length > 0) {
+      liveStripText = t.liveUpdatesNearbyTemplate
+        .replace('{count}', String(nearbyReports.length))
+        .replace('{station}', liveStationName);
+      if (liveTopLabels) liveStripText += ` · ${liveTopLabels}`;
+      liveStripTone = 'alert';
+    } else {
+      liveStripText = t.liveNoReportsNearTemplate.replace('{station}', liveStationName);
+      liveStripTone = 'ok';
+    }
+  } else if (liveReports.length > 0) {
+    liveStripText = t.liveReportsCityTemplate.replace('{count}', String(liveReports.length));
+    liveStripTone = 'alert';
+  } else {
+    liveStripText = t.liveNoReportsCity;
+    liveStripTone = 'ok';
+  }
+
+  const liveStripCanOpenMap =
+    nearbyReports.length > 0 || (!nearestStation && liveReports.length > 0);
+
+  const hasActivePlan = activeDoorToDoorPlan?.status === 'ok';
+  const activeTripMinutes = activeTripStartedAtMs
+    ? Math.max(1, Math.round((nowMs - activeTripStartedAtMs) / 60_000))
+    : null;
+  const metroRideMinutes = activeDoorToDoorPlan?.metroLeg?.estimatedRideMin ?? null;
+  const resumeSubtitle = isTripNavigating
+    ? activeTripMinutes !== null
+      ? `${t.resumeTripStartedPrefix} ${activeTripMinutes} ${t.minsAgo}`
+      : ''
+    : metroRideMinutes !== null
+      ? `${t.resumeMetroRide} · ${metroRideMinutes} ${t.metroMinutesUnit}`
+      : '';
+
+  const handleOpenLiveUpdates = () => {
+    if (nearestStation) {
+      setSelectedStationId(nearestStation.id);
+      setTargetStationId(nearestStation.id);
+    }
+    navigate('/map');
+  };
+
+  const handleResumeActiveTrip = () => {
+    if (!hasActivePlan) return;
+    const alightingId = activeDoorToDoorPlan?.metroLeg?.alightingStation?.id;
+    if (alightingId) {
+      setSelectedStationId(alightingId);
+      setTargetStationId(alightingId);
+    }
+    navigate(isTripNavigating ? '/map' : '/plan/result');
+  };
+
+  const liveStripInner = (
+    <>
+      <span
+        aria-hidden="true"
+        className={`w-2 h-2 rounded-full shrink-0 ${
+          liveStripTone === 'alert'
+            ? 'bg-[var(--orange)]'
+            : liveStripTone === 'ok'
+              ? 'bg-[var(--green)]'
+              : 'bg-[var(--navy-muted)]'
+        }`}
+      />
+      <span className="min-w-0 flex-1 truncate text-[11px] font-bold text-[var(--white)]/90">
+        {liveStripText}
+      </span>
+    </>
+  );
+
   return (
     <div className="h-full min-h-0 flex flex-col bg-[var(--cream)] overflow-hidden">
       {/* Minimal Dark Tri-Line Banner: Clean Purple · Pink · Blue (Aqua) Circles */}
@@ -246,6 +352,27 @@ export const Home: React.FC = () => {
           </button>
         </div>
 
+        {/* Live rider reports near the nearest station */}
+        {liveStripCanOpenMap ? (
+          <button
+            type="button"
+            onClick={handleOpenLiveUpdates}
+            aria-label={liveStripText}
+            className="relative z-10 mt-3 w-full min-h-[40px] px-3 rounded-[12px] bg-[var(--navy-surface)]/90 border border-[var(--navy-line)] inline-flex items-center gap-2 text-left active:scale-[0.99] transition-transform"
+          >
+            {liveStripInner}
+            <ChevronRight className="w-3.5 h-3.5 text-[var(--navy-muted)] shrink-0" />
+          </button>
+        ) : (
+          <div
+            role="status"
+            aria-label={liveStripText}
+            className="relative z-10 mt-3 w-full min-h-[40px] px-3 rounded-[12px] bg-[var(--navy-surface)]/90 border border-[var(--navy-line)] inline-flex items-center gap-2"
+          >
+            {liveStripInner}
+          </div>
+        )}
+
         {/* Precision Tri-Corridor Accent Strip (Purple · Pink · Blue Aqua) */}
         <div
           aria-hidden="true"
@@ -259,6 +386,87 @@ export const Home: React.FC = () => {
 
       {/* Spacious Consumer Cards: Plan, Guide, Report & My Trip Only */}
       <div className="gt-scroll-body gt-no-scrollbar px-4 pt-5 pb-6 flex flex-col gap-4">
+        {/* 0. Resume active trip / view the latest plan */}
+        {activeDoorToDoorPlan && activeDoorToDoorPlan.status === 'ok' && (
+          <section
+            aria-label={isTripNavigating ? t.resumeTripTitle : t.planReadyTitle}
+            className={`gt-card-compact p-4 flex items-center gap-3 shrink-0 border ${
+              isTripNavigating
+                ? 'border-[var(--pink)]/30 bg-[var(--pink-soft)]/45'
+                : 'border-[var(--violet)]/30 bg-[var(--violet-soft)]/45'
+            }`}
+          >
+            <span
+              className={`w-10 h-10 rounded-[12px] flex items-center justify-center shrink-0 ${
+                isTripNavigating
+                  ? 'bg-[var(--pink)] text-[var(--white)]'
+                  : 'bg-[var(--violet)] text-[var(--white)]'
+              }`}
+            >
+              <Navigation className="w-5 h-5" />
+            </span>
+
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5">
+                {isTripNavigating && (
+                  <span
+                    aria-hidden="true"
+                    className="w-1.5 h-1.5 rounded-full bg-[var(--pink)] animate-pulse motion-reduce:animate-none"
+                  />
+                )}
+                <span
+                  className={`text-[11px] font-extrabold uppercase tracking-wider ${
+                    isTripNavigating ? 'text-[var(--pink)]' : 'text-[var(--violet)]'
+                  }`}
+                >
+                  {isTripNavigating ? t.resumeTripTitle : t.planReadyTitle}
+                </span>
+              </div>
+              <div className="text-sm font-extrabold text-[var(--ink)] truncate mt-0.5">
+                {activeDoorToDoorPlan.destination.name}
+              </div>
+              {resumeSubtitle && (
+                <div className="text-[11px] font-semibold text-[var(--muted)] truncate mt-0.5">
+                  {resumeSubtitle}
+                </div>
+              )}
+            </div>
+
+            {isTripNavigating ? (
+              <button
+                type="button"
+                onClick={handleResumeActiveTrip}
+                className="min-h-[40px] px-3 rounded-[12px] bg-[var(--pink)] text-[var(--white)] text-xs font-extrabold inline-flex items-center gap-1 shrink-0 active:scale-95 transition-transform"
+              >
+                <span>{t.resumeTripButton}</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            ) : (
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleResumeActiveTrip}
+                  className="min-h-[40px] px-3 rounded-[12px] bg-[var(--violet)] text-[var(--white)] text-xs font-extrabold inline-flex items-center gap-1 active:scale-95 transition-transform"
+                >
+                  <span>{t.planReadyButton}</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveDoorToDoorPlan(null);
+                    setLatestTripResult(null);
+                  }}
+                  aria-label={t.resumeDismissLabel}
+                  className="w-9 h-9 rounded-full bg-[var(--white)] border border-[var(--line)] text-[var(--muted)] flex items-center justify-center shrink-0 active:scale-95 transition-transform"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+          </section>
+        )}
+
         {/* 1. Primary Plan Card + Metro AI Mic */}
         <section
           aria-label={t.planTitle}

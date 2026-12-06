@@ -267,7 +267,53 @@ const DEMO_OFFICIAL_STORAGE_KEY = 'ghartak_demo_official_v1';
 const PUSH_PREF_STORAGE_KEY = 'ghartak_push_enabled_v1';
 const METRO_AI_SESSION_HISTORY_KEY = 'ghartak_metro_ai_session_history_v1';
 const MANUAL_ORIGIN_STORAGE_KEY = 'ghartak_manual_origin_v1';
+const ACTIVE_TRIP_STORAGE_KEY = 'ghartak_active_trip_v1';
+const ACTIVE_TRIP_MAX_AGE_MS = 4 * 60 * 60 * 1000;
 const TEAM_ADMIN_EMAIL = 'aniketkolse07@gmail.com';
+
+export interface PersistedActiveTripSnapshot {
+  version: 1;
+  plan: DoorToDoorPlan;
+  latestTripResult: LatestTripResultState | null;
+  startedAtMs: number;
+  savedAtMs: number;
+}
+
+function loadPersistedActiveTrip(): PersistedActiveTripSnapshot | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_TRIP_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedActiveTripSnapshot>;
+    const startedAtMs = parsed.startedAtMs;
+    const plan = parsed.plan;
+    if (
+      parsed.version !== 1 ||
+      !plan ||
+      plan.status !== 'ok' ||
+      typeof startedAtMs !== 'number' ||
+      !Number.isFinite(startedAtMs) ||
+      Date.now() - startedAtMs > ACTIVE_TRIP_MAX_AGE_MS
+    ) {
+      window.localStorage.removeItem(ACTIVE_TRIP_STORAGE_KEY);
+      return null;
+    }
+    return {
+      version: 1,
+      plan,
+      latestTripResult: parsed.latestTripResult ?? null,
+      startedAtMs,
+      savedAtMs: typeof parsed.savedAtMs === 'number' ? parsed.savedAtMs : startedAtMs,
+    };
+  } catch {
+    try {
+      window.localStorage.removeItem(ACTIVE_TRIP_STORAGE_KEY);
+    } catch {
+      // Ignore storage access failures.
+    }
+    return null;
+  }
+}
 
 function loadSavedManualOrigin(): { text: string; coords: { lat: number; lng: number } | null } {
   if (typeof window === 'undefined') return { text: '', coords: null };
@@ -603,6 +649,7 @@ interface AppContextValue {
   setActiveDoorToDoorPlan: (plan: DoorToDoorPlan | null) => void;
   isTripNavigating: boolean;
   setIsTripNavigating: (val: boolean) => void;
+  activeTripStartedAtMs: number | null;
   startActiveTrip: () => void;
   dispatchAppActions: (actions: AssistantAction[]) => void;
   applyVoicePlanPayload: (payload: {
@@ -706,7 +753,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     [persistManualOrigin]
   );
-  const [latestTripResult, setLatestTripResult] = useState<LatestTripResultState | null>(null);
+  const [initialActiveTrip] = useState<PersistedActiveTripSnapshot | null>(() =>
+    loadPersistedActiveTrip()
+  );
+  const [latestTripResult, setLatestTripResult] = useState<LatestTripResultState | null>(
+    () => initialActiveTrip?.latestTripResult ?? null
+  );
   const [lastSubmittedReport, setLastSubmittedReport] = useState<LiveReport | null>(null);
 
   const [selectedStationId, setSelectedStationId] = useState<string>('hinjawadi-ph1');
@@ -820,8 +872,42 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [officialAllowlistEntry, setOfficialAllowlistEntry] = useState<OfficialAllowlistEntry | null>(
     null
   );
-  const [activeDoorToDoorPlan, setActiveDoorToDoorPlan] = useState<DoorToDoorPlan | null>(null);
-  const [isTripNavigating, setIsTripNavigating] = useState<boolean>(false);
+  const [activeDoorToDoorPlan, setActiveDoorToDoorPlan] = useState<DoorToDoorPlan | null>(
+    () => initialActiveTrip?.plan ?? null
+  );
+  const [isTripNavigating, setIsTripNavigating] = useState<boolean>(() => Boolean(initialActiveTrip));
+  const [activeTripStartedAtMs, setActiveTripStartedAtMs] = useState<number | null>(
+    () => initialActiveTrip?.startedAtMs ?? null
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (
+      !isTripNavigating ||
+      !activeDoorToDoorPlan ||
+      activeDoorToDoorPlan.status !== 'ok' ||
+      activeTripStartedAtMs === null
+    ) {
+      try {
+        window.localStorage.removeItem(ACTIVE_TRIP_STORAGE_KEY);
+      } catch {
+        // Ignore storage access failures.
+      }
+      return;
+    }
+    try {
+      const snapshot: PersistedActiveTripSnapshot = {
+        version: 1,
+        plan: activeDoorToDoorPlan,
+        latestTripResult,
+        startedAtMs: activeTripStartedAtMs,
+        savedAtMs: Date.now(),
+      };
+      window.localStorage.setItem(ACTIVE_TRIP_STORAGE_KEY, JSON.stringify(snapshot));
+    } catch {
+      // Ignore storage quota or private-mode failures; the trip still works in memory.
+    }
+  }, [isTripNavigating, activeDoorToDoorPlan, latestTripResult, activeTripStartedAtMs]);
 
   const navigate = useCallback((nextPath: string) => {
     const clean = nextPath.startsWith('/') ? nextPath : `/${nextPath}`;
@@ -1839,6 +1925,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const startActiveTrip = useCallback(() => {
     setIsTripNavigating(true);
+    setActiveTripStartedAtMs((prev) => prev ?? Date.now());
     setMetroAiOpen(true);
     setMetroAiMinimized(true);
     navigate('/map');
@@ -1853,8 +1940,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const endActiveTrip = useCallback(() => {
     setIsTripNavigating(false);
+    setActiveTripStartedAtMs(null);
     setActiveDoorToDoorPlan(null);
     setLatestTripResult(null);
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.removeItem(ACTIVE_TRIP_STORAGE_KEY);
+      } catch {
+        // Ignore storage access failures.
+      }
+    }
     setFocusedStreetPoint(null);
     setSelectedLiveBus(null);
     setSelectedBusRoute(null);
@@ -2060,6 +2155,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setActiveDoorToDoorPlan,
     isTripNavigating,
     setIsTripNavigating,
+    activeTripStartedAtMs,
     startActiveTrip,
     dispatchAppActions,
     applyVoicePlanPayload,

@@ -7,9 +7,6 @@ import {
   Hand,
   Check,
   X,
-  Navigation,
-  ScanLine,
-  Megaphone,
   Layers,
   MapPin,
 } from 'lucide-react';
@@ -57,7 +54,6 @@ export const LiveMap: React.FC = () => {
     mapTypeId,
     setMapTypeId,
     openMetroAiSession,
-    dispatchAppActions,
     navigate,
     showToast,
   } = useApp();
@@ -493,10 +489,10 @@ export const LiveMap: React.FC = () => {
         </div>
       </div>
 
-      {/* Active Trip Live Navigation Expandable Drawer OR Standard Inspector & Action Footer */}
+      {/* Active Trip Live Navigation Expandable Drawer OR Standard Inspector Footer */}
       {isTripNavigating && activeDoorToDoorPlan && activeDoorToDoorPlan.status === 'ok' ? (
         <ActiveTripDrawer />
-      ) : (
+      ) : showDetailCard ? (
       <footer className="shrink-0 bg-[var(--white)] border-t border-[var(--line)] px-3.5 pt-2 pb-2.5 flex flex-col gap-2">
         {showDetailCard && (
           <div className="rounded-[16px] bg-[var(--cream)] border border-[var(--line)] p-3 flex flex-col gap-2">
@@ -638,45 +634,8 @@ export const LiveMap: React.FC = () => {
             ) : null}
           </div>
         )}
-
-        {/* Always-Clean 3-Button Action Bar: Plan, Guide, Report */}
-        <div className="grid grid-cols-3 gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              if (activeStation) setPrefillPlanQuery(activeStation.name.en);
-              navigate('/plan');
-            }}
-            className="min-h-[46px] rounded-[14px] bg-[var(--blue-soft)] text-[var(--blue)] border border-[var(--blue)]/25 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-transform"
-          >
-            <Navigation className="w-4 h-4 shrink-0" />
-            <span>{t.navPlan}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => dispatchAppActions([{ type: 'OPEN_CAMERA', cameraMode: 'sign' }])}
-            className="min-h-[46px] rounded-[14px] bg-[var(--pink-soft)] text-[var(--pink)] border border-[var(--pink)]/25 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-transform"
-          >
-            <ScanLine className="w-4 h-4 shrink-0" />
-            <span>{t.navGuide}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              dispatchAppActions([
-                { type: 'PREFILL_REPORT', stationId: activeStation?.id || stations[0]?.id || 'hinjawadi-ph1' },
-              ])
-            }
-            className="min-h-[46px] rounded-[14px] bg-[var(--orange-soft)] text-[var(--orange-ink)] border border-[var(--orange)]/30 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-transform"
-          >
-            <Megaphone className="w-4 h-4 shrink-0" />
-            <span>{t.navReport}</span>
-          </button>
-        </div>
       </footer>
-      )}
+      ) : null}
     </div>
   );
 };
