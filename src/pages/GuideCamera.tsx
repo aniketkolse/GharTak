@@ -49,6 +49,7 @@ export const GuideCamera: React.FC = () => {
     appendMetroAiMessage,
     sendLiveVisionFrame,
     showToast,
+    dpdpConsent,
   } = useApp();
 
   const [cameraActive, setCameraActive] = useState(false);
@@ -169,6 +170,17 @@ export const GuideCamera: React.FC = () => {
 
   // Fast auto-launch: immediately open rear camera + background Metro AI voice & vision
   useEffect(() => {
+    if (!dpdpConsent.cameraVoiceAi) {
+      setAiPaused(true);
+      showToast(
+        lang === 'mr'
+          ? 'गोपनीयता सेटिंग्जमध्ये कॅमेरा आणि AI संमती बंद आहे.'
+          : lang === 'hi'
+            ? 'गोपनीयता सेटिंग्स में कैमरा और AI सहमति बंद है।'
+            : 'Camera & Voice AI consent is paused in Privacy & Security.'
+      );
+      return;
+    }
     void startCamera();
     openMetroAiSession({ autoMic: true, mode: 'guide' });
 

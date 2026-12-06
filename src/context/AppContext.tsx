@@ -85,6 +85,8 @@ export type AppView =
   | 'desk-exit'
   | 'desk-replies'
   | 'team'
+  | 'privacy'
+  | 'about'
   | 'onboarding-lang'
   | 'not-found';
 
@@ -268,8 +270,53 @@ const PUSH_PREF_STORAGE_KEY = 'ghartak_push_enabled_v1';
 const METRO_AI_SESSION_HISTORY_KEY = 'ghartak_metro_ai_session_history_v1';
 const MANUAL_ORIGIN_STORAGE_KEY = 'ghartak_manual_origin_v1';
 const ACTIVE_TRIP_STORAGE_KEY = 'ghartak_active_trip_v1';
+const DPDP_CONSENT_STORAGE_KEY = 'ghartak_dpdp_consent_v1';
 const ACTIVE_TRIP_MAX_AGE_MS = 4 * 60 * 60 * 1000;
 const TEAM_ADMIN_EMAIL = 'aniketkolse07@gmail.com';
+
+export interface DpdpConsentPreferences {
+  version: string;
+  gpsLocation: boolean;
+  cameraVoiceAi: boolean;
+  localHistory: boolean;
+  crowdReports: boolean;
+  updatedAtIso: string;
+}
+
+const DEFAULT_DPDP_CONSENT: DpdpConsentPreferences = {
+  version: 'DPDP-2025-v1',
+  gpsLocation: true,
+  cameraVoiceAi: true,
+  localHistory: true,
+  crowdReports: true,
+  updatedAtIso: new Date(0).toISOString(),
+};
+
+function loadDpdpConsent(): DpdpConsentPreferences {
+  if (typeof window === 'undefined') {
+    return { ...DEFAULT_DPDP_CONSENT, updatedAtIso: new Date().toISOString() };
+  }
+  try {
+    const raw = window.localStorage.getItem(DPDP_CONSENT_STORAGE_KEY);
+    if (!raw) {
+      return { ...DEFAULT_DPDP_CONSENT, updatedAtIso: new Date().toISOString() };
+    }
+    const parsed = JSON.parse(raw) as Partial<DpdpConsentPreferences>;
+    return {
+      version: typeof parsed.version === 'string' ? parsed.version : 'DPDP-2025-v1',
+      gpsLocation: typeof parsed.gpsLocation === 'boolean' ? parsed.gpsLocation : true,
+      cameraVoiceAi: typeof parsed.cameraVoiceAi === 'boolean' ? parsed.cameraVoiceAi : true,
+      localHistory: typeof parsed.localHistory === 'boolean' ? parsed.localHistory : true,
+      crowdReports: typeof parsed.crowdReports === 'boolean' ? parsed.crowdReports : true,
+      updatedAtIso:
+        typeof parsed.updatedAtIso === 'string' && parsed.updatedAtIso
+          ? parsed.updatedAtIso
+          : new Date().toISOString(),
+    };
+  } catch {
+    return { ...DEFAULT_DPDP_CONSENT, updatedAtIso: new Date().toISOString() };
+  }
+}
 
 export interface PersistedActiveTripSnapshot {
   version: 1;
@@ -460,6 +507,8 @@ export function pathToAppView(pathname: string): AppView {
   if (clean.startsWith('/desk/exits/')) return 'desk-exit';
   if (clean === '/desk' || clean === '/desk/feeders' || clean === '/desk/lifts') return 'desk';
   if (clean === '/team') return 'team';
+  if (clean === '/privacy') return 'privacy';
+  if (clean === '/about') return 'about';
   return 'not-found';
 }
 
@@ -497,6 +546,10 @@ export function appViewToPath(view: AppView): string {
       return '/desk/replies';
     case 'team':
       return '/team';
+    case 'privacy':
+      return '/privacy';
+    case 'about':
+      return '/about';
     case 'home':
     default:
       return '/';
@@ -659,6 +712,10 @@ interface AppContextValue {
     query?: string;
   }) => void;
   endActiveTrip: () => void;
+  dpdpConsent: DpdpConsentPreferences;
+  updateDpdpConsent: (patch: Partial<Omit<DpdpConsentPreferences, 'version' | 'updatedAtIso'>>) => void;
+  exportLocalAppData: () => Record<string, unknown>;
+  clearAllLocalAppData: () => number;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -716,10 +773,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     lng: number;
   } | null>(() => loadSavedManualOrigin().coords);
 
+  const [dpdpConsent, setDpdpConsent] = useState<DpdpConsentPreferences>(() => loadDpdpConsent());
+  const dpdpConsentRef = useRef<DpdpConsentPreferences>(dpdpConsent);
+  dpdpConsentRef.current = dpdpConsent;
+
   const persistManualOrigin = useCallback(
     (text: string, coords: { lat: number; lng: number } | null) => {
       try {
-        if (!text && !coords) {
+        if ((!text && !coords) || !dpdpConsentRef.current.localHistory) {
           window.localStorage.removeItem(MANUAL_ORIGIN_STORAGE_KEY);
         } else {
           window.localStorage.setItem(MANUAL_ORIGIN_STORAGE_KEY, JSON.stringify({ text, coords }));
@@ -837,7 +898,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           },
         ].slice(-30);
         try {
-          window.sessionStorage.setItem(METRO_AI_SESSION_HISTORY_KEY, JSON.stringify(next));
+          if (dpdpConsentRef.current.localHistory) {
+            window.sessionStorage.setItem(METRO_AI_SESSION_HISTORY_KEY, JSON.stringify(next));
+          }
         } catch {
           // ignore storage limits
         }
@@ -883,6 +946,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if (
+      !dpdpConsent.localHistory ||
       !isTripNavigating ||
       !activeDoorToDoorPlan ||
       activeDoorToDoorPlan.status !== 'ok' ||
@@ -907,7 +971,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Ignore storage quota or private-mode failures; the trip still works in memory.
     }
-  }, [isTripNavigating, activeDoorToDoorPlan, latestTripResult, activeTripStartedAtMs]);
+  }, [dpdpConsent.localHistory, isTripNavigating, activeDoorToDoorPlan, latestTripResult, activeTripStartedAtMs]);
 
   const navigate = useCallback((nextPath: string) => {
     const clean = nextPath.startsWith('/') ? nextPath : `/${nextPath}`;
@@ -1052,7 +1116,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setTargetStationId(trip.destinationStationId);
     }
     try {
-      window.localStorage.setItem(DAILY_TRIP_STORAGE_KEY, JSON.stringify(trip));
+      if (dpdpConsentRef.current.localHistory) {
+        window.localStorage.setItem(DAILY_TRIP_STORAGE_KEY, JSON.stringify(trip));
+      }
     } catch {
       // ignore
     }
@@ -1067,7 +1133,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const filtered = prev.filter((item) => item.query !== trip.query);
         const updated = [entry, ...filtered].slice(0, 10);
         try {
-          window.localStorage.setItem(SAVED_TRIPS_LIST_KEY, JSON.stringify(updated));
+          if (dpdpConsentRef.current.localHistory) {
+            window.localStorage.setItem(SAVED_TRIPS_LIST_KEY, JSON.stringify(updated));
+          }
         } catch {
           // ignore
         }
@@ -1229,6 +1297,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const requestLocation = useCallback(() => {
+    if (!dpdpConsentRef.current.gpsLocation) {
+      setUserLocation(null);
+      setNearestStreet(null);
+      setGeoStatus('denied');
+      return;
+    }
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       setGeoStatus('unavailable');
       return;
@@ -1244,6 +1318,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [applyHighAccuracyFix]);
 
   useEffect(() => {
+    if (!dpdpConsent.gpsLocation) {
+      bestGeoLockRef.current = null;
+      setUserLocation(null);
+      setNearestStreet(null);
+      setGeoStatus('denied');
+      return;
+    }
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       setGeoStatus('unavailable');
       return;
@@ -1262,7 +1343,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => {
       navigator.geolocation.clearWatch(watchId);
     };
-  }, [applyHighAccuracyFix]);
+  }, [applyHighAccuracyFix, dpdpConsent.gpsLocation]);
 
   const effectiveOriginCoords = manualOriginCoords ?? userLocation;
 
@@ -2022,6 +2103,145 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [stations, selectedStationId, openComplaintDrafter, setActiveView, setLang, endActiveTrip]
   );
 
+  const updateDpdpConsent = useCallback(
+    (patch: Partial<Omit<DpdpConsentPreferences, 'version' | 'updatedAtIso'>>) => {
+      setDpdpConsent((prev) => {
+        const next: DpdpConsentPreferences = {
+          ...prev,
+          ...patch,
+          version: 'DPDP-2025-v1',
+          updatedAtIso: new Date().toISOString(),
+        };
+        if (typeof window !== 'undefined') {
+          try {
+            window.localStorage.setItem(DPDP_CONSENT_STORAGE_KEY, JSON.stringify(next));
+            if (patch.localHistory === false) {
+              window.localStorage.removeItem(DAILY_TRIP_STORAGE_KEY);
+              window.localStorage.removeItem(SAVED_TRIPS_LIST_KEY);
+              window.localStorage.removeItem(MANUAL_ORIGIN_STORAGE_KEY);
+              window.localStorage.removeItem(ACTIVE_TRIP_STORAGE_KEY);
+              window.sessionStorage.removeItem(METRO_AI_SESSION_HISTORY_KEY);
+            }
+          } catch {
+            // Ignore storage errors
+          }
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const exportLocalAppData = useCallback((): Record<string, unknown> => {
+    const localKeys: Record<string, unknown> = {};
+    const sessionKeys: Record<string, unknown> = {};
+    if (typeof window !== 'undefined') {
+      try {
+        for (let i = 0; i < window.localStorage.length; i += 1) {
+          const k = window.localStorage.key(i);
+          if (!k || !k.startsWith('ghartak_')) continue;
+          const raw = window.localStorage.getItem(k);
+          try {
+            localKeys[k] = raw ? JSON.parse(raw) : raw;
+          } catch {
+            localKeys[k] = raw;
+          }
+        }
+        for (let i = 0; i < window.sessionStorage.length; i += 1) {
+          const k = window.sessionStorage.key(i);
+          if (!k || !k.startsWith('ghartak_')) continue;
+          const raw = window.sessionStorage.getItem(k);
+          try {
+            sessionKeys[k] = raw ? JSON.parse(raw) : raw;
+          } catch {
+            sessionKeys[k] = raw;
+          }
+        }
+      } catch {
+        // Ignore storage inspection failures
+      }
+    }
+    return {
+      exportedAtIso: new Date().toISOString(),
+      application: 'GharTak — Pune Metro & PMPML Transit PWA',
+      legalBasis: 'Digital Personal Data Protection Act, 2023 (Section 11 — Right to Access)',
+      dpdpConsent,
+      language: lang,
+      inMemoryState: {
+        manualOriginText: manualOriginText || null,
+        manualOriginCoords,
+        savedDailyTrip,
+        savedTripsCount: savedTripsList.length,
+        activeTripActive: Boolean(activeDoorToDoorPlan && isTripNavigating),
+        metroAiMessagesCount: metroAiHistory.length,
+        helperActionsCount,
+        pushNotificationsEnabled: pushEnabled,
+      },
+      browserLocalStorage: localKeys,
+      browserSessionStorage: sessionKeys,
+    };
+  }, [
+    dpdpConsent,
+    lang,
+    manualOriginText,
+    manualOriginCoords,
+    savedDailyTrip,
+    savedTripsList.length,
+    activeDoorToDoorPlan,
+    isTripNavigating,
+    metroAiHistory.length,
+    helperActionsCount,
+    pushEnabled,
+  ]);
+
+  const clearAllLocalAppData = useCallback((): number => {
+    let removedCount = 0;
+    if (typeof window !== 'undefined') {
+      try {
+        const localToRemove: string[] = [];
+        for (let i = 0; i < window.localStorage.length; i += 1) {
+          const k = window.localStorage.key(i);
+          if (k && k.startsWith('ghartak_')) localToRemove.push(k);
+        }
+        for (const k of localToRemove) {
+          window.localStorage.removeItem(k);
+          removedCount += 1;
+        }
+        const sessionToRemove: string[] = [];
+        for (let i = 0; i < window.sessionStorage.length; i += 1) {
+          const k = window.sessionStorage.key(i);
+          if (k && k.startsWith('ghartak_')) sessionToRemove.push(k);
+        }
+        for (const k of sessionToRemove) {
+          window.sessionStorage.removeItem(k);
+          removedCount += 1;
+        }
+      } catch {
+        // Ignore storage failures
+      }
+    }
+    setSavedDailyTrip(null);
+    setSavedTripsList([]);
+    setManualOriginTextState('');
+    setManualOriginCoordsState(null);
+    setActiveDoorToDoorPlan(null);
+    setLatestTripResult(null);
+    setIsTripNavigating(false);
+    setActiveTripStartedAtMs(null);
+    setMetroAiHistory([]);
+    setMetroAiCaption('');
+    setMetroAiUserTranscript('');
+    setHelperActionsCount(0);
+    setPushEnabled(false);
+    setDemoOfficialState(false);
+    const freshConsent: DpdpConsentPreferences = {
+      ...DEFAULT_DPDP_CONSENT,
+      updatedAtIso: new Date().toISOString(),
+    };
+    setDpdpConsent(freshConsent);
+    return removedCount;
+  }, []);
+
   const value: AppContextValue = {
     lang,
     setLang,
@@ -2160,6 +2380,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     dispatchAppActions,
     applyVoicePlanPayload,
     endActiveTrip,
+    dpdpConsent,
+    updateDpdpConsent,
+    exportLocalAppData,
+    clearAllLocalAppData,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

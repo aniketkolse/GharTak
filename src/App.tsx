@@ -29,6 +29,8 @@ import { WeeklyReportCard } from './pages/desk/WeeklyReportCard';
 import { ExitDetail } from './pages/desk/ExitDetail';
 import { ReplyToRiders } from './pages/desk/ReplyToRiders';
 import { TeamConsole } from './pages/team/TeamConsole';
+import { PrivacySecurity } from './pages/PrivacySecurity';
+import { About } from './pages/About';
 import { NotFound404 } from './pages/NotFound404';
 import { readTokenColor } from './lib/tokens';
 
@@ -96,6 +98,8 @@ function GharTakRouterShell() {
     if (routePath === '/report') return <ReportProblem />;
     if (routePath === '/report/thanks') return <ReportThanks />;
     if (routePath === '/complaint') return <ComplaintReady />;
+    if (routePath === '/privacy') return <PrivacySecurity />;
+    if (routePath === '/about') return <About />;
     if (activeView === 'not-found') return <NotFound404 />;
     return <Home />;
   };

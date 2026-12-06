@@ -227,6 +227,47 @@ export interface I18nStrings {
   pushAlertsBtn: string;
   pushAlertsOn: string;
   yourReportHeardTitle: string;
+  menuBtnLabel: string;
+  menuDrawerTitle: string;
+  menuDrawerSub: string;
+  menuPrivacyTitle: string;
+  menuPrivacySub: string;
+  menuAboutTitle: string;
+  menuAboutSub: string;
+  menuSupportTitle: string;
+  menuSupportSub: string;
+  menuCloseLabel: string;
+  menuZeroLoginNote: string;
+  privacyPageTitle: string;
+  privacyPageSubtitle: string;
+  privacyConsentHeading: string;
+  privacyConsentDesc: string;
+  privacyConsentLastUpdated: string;
+  privacyToggleGpsTitle: string;
+  privacyToggleGpsSub: string;
+  privacyToggleAiTitle: string;
+  privacyToggleAiSub: string;
+  privacyToggleHistoryTitle: string;
+  privacyToggleHistorySub: string;
+  privacyToggleReportsTitle: string;
+  privacyToggleReportsSub: string;
+  privacyExportBtn: string;
+  privacyClearBtn: string;
+  privacyClearConfirmPrompt: string;
+  privacyClearConfirmYes: string;
+  privacyClearConfirmCancel: string;
+  privacyClearedToast: string;
+  privacyExportedToast: string;
+  privacyPoliciesHeading: string;
+  privacyBackHomeBtn: string;
+  aboutPageTitle: string;
+  aboutPageSubtitle: string;
+  aboutHeroTagline: string;
+  aboutSupportCtaTitle: string;
+  aboutSupportCtaDesc: string;
+  aboutSupportCtaBtn: string;
+  aboutPrivacyLinkBtn: string;
+  aboutOpenAppBtn: string;
   problemLabels: {
     NO_AUTOS: string;
     LIFT_BROKEN: string;
@@ -468,6 +509,47 @@ export const TRANSLATIONS: Record<Lang, I18nStrings> = {
     pushAlertsBtn: 'Get official reply alerts',
     pushAlertsOn: 'Reply alerts ON',
     yourReportHeardTitle: 'Your report was heard',
+    menuBtnLabel: 'Open menu & settings',
+    menuDrawerTitle: 'Settings & Legal Info',
+    menuDrawerSub: 'GharTak Pune · Zero-login commuter guide',
+    menuPrivacyTitle: 'Privacy & Security',
+    menuPrivacySub: 'DPDP Act, IT Rules, transit data disclaimers & controls',
+    menuAboutTitle: 'About GharTak',
+    menuAboutSub: 'How the whole Pune transit app works + Support',
+    menuSupportTitle: 'Support Developers',
+    menuSupportSub: 'Back GharTak builders (Demo checkout)',
+    menuCloseLabel: 'Close menu',
+    menuZeroLoginNote: 'Zero-login · Faces blurred on-device · 30-min alerts',
+    privacyPageTitle: 'Privacy & Security',
+    privacyPageSubtitle: 'India DPDP Act, IT Rules & Pune Transit Disclosures',
+    privacyConsentHeading: 'Your DPDP Consent & Data Controls',
+    privacyConsentDesc: 'Grant or withdraw consent anytime under DPDP Act, 2023 Sec. 6(4). Export or erase all data stored on this browser.',
+    privacyConsentLastUpdated: 'Last updated',
+    privacyToggleGpsTitle: 'On-Demand GPS Location',
+    privacyToggleGpsSub: 'Find nearest Pune Metro & PMPML stops; never tracked in background.',
+    privacyToggleAiTitle: 'Gemini Voice & Camera Sign Guide',
+    privacyToggleAiSub: 'Faces are blurred on-device; camera frames are never stored.',
+    privacyToggleHistoryTitle: 'Local Trip & Session History',
+    privacyToggleHistorySub: 'Save daily commutes, manual origin & active trip resume on this device.',
+    privacyToggleReportsTitle: 'Anonymous 30-Min Exit Reports',
+    privacyToggleReportsSub: 'Submit 1-tap exit conditions with zero personal identifiers.',
+    privacyExportBtn: 'Download My Data (JSON)',
+    privacyClearBtn: 'Clear All Local Data',
+    privacyClearConfirmPrompt: 'Remove saved trips, origin, AI chat & preferences from this device?',
+    privacyClearConfirmYes: 'Yes, Erase Now',
+    privacyClearConfirmCancel: 'Cancel',
+    privacyClearedToast: 'All local GharTak browser data erased.',
+    privacyExportedToast: 'Local data export downloaded (JSON).',
+    privacyPoliciesHeading: 'Legal Policies, Transit Disclaimers & Grievance Desk',
+    privacyBackHomeBtn: 'Back to Home',
+    aboutPageTitle: 'About GharTak',
+    aboutPageSubtitle: 'Pune Metro & PMPML Last-Mile Companion',
+    aboutHeroTagline: 'Metro gets you to the station. GharTak gets you home.',
+    aboutSupportCtaTitle: 'Support GharTak Builders',
+    aboutSupportCtaDesc: 'Love smooth Pune Metro + PMPML last-mile routing? Visit our Support page to back the team.',
+    aboutSupportCtaBtn: 'Go to Support Section',
+    aboutPrivacyLinkBtn: 'Read Privacy, DPDP & Legal Disclaimers',
+    aboutOpenAppBtn: 'Open Rider Home',
     problemLabels: {
       NO_AUTOS: 'No autos',
       LIFT_BROKEN: 'Lift broken',
@@ -707,6 +789,47 @@ export const TRANSLATIONS: Record<Lang, I18nStrings> = {
     pushAlertsBtn: 'अधिकृत उत्तर सूचना मिळवा',
     pushAlertsOn: 'उत्तर सूचना सुरू',
     yourReportHeardTitle: 'तुमची तक्रार ऐकली गेली',
+    menuBtnLabel: 'मेनू आणि सेटिंग्ज उघडा',
+    menuDrawerTitle: 'सेटिंग्ज आणि कायदेशीर माहिती',
+    menuDrawerSub: 'घरतक पुणे · लॉगिनशिवाय प्रवासी मार्गदर्शक',
+    menuPrivacyTitle: 'गोपनीयता आणि सुरक्षा',
+    menuPrivacySub: 'DPDP कायदा, IT नियम, डेटा अटी व नियंत्रण',
+    menuAboutTitle: 'घरतक बद्दल',
+    menuAboutSub: 'संपूर्ण ॲपची माहिती आणि सपोर्ट विभाग',
+    menuSupportTitle: 'डेव्हलपर्सना सपोर्ट करा',
+    menuSupportSub: 'घरतक टीमला प्रोत्साहन द्या (डेमो चेकआउट)',
+    menuCloseLabel: 'मेनू बंद करा',
+    menuZeroLoginNote: 'लॉगिन नाही · चेहरे डिव्हाइसवर ब्लर · ३०-मिनिट अलर्ट',
+    privacyPageTitle: 'गोपनीयता आणि सुरक्षा',
+    privacyPageSubtitle: 'भारतीय DPDP कायदा, IT नियम आणि पुणे ट्रान्झिट अटी',
+    privacyConsentHeading: 'तुमची DPDP संमती आणि डेटा नियंत्रण',
+    privacyConsentDesc: 'DPDP कायदा २०२३ कलम ६(४) नुसार कधीही संमती द्या किंवा मागे घ्या. या ब्राउझरमधील सर्व डेटा डाउनलोड किंवा पुसून टाका.',
+    privacyConsentLastUpdated: 'अखेरचे अद्यतन',
+    privacyToggleGpsTitle: 'ऑन-डिमांड GPS लोकेशन',
+    privacyToggleGpsSub: 'जवळचे पुणे मेट्रो व PMPML थांबे शोधण्यासाठी; पार्श्वभूमीत ट्रॅकिंग नाही.',
+    privacyToggleAiTitle: 'Gemini आवाज व कॅमेरा पाटी गाईड',
+    privacyToggleAiSub: 'चेहरे डिव्हाइसवरच ब्लर होतात; कॅमेरा फोटो कधीही साठवले जात नाहीत.',
+    privacyToggleHistoryTitle: 'स्थानिक प्रवास आणि सत्र इतिहास',
+    privacyToggleHistorySub: 'रोजचा प्रवास, ठिकाण आणि सक्रिय प्रवास या डिव्हाइसवर साठवणे.',
+    privacyToggleReportsTitle: 'निनावी ३०-मिनिट एक्झिट अहवाल',
+    privacyToggleReportsSub: 'वैयक्तिक ओळखीशिवाय एक्झिटची स्थिती शेअर करणे.',
+    privacyExportBtn: 'माझा डेटा डाउनलोड करा (JSON)',
+    privacyClearBtn: 'सर्व स्थानिक डेटा पुसा',
+    privacyClearConfirmPrompt: 'जतन केलेले प्रवास, सुरुवातीचे ठिकाण व चॅट या डिव्हाइसवरून कायमचे काढायचे का?',
+    privacyClearConfirmYes: 'होय, आत्ताच पुसा',
+    privacyClearConfirmCancel: 'रद्द करा',
+    privacyClearedToast: 'घरतकचा सर्व स्थानिक ब्राउझर डेटा पुसला गेला.',
+    privacyExportedToast: 'तुमचा स्थानिक डेटा डाउनलोड झाला (JSON).',
+    privacyPoliciesHeading: 'कायदेशीर धोरणे, ट्रान्झिट अस्वीकरण व तक्रार निवारण',
+    privacyBackHomeBtn: 'मुख्यपृष्ठावर परत जा',
+    aboutPageTitle: 'घरतक बद्दल',
+    aboutPageSubtitle: 'पुणे मेट्रो आणि PMPML शेवटच्या टप्प्याचा साथीदार',
+    aboutHeroTagline: 'मेट्रो तुम्हाला स्थानकापर्यंत आणते. घरतक तुम्हाला घरी पोहोचवते.',
+    aboutSupportCtaTitle: 'घरतक टीमला सपोर्ट करा',
+    aboutSupportCtaDesc: 'पुणे मेट्रो + PMPML प्रवास सोपा करणारे हे कम्युनिटी ॲप आवडले का? सपोर्ट विभागास भेट द्या.',
+    aboutSupportCtaBtn: 'सपोर्ट विभागात जा',
+    aboutPrivacyLinkBtn: 'गोपनीयता, DPDP आणि कायदेशीर अटी वाचा',
+    aboutOpenAppBtn: 'प्रवासी मुख्यपृष्ठ उघडा',
     problemLabels: {
       NO_AUTOS: 'रिक्षा नाहीत',
       LIFT_BROKEN: 'लिफ्ट बंद',
@@ -946,6 +1069,47 @@ export const TRANSLATIONS: Record<Lang, I18nStrings> = {
     pushAlertsBtn: 'आधिकारिक जवाब अलर्ट पाएं',
     pushAlertsOn: 'जवाब अलर्ट चालू',
     yourReportHeardTitle: 'आपकी रिपोर्ट सुनी गई',
+    menuBtnLabel: 'मेनू और सेटिंग्स खोलें',
+    menuDrawerTitle: 'सेटिंग्स और कानूनी जानकारी',
+    menuDrawerSub: 'घरतक पुणे · बिना लॉगिन यात्री गाइड',
+    menuPrivacyTitle: 'गोपनीयता और सुरक्षा',
+    menuPrivacySub: 'DPDP अधिनियम, IT नियम, डेटा शर्तें व नियंत्रण',
+    menuAboutTitle: 'घरतक के बारे में',
+    menuAboutSub: 'पूरे ऐप की जानकारी और सपोर्ट सेक्शन',
+    menuSupportTitle: 'डेवलपर्स को सपोर्ट करें',
+    menuSupportSub: 'घरतक टीम का सहयोग करें (डेमो चेकआउट)',
+    menuCloseLabel: 'मेनू बंद करें',
+    menuZeroLoginNote: 'बिना लॉगिन · चेहरे डिवाइस पर ब्लर · 30-मिनट अलर्ट',
+    privacyPageTitle: 'गोपनीयता और सुरक्षा',
+    privacyPageSubtitle: 'भारतीय DPDP अधिनियम, IT नियम व पुणे ट्रांज़िट शर्तें',
+    privacyConsentHeading: 'आपकी DPDP सहमति और डेटा नियंत्रण',
+    privacyConsentDesc: 'DPDP अधिनियम 2023 की धारा 6(4) के अनुसार कभी भी सहमति दें या वापस लें। इस ब्राउज़र का सारा डेटा डाउनलोड या मिटाएं।',
+    privacyConsentLastUpdated: 'अंतिम अपडेट',
+    privacyToggleGpsTitle: 'ऑन-डिमांड GPS लोकेशन',
+    privacyToggleGpsSub: 'नज़दीकी पुणे मेट्रो व PMPML स्टॉप खोजने के लिए; बैकग्राउंड ट्रैकिंग नहीं।',
+    privacyToggleAiTitle: 'Gemini वॉइस व कैमरा साइन गाइड',
+    privacyToggleAiSub: 'चेहरे डिवाइस पर ही ब्लर होते हैं; कैमरा फोटो कभी सेव नहीं किए जाते।',
+    privacyToggleHistoryTitle: 'स्थानीय यात्रा व सेशन इतिहास',
+    privacyToggleHistorySub: 'दैनिक यात्रा, शुरुआती स्थान और सक्रिय ट्रिप इस डिवाइस पर सहेजना।',
+    privacyToggleReportsTitle: 'गुमनाम 30-मिनट एग्ज़िट रिपोर्ट',
+    privacyToggleReportsSub: 'बिना किसी व्यक्तिगत पहचान के स्टेशन की स्थिति साझा करना।',
+    privacyExportBtn: 'मेरा डेटा डाउनलोड करें (JSON)',
+    privacyClearBtn: 'सारा स्थानीय डेटा मिटाएं',
+    privacyClearConfirmPrompt: 'क्या इस डिवाइस से सहेजी गई यात्राएं, लोकेशन और चैट इतिहास स्थायी रूप से हटाएं?',
+    privacyClearConfirmYes: 'हाँ, अभी मिटाएं',
+    privacyClearConfirmCancel: 'रद्द करें',
+    privacyClearedToast: 'घरतक का सारा स्थानीय ब्राउज़र डेटा मिटा दिया गया।',
+    privacyExportedToast: 'स्थानीय डेटा एक्सपोर्ट डाउनलोड हो गया (JSON)।',
+    privacyPoliciesHeading: 'कानूनी नीतियां, ट्रांज़िट अस्वीकरण व शिकायत अधिकारी',
+    privacyBackHomeBtn: 'होम पर वापस जाएं',
+    aboutPageTitle: 'घरतक के बारे में',
+    aboutPageSubtitle: 'पुणे मेट्रो और PMPML लास्ट-माइल साथी',
+    aboutHeroTagline: 'मेट्रो आपको स्टेशन तक लाती है। घरतक आपको घर पहुँचाता है।',
+    aboutSupportCtaTitle: 'घरतक टीम को सपोर्ट करें',
+    aboutSupportCtaDesc: 'क्या पुणे मेट्रो + PMPML सफर में यह कम्युनिटी ऐप मददगार लगा? सपोर्ट सेक्शन देखें।',
+    aboutSupportCtaBtn: 'सपोर्ट सेक्शन में जाएं',
+    aboutPrivacyLinkBtn: 'गोपनीयता, DPDP व कानूनी नीतियां पढ़ें',
+    aboutOpenAppBtn: 'राइडर होम खोलें',
     problemLabels: {
       NO_AUTOS: 'ऑटो नहीं हैं',
       LIFT_BROKEN: 'लिफ्ट खराब',

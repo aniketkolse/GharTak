@@ -1,7 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   MapPin,
-  Languages,
   Mic,
   ScanLine,
   Megaphone,
@@ -10,24 +9,19 @@ import {
   Navigation,
   ChevronRight,
   TrainFront,
-  Check,
   Search,
   ArrowRight,
   Bookmark,
+  Menu,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { safeFetchJson } from '../lib/api';
 import { fetchPlaceDetails, fetchPlacesAutocomplete, type PlaceSuggestion } from '../lib/transitApi';
 import { formatDistance } from '../lib/distance';
-import { Lang } from '../data/i18n';
 import { RoutePlanningLoader } from '../components/RoutePlanningLoader';
+import { HomeMenuDrawer } from '../components/HomeMenuDrawer';
+import { TakuMascot } from '../components/TakuMascot';
 import type { DoorToDoorPlan } from '../types/doorToDoor';
-
-const LANG_OPTIONS: Array<{ code: Lang; short: string; label: string; native: string }> = [
-  { code: 'mr', short: 'मराठी', label: 'Marathi', native: 'मराठी' },
-  { code: 'hi', short: 'हिंदी', label: 'Hindi', native: 'हिंदी' },
-  { code: 'en', short: 'ENG', label: 'English', native: 'English' },
-];
 
 const FEATURED_STATION_IDS = [
   'district-court',
@@ -47,7 +41,6 @@ const FEATURED_STATION_IDS = [
 export const Home: React.FC = () => {
   const {
     lang,
-    setLang,
     t,
     navigate,
     stations,
@@ -62,8 +55,6 @@ export const Home: React.FC = () => {
     manualOriginCoords,
     setManualOriginCoords,
     liveReports,
-    reportsLoading,
-    reportsError,
     savedDailyTrip,
     savedTripsList,
     setPrefillPlanQuery,
@@ -78,7 +69,7 @@ export const Home: React.FC = () => {
   } = useApp();
 
   const [locationSheetOpen, setLocationSheetOpen] = useState(false);
-  const [langSheetOpen, setLangSheetOpen] = useState(false);
+  const [menuDrawerOpen, setMenuDrawerOpen] = useState(false);
   const [goingSavedTrip, setGoingSavedTrip] = useState(false);
   const [originDraft, setOriginDraft] = useState(manualOriginText);
   const [originSuggestions, setOriginSuggestions] = useState<PlaceSuggestion[]>([]);
@@ -187,7 +178,6 @@ export const Home: React.FC = () => {
         ? t.gpsLocatingLabel
         : t.gpsDeniedLabel);
 
-  const activeLangShort = LANG_OPTIONS.find((p) => p.code === lang)?.short ?? 'मराठी';
   const nearestLineLabel =
     nearestStation?.lineId === 'aqua'
       ? t.mapAquaLine
@@ -203,48 +193,6 @@ export const Home: React.FC = () => {
     ...openStations.filter((s) => !FEATURED_STATION_IDS.includes(s.id)).slice(0, 6),
   ].slice(0, 14);
 
-  const liveStationName = nearestStation
-    ? nearestStation.name[lang] || nearestStation.name.en
-    : '';
-
-  const nearbyReports = useMemo(() => {
-    if (!nearestStation) return [];
-    return liveReports.filter((r) => r.stationId === nearestStation.id);
-  }, [liveReports, nearestStation]);
-
-  const liveTopLabels = nearbyReports
-    .slice(0, 2)
-    .map((r) => t.problemLabels[r.problemType])
-    .join(' · ');
-
-  let liveStripText = '';
-  let liveStripTone: 'ok' | 'alert' | 'muted' = 'muted';
-  if (reportsLoading && liveReports.length === 0) {
-    liveStripText = t.liveCheckingUpdates;
-  } else if (reportsError && liveReports.length === 0) {
-    liveStripText = t.liveUpdatesUnavailable;
-  } else if (nearestStation) {
-    if (nearbyReports.length > 0) {
-      liveStripText = t.liveUpdatesNearbyTemplate
-        .replace('{count}', String(nearbyReports.length))
-        .replace('{station}', liveStationName);
-      if (liveTopLabels) liveStripText += ` · ${liveTopLabels}`;
-      liveStripTone = 'alert';
-    } else {
-      liveStripText = t.liveNoReportsNearTemplate.replace('{station}', liveStationName);
-      liveStripTone = 'ok';
-    }
-  } else if (liveReports.length > 0) {
-    liveStripText = t.liveReportsCityTemplate.replace('{count}', String(liveReports.length));
-    liveStripTone = 'alert';
-  } else {
-    liveStripText = t.liveNoReportsCity;
-    liveStripTone = 'ok';
-  }
-
-  const liveStripCanOpenMap =
-    nearbyReports.length > 0 || (!nearestStation && liveReports.length > 0);
-
   const hasActivePlan = activeDoorToDoorPlan?.status === 'ok';
   const activeTripMinutes = activeTripStartedAtMs
     ? Math.max(1, Math.round((nowMs - activeTripStartedAtMs) / 60_000))
@@ -258,14 +206,6 @@ export const Home: React.FC = () => {
       ? `${t.resumeMetroRide} · ${metroRideMinutes} ${t.metroMinutesUnit}`
       : '';
 
-  const handleOpenLiveUpdates = () => {
-    if (nearestStation) {
-      setSelectedStationId(nearestStation.id);
-      setTargetStationId(nearestStation.id);
-    }
-    navigate('/map');
-  };
-
   const handleResumeActiveTrip = () => {
     if (!hasActivePlan) return;
     const alightingId = activeDoorToDoorPlan?.metroLeg?.alightingStation?.id;
@@ -275,24 +215,6 @@ export const Home: React.FC = () => {
     }
     navigate(isTripNavigating ? '/map' : '/plan/result');
   };
-
-  const liveStripInner = (
-    <>
-      <span
-        aria-hidden="true"
-        className={`w-2 h-2 rounded-full shrink-0 ${
-          liveStripTone === 'alert'
-            ? 'bg-[var(--orange)]'
-            : liveStripTone === 'ok'
-              ? 'bg-[var(--green)]'
-              : 'bg-[var(--navy-muted)]'
-        }`}
-      />
-      <span className="min-w-0 flex-1 truncate text-[11px] font-bold text-[var(--white)]/90">
-        {liveStripText}
-      </span>
-    </>
-  );
 
   return (
     <div className="h-full min-h-0 flex flex-col bg-[var(--cream)] overflow-hidden">
@@ -312,11 +234,19 @@ export const Home: React.FC = () => {
           className="absolute -right-2 -bottom-8 w-20 h-20 rounded-full bg-[var(--aqua-line)] opacity-22 pointer-events-none"
         />
 
-        <div className="relative z-10 flex items-start justify-between gap-3">
+        <div className="relative z-10 flex items-start justify-between gap-2.5">
           <div className="min-w-0 flex-1">
-            <h1 className="text-[24px] font-extrabold text-[var(--white)] leading-tight truncate m-0 tracking-tight">
-              {getGreeting()}
-            </h1>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span
+                aria-hidden="true"
+                className="w-9 h-9 rounded-full bg-[var(--pink-soft)] border border-[var(--white)]/85 shadow-[var(--shadow-hard-small)] flex items-center justify-center shrink-0 overflow-hidden"
+              >
+                <TakuMascot variant="pink-happy" size="xs" className="w-7 h-7" />
+              </span>
+              <h1 className="text-[20px] sm:text-[22px] font-extrabold text-[var(--white)] leading-tight truncate m-0 tracking-tight">
+                {getGreeting()}
+              </h1>
+            </div>
 
             <button
               type="button"
@@ -343,35 +273,15 @@ export const Home: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => setLangSheetOpen(true)}
-            aria-label={t.onboardLangTitle}
-            className="min-h-[44px] px-3.5 rounded-[14px] bg-[var(--navy-surface)]/95 border border-[var(--navy-line)] text-xs font-extrabold text-[var(--white)] inline-flex items-center gap-2 active:scale-95 transition-transform shrink-0 shadow-[var(--shadow-hard-small)]"
+            onClick={() => setMenuDrawerOpen(true)}
+            aria-label={t.menuBtnLabel}
+            aria-expanded={menuDrawerOpen}
+            aria-controls="home-settings-drawer"
+            className="w-[44px] h-[44px] rounded-[14px] bg-[var(--navy-surface)]/95 border border-[var(--navy-line)] text-[var(--white)] inline-flex items-center justify-center active:scale-95 transition-transform shrink-0 shadow-[var(--shadow-hard-small)]"
           >
-            <Languages className="w-4 h-4 text-[var(--yellow)] shrink-0" />
-            <span className="whitespace-nowrap">{activeLangShort}</span>
+            <Menu className="w-5 h-5 text-[var(--white)]" />
           </button>
         </div>
-
-        {/* Live rider reports near the nearest station */}
-        {liveStripCanOpenMap ? (
-          <button
-            type="button"
-            onClick={handleOpenLiveUpdates}
-            aria-label={liveStripText}
-            className="relative z-10 mt-3 w-full min-h-[40px] px-3 rounded-[12px] bg-[var(--navy-surface)]/90 border border-[var(--navy-line)] inline-flex items-center gap-2 text-left active:scale-[0.99] transition-transform"
-          >
-            {liveStripInner}
-            <ChevronRight className="w-3.5 h-3.5 text-[var(--navy-muted)] shrink-0" />
-          </button>
-        ) : (
-          <div
-            role="status"
-            aria-label={liveStripText}
-            className="relative z-10 mt-3 w-full min-h-[40px] px-3 rounded-[12px] bg-[var(--navy-surface)]/90 border border-[var(--navy-line)] inline-flex items-center gap-2"
-          >
-            {liveStripInner}
-          </div>
-        )}
 
         {/* Precision Tri-Corridor Accent Strip (Purple · Pink · Blue Aqua) */}
         <div
@@ -625,68 +535,6 @@ export const Home: React.FC = () => {
         )}
       </div>
 
-      {/* Language Switcher Modal */}
-      {langSheetOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={t.onboardLangTitle}
-          className="fixed inset-0 z-50 bg-[var(--ink)]/45 backdrop-blur-[2px] flex items-end justify-center p-3"
-        >
-          <div className="gt-card bg-[var(--cream)] w-full max-w-[400px] p-4 flex flex-col gap-2.5 gt-sheet-rise">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-extrabold text-[var(--ink)] m-0">{t.onboardLangTitle}</h3>
-              <button
-                type="button"
-                onClick={() => setLangSheetOpen(false)}
-                aria-label="Close language picker"
-                className="gt-icon-btn !w-10 !h-10"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            {LANG_OPTIONS.map((opt) => {
-              const selected = lang === opt.code;
-              return (
-                <button
-                  key={opt.code}
-                  type="button"
-                  onClick={() => {
-                    setLang(opt.code);
-                    setLangSheetOpen(false);
-                  }}
-                  className={`min-h-[56px] px-4 rounded-[16px] flex items-center justify-between text-left ${
-                    selected ? 'gt-card-selected' : 'gt-card-compact'
-                  }`}
-                >
-                  <div>
-                    <div className="text-base font-bold text-[var(--ink)] leading-tight">
-                      {opt.native}
-                    </div>
-                    <div className="text-xs font-medium text-[var(--muted)]">{opt.label}</div>
-                  </div>
-                  {selected && (
-                    <span className="w-6 h-6 rounded-full bg-[var(--pink)] text-[var(--white)] flex items-center justify-center">
-                      <Check className="w-3.5 h-3.5" strokeWidth={3} />
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              onClick={() => {
-                setLangSheetOpen(false);
-                navigate('/onboarding/language');
-              }}
-              className="min-h-[40px] text-xs font-bold text-[var(--pink)] hover:underline text-center"
-            >
-              Open Pune Metro overview
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* GPS & Complete Pune Places Autocomplete Location Picker Sheet */}
       {locationSheetOpen && (
         <div
@@ -838,6 +686,7 @@ export const Home: React.FC = () => {
           </div>
         </div>
       )}
+      <HomeMenuDrawer open={menuDrawerOpen} onClose={() => setMenuDrawerOpen(false)} />
     </div>
   );
 };

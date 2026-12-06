@@ -51,6 +51,7 @@ export const ReportProblem: React.FC = () => {
     prefillReport,
     clearPrefillReport,
     showToast,
+    dpdpConsent,
   } = useApp();
 
   const [stationId, setStationId] = useState<string>(
@@ -135,6 +136,16 @@ export const ReportProblem: React.FC = () => {
   };
 
   const handleSubmit = async () => {
+    if (!dpdpConsent.crowdReports) {
+      showToast(
+        lang === 'mr'
+          ? 'गोपनीयता सेटिंग्जमध्ये निनावी अहवाल संमती बंद आहे.'
+          : lang === 'hi'
+            ? 'गोपनीयता सेटिंग्स में गुमनाम रिपोर्ट सहमति बंद है।'
+            : 'Anonymous report sharing is paused in Privacy & Security.'
+      );
+      return;
+    }
     if (submitting || !activeStation) return;
     setSubmitting(true);
     try {
