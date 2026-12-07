@@ -19,6 +19,8 @@ import {
 import confetti from 'canvas-confetti';
 import { useApp } from '../context/AppContext';
 import { safeFetchJson } from '../lib/api';
+import { formatDistance, haversineKm } from '../lib/distance';
+import { getOrCreateDeviceId } from '../lib/deviceId';
 import { readTokenColor } from '../lib/tokens';
 import type { LiveReport, ProblemType } from '../lib/firebase';
 
@@ -38,6 +40,8 @@ const PROBLEM_TILES: Array<{
 ];
 
 const WAIT_OPTIONS = [5, 10, 20];
+const LAST_REPORT_AT_KEY = 'ghartak_last_report_at_v1';
+const REPORT_COOLDOWN_MS = 60_000;
 
 export const ReportProblem: React.FC = () => {
   const {
@@ -73,6 +77,12 @@ export const ReportProblem: React.FC = () => {
 
   const activeStation = stations.find((s) => s.id === stationId) || nearestStation || stations[0];
   const exitOptions = activeStation?.exits?.length ? activeStation.exits : ['Exit 1', 'Exit 2'];
+
+  const stationDistanceKm =
+    userLocation && activeStation
+      ? haversineKm(userLocation.lat, userLocation.lng, activeStation.lat, activeStation.lng)
+      : null;
+  const withinVerificationRadius = stationDistanceKm !== null && stationDistanceKm <= 0.5;
 
   const [stationManuallyChosen, setStationManuallyChosen] = useState(false);
 
@@ -148,6 +158,21 @@ export const ReportProblem: React.FC = () => {
       return;
     }
     if (submitting || !activeStation) return;
+    try {
+      const lastAt = Number(window.localStorage.getItem(LAST_REPORT_AT_KEY) || 0);
+      if (lastAt && Date.now() - lastAt < REPORT_COOLDOWN_MS) {
+        showToast(
+          lang === 'mr'
+            ? 'पुन्हा अहवाल देण्यापूर्वी एक मिनिट थांबा.'
+            : lang === 'hi'
+              ? 'फिर से रिपोर्ट करने से पहले एक मिनट रुकें।'
+              : 'Please wait a minute before reporting again.'
+        );
+        return;
+      }
+    } catch {
+      // ignore storage failures
+    }
     setSubmitting(true);
     try {
       const { ok, data } = await safeFetchJson<{
@@ -163,11 +188,12 @@ export const ReportProblem: React.FC = () => {
           waitMinutes,
           text:
             note.trim() ||
-            `${t.problemLabels[selectedType]} at ${activeStation.name.en} (${exitLabel})${
-              photoAttached ? ' [photo verified]' : ''
-            }`,
+            `${t.problemLabels[selectedType]} at ${activeStation.name.en} (${exitLabel})`,
           lang,
-          verifiedProximity: Boolean(userLocation),
+          verifiedProximity: withinVerificationRadius,
+          userLat: userLocation?.lat,
+          userLng: userLocation?.lng,
+          deviceId: getOrCreateDeviceId(),
         }),
       });
 
@@ -176,6 +202,11 @@ export const ReportProblem: React.FC = () => {
       }
 
       await addLiveReport(data.report, true);
+      try {
+        window.localStorage.setItem(LAST_REPORT_AT_KEY, String(Date.now()));
+      } catch {
+        // ignore storage failures
+      }
       if (navigator.vibrate) navigator.vibrate(40);
       try {
         confetti({
@@ -246,10 +277,30 @@ export const ReportProblem: React.FC = () => {
                 </div>
                 <div
                   className={`text-[11px] font-bold ${
-                    userLocation ? 'text-[var(--green)]' : 'text-[var(--muted)]'
+                    withinVerificationRadius
+                      ? 'text-[var(--green)]'
+                      : stationDistanceKm !== null
+                        ? 'text-[var(--orange-ink)]'
+                        : 'text-[var(--muted)]'
                   }`}
                 >
-                  {userLocation ? '✓ Live GPS verified' : 'GPS off — verify station manually'}
+                  {withinVerificationRadius
+                    ? lang === 'mr'
+                      ? '✓ स्टेशनवर जीपीएस पडताळले'
+                      : lang === 'hi'
+                        ? '✓ स्टेशन पर GPS सत्यापित'
+                        : '✓ Live GPS verified at this station'
+                    : stationDistanceKm !== null
+                      ? lang === 'mr'
+                        ? `⚠ तुम्ही ${formatDistance(stationDistanceKm, { lang, compact: true })} अंतरावर आहात — अहवाल अपडताळलेला दिसेल`
+                        : lang === 'hi'
+                          ? `⚠ आप ${formatDistance(stationDistanceKm, { lang, compact: true })} दूर हैं — रिपोर्ट असत्यापित दिखेगी`
+                          : `⚠ You're ${formatDistance(stationDistanceKm, { lang, compact: true })} away — marked unverified`
+                      : lang === 'mr'
+                        ? 'GPS बंद — अहवाल अपडताळलेला म्हणून पाठवला जाईल'
+                        : lang === 'hi'
+                          ? 'GPS बंद — रिपोर्ट असत्यापित के रूप में भेजी जाएगी'
+                          : 'GPS off — report will be marked unverified'}
                 </div>
               </div>
             </div>

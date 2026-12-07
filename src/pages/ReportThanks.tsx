@@ -3,6 +3,7 @@ import { FileEdit, MapPin, Sparkles, Star, Award, CheckCircle2 } from 'lucide-re
 import confetti from 'canvas-confetti';
 import { useApp } from '../context/AppContext';
 import { TakuMascot } from '../components/TakuMascot';
+import { getHelperLevel } from '../lib/helperLevel';
 import { safeFetchJson } from '../lib/api';
 import { readTokenColor } from '../lib/tokens';
 
@@ -14,7 +15,6 @@ export const ReportThanks: React.FC = () => {
     lastSubmittedReport,
     nearestStation,
     helperPoints,
-    helperActionsCount,
     openComplaintDrafter,
     showToast,
   } = useApp();
@@ -51,7 +51,7 @@ export const ReportThanks: React.FC = () => {
 
   const mins = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
   const secs = String(secondsLeft % 60).padStart(2, '0');
-  const levelProgress = Math.min(100, Math.round(((helperPoints % 100) / 100) * 100));
+  const levelInfo = getHelperLevel(helperPoints, lang);
 
   const stationName =
     lastSubmittedReport?.stationName ||
@@ -146,6 +146,9 @@ export const ReportThanks: React.FC = () => {
               <div className="text-[11px] font-bold text-[var(--ink)] mt-0.5 leading-tight">
                 {t.pointsUnit}
               </div>
+              <div className="text-[9.5px] font-semibold text-[var(--muted)] mt-0.5 leading-tight">
+                {lang === 'mr' ? 'या अहवालासाठी' : lang === 'hi' ? 'इस रिपोर्ट के लिए' : 'for this report'}
+              </div>
             </div>
           </div>
 
@@ -153,10 +156,10 @@ export const ReportThanks: React.FC = () => {
             <CheckCircle2 className="w-4 h-4 text-[var(--green)]" />
             <div className="mt-2">
               <div className="text-lg font-extrabold text-[var(--ink)] gt-num leading-none">
-                {helperActionsCount}
+                {helperPoints}
               </div>
               <div className="text-[11px] font-bold text-[var(--muted)] mt-0.5 leading-tight">
-                total tips
+                {lang === 'mr' ? 'एकूण गुण' : lang === 'hi' ? 'कुल अंक' : 'total points'}
               </div>
             </div>
           </div>
@@ -164,18 +167,34 @@ export const ReportThanks: React.FC = () => {
           <div className="gt-card-compact p-3 flex flex-col justify-between">
             <Award className="w-4 h-4 text-[var(--violet)]" />
             <div className="mt-2">
-              <div className="text-xs font-extrabold text-[var(--ink)] leading-tight">
-                {t.exitHeroLabel}
+              <div className="text-xs font-extrabold text-[var(--ink)] leading-tight truncate">
+                {levelInfo.level}
               </div>
               <div className="mt-1.5 h-2 rounded-full bg-[var(--track)] overflow-hidden">
                 <div
-                  className="h-full bg-[var(--violet)] rounded-full"
-                  style={{ width: `${levelProgress}%` }}
+                  className="h-full bg-[var(--violet)] rounded-full transition-[width] duration-500"
+                  style={{ width: `${levelInfo.progressPct}%` }}
                 />
               </div>
             </div>
           </div>
         </section>
+
+        {/* View all my reports & points */}
+        <button
+          type="button"
+          onClick={() => navigate('/settings')}
+          className="gt-btn gt-btn-secondary w-full text-xs font-extrabold"
+        >
+          <Award className="w-4 h-4 text-[var(--violet)]" />
+          <span>
+            {lang === 'mr'
+              ? 'तुमचे अहवाल आणि गुण पहा'
+              : lang === 'hi'
+                ? 'अपनी रिपोर्ट्स और अंक देखें'
+                : 'See your reports & points'}
+          </span>
+        </button>
 
         {/* Escalate Letter Card */}
         <section className="gt-card-dark p-4">

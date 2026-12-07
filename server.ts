@@ -307,6 +307,74 @@ function getActiveSessionReports(): LiveReportRecord[] {
   return sessionReports;
 }
 
+// --- Crowd-report anti-abuse (anonymous, zero-login friendly) ---
+// Reports stay anonymous, so trust is built from layered, privacy-light
+// signals instead of accounts: server-recomputed GPS proximity to the
+// station, per-device/IP rate limits, duplicate suppression, and
+// one-confirmation-per-device corroboration (an unverified "unsure" report
+// is promoted to "kept" only after a second distinct device confirms it).
+// In-memory like the session report store; resets with the server session.
+const REPORT_RATE_WINDOW_MS = 10 * 60 * 1000;
+const REPORT_MAX_PER_DEVICE_WINDOW = 5;
+const REPORT_MAX_PER_IP_WINDOW = 30;
+const CONFIRM_RATE_WINDOW_MS = 60 * 60 * 1000;
+const CONFIRM_MAX_PER_DEVICE_WINDOW = 60;
+const VERIFIED_RADIUS_KM = 0.5;
+
+const reportRateBuckets = new Map<string, number[]>();
+const confirmRateBuckets = new Map<string, number[]>();
+const reportCreators = new Map<string, string>();
+const reportConfirmers = new Map<string, Set<string>>();
+
+function clientIp(req: express.Request): string {
+  const forwarded = req.headers['x-forwarded-for']?.toString().split(',')[0]?.trim();
+  return forwarded || req.ip || 'unknown';
+}
+
+function reportActorKey(req: express.Request): string {
+  const raw = (req.body as { deviceId?: unknown } | undefined)?.deviceId;
+  const deviceId = typeof raw === 'string' ? raw.trim().slice(0, 64) : '';
+  return deviceId ? `dev:${deviceId}` : `ip:${clientIp(req)}`;
+}
+
+function pruneRateHits(hits: number[], windowMs: number, now: number): number[] {
+  return hits.filter((t) => now - t < windowMs);
+}
+
+function isRateLimited(
+  map: Map<string, number[]>,
+  key: string,
+  windowMs: number,
+  max: number,
+  now: number
+): boolean {
+  // Opportunistic cleanup so buckets do not grow unbounded.
+  if (map.size > 2000) {
+    for (const [k, v] of map) {
+      if (pruneRateHits(v, windowMs, now).length === 0) map.delete(k);
+    }
+  }
+  const hits = pruneRateHits(map.get(key) ?? [], windowMs, now);
+  if (hits.length >= max) {
+    map.set(key, hits);
+    return true;
+  }
+  hits.push(now);
+  map.set(key, hits);
+  return false;
+}
+
+function pruneReportActorMaps(): void {
+  if (reportConfirmers.size <= 500) return;
+  const activeIds = new Set(getActiveSessionReports().map((r) => r.id));
+  for (const id of [...reportConfirmers.keys()]) {
+    if (!activeIds.has(id)) reportConfirmers.delete(id);
+  }
+  for (const id of [...reportCreators.keys()]) {
+    if (!activeIds.has(id)) reportCreators.delete(id);
+  }
+}
+
 function getActiveDemandSignals(): DemandSignalRecord[] {
   const currentBucket = getCurrentHourBucket(Date.now());
   const active: DemandSignalRecord[] = [];
@@ -1212,6 +1280,17 @@ async function startServer() {
         return res.status(400).json({ error: 'Provide either a problem chip type or a short description.' });
       }
 
+      const actorKey = reportActorKey(req);
+      const rateNow = Date.now();
+      if (
+        isRateLimited(reportRateBuckets, actorKey, REPORT_RATE_WINDOW_MS, REPORT_MAX_PER_DEVICE_WINDOW, rateNow) ||
+        isRateLimited(reportRateBuckets, `ip:${clientIp(req)}`, REPORT_RATE_WINDOW_MS, REPORT_MAX_PER_IP_WINDOW, rateNow)
+      ) {
+        return res.status(429).json({
+          error: 'Too many reports in a short time. Please wait a few minutes and try again.',
+        });
+      }
+
       const rawText = text || `${typeHint ?? 'OTHER'} reported at ${stationHint || 'station'} ${exitHint}`.trim();
       const parsed = await parseReport({
         text: rawText.slice(0, 280),
@@ -1224,14 +1303,56 @@ async function startServer() {
       const station = stationLookup(parsed.stationId).station;
       const nowMs = Date.now();
       const stationLabel = station?.name.en ?? parsed.station;
-      const verifiedProximity = Boolean(req.body?.verifiedProximity);
-      const distanceMeters = verifiedProximity ? 65 : 1800;
+      // Never trust a client-supplied "verified" flag: recompute the real
+      // distance from the submitted GPS coordinates to the station.
+      const userLatRaw = Number(req.body?.userLat);
+      const userLngRaw = Number(req.body?.userLng);
+      const hasUserCoords =
+        Number.isFinite(userLatRaw) &&
+        Number.isFinite(userLngRaw) &&
+        Math.abs(userLatRaw) <= 90 &&
+        Math.abs(userLngRaw) <= 180;
+      const serverDistanceKm =
+        hasUserCoords && station ? haversineKm(userLatRaw, userLngRaw, station.lat, station.lng) : null;
+      const verifiedProximity = serverDistanceKm !== null && serverDistanceKm <= VERIFIED_RADIUS_KM;
+      const distanceMeters = serverDistanceKm !== null ? Math.round(serverDistanceKm * 1000) : 1800;
 
       const moderationStatus: LiveReportRecord['moderationStatus'] = !parsed.plausible
         ? 'hidden'
         : verifiedProximity
           ? 'kept'
           : 'unsure';
+
+      // Same device re-reporting the same issue at the same exit within the
+      // 30-minute window is corroboration of the existing report, not a new one.
+      const duplicate = getActiveSessionReports().find(
+        (r) =>
+          r.stationId === parsed.stationId &&
+          r.problemType === parsed.type &&
+          r.exit === parsed.exit &&
+          reportCreators.get(r.id) === actorKey
+      );
+      if (duplicate) {
+        const confirmers = reportConfirmers.get(duplicate.id) ?? new Set<string>();
+        const creatorKey = reportCreators.get(duplicate.id);
+        if (creatorKey) confirmers.add(creatorKey);
+        const before = confirmers.size;
+        confirmers.add(actorKey);
+        reportConfirmers.set(duplicate.id, confirmers);
+        if (confirmers.size > before) {
+          duplicate.confirmations = Math.min(500, duplicate.confirmations + 1);
+          serverHelperActionsCount += 1;
+          if (duplicate.moderationStatus === 'unsure' && confirmers.size >= 2) {
+            duplicate.moderationStatus = 'kept';
+          }
+          broadcastAlerts();
+        }
+        return res.status(200).json({
+          report: duplicate,
+          deduped: true,
+          helperStats: computeHelperStats(serverHelperActionsCount, getActiveSessionReports()),
+        });
+      }
 
       if (moderationStatus === 'kept') autoKeptCount += 1;
       if (moderationStatus === 'hidden') autoHiddenCount += 1;
@@ -1277,6 +1398,9 @@ async function startServer() {
       }
 
       sessionReports = [newReport, ...getActiveSessionReports()].slice(0, 50);
+      reportCreators.set(newReport.id, actorKey);
+      reportConfirmers.set(newReport.id, new Set([actorKey]));
+      pruneReportActorMaps();
       serverHelperActionsCount += 1;
       broadcastAlerts();
 
@@ -1295,13 +1419,37 @@ async function startServer() {
   // 6b. Confirm an existing session report (+1 rider verification)
   const handleConfirmReport = (req: express.Request, res: express.Response) => {
     const id = req.params.id;
+    const actorKey = reportActorKey(req);
+    if (
+      isRateLimited(confirmRateBuckets, actorKey, CONFIRM_RATE_WINDOW_MS, CONFIRM_MAX_PER_DEVICE_WINDOW, Date.now())
+    ) {
+      return res.status(429).json({ error: 'Too many confirmations in a short time. Please wait a few minutes.' });
+    }
     const active = getActiveSessionReports();
     const target = active.find((r) => r.id === id);
     if (!target) {
       return res.status(404).json({ error: 'Report not found or already expired.' });
     }
+    const confirmers = reportConfirmers.get(id) ?? new Set<string>();
+    const creatorKey = reportCreators.get(id);
+    if (creatorKey) confirmers.add(creatorKey);
+    if (confirmers.has(actorKey)) {
+      // One confirmation per device per report — repeat taps cannot inflate counts.
+      reportConfirmers.set(id, confirmers);
+      return res.json({
+        report: target,
+        alreadyConfirmed: true,
+        helperStats: computeHelperStats(serverHelperActionsCount, getActiveSessionReports()),
+      });
+    }
+    confirmers.add(actorKey);
+    reportConfirmers.set(id, confirmers);
     target.confirmations = Math.min(500, target.confirmations + 1);
     serverHelperActionsCount += 1;
+    if (target.moderationStatus === 'unsure' && confirmers.size >= 2) {
+      // A second distinct device corroborated it — promote to trusted.
+      target.moderationStatus = 'kept';
+    }
     broadcastAlerts();
     return res.json({
       report: target,
@@ -1314,11 +1462,19 @@ async function startServer() {
   // 6c. Mark an alert as resolved ("Autos here now")
   app.post('/api/report/:id/resolve', (req, res) => {
     const id = req.params.id;
+    const actorKey = reportActorKey(req);
+    if (
+      isRateLimited(confirmRateBuckets, actorKey, CONFIRM_RATE_WINDOW_MS, CONFIRM_MAX_PER_DEVICE_WINDOW, Date.now())
+    ) {
+      return res.status(429).json({ error: 'Too many actions in a short time. Please wait a few minutes.' });
+    }
     const active = getActiveSessionReports();
     const target = active.find((r) => r.id === id);
     serverHelperActionsCount += 1;
     if (target) {
       sessionReports = sessionReports.filter((r) => r.id !== id);
+      reportCreators.delete(id);
+      reportConfirmers.delete(id);
       broadcastAlerts();
     }
     return res.json({

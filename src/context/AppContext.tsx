@@ -22,6 +22,7 @@ import {
 } from '../lib/firebase';
 import { TRANSLATIONS, Lang, I18nStrings } from '../data/i18n';
 import { safeFetchJson } from '../lib/api';
+import { getOrCreateDeviceId } from '../lib/deviceId';
 import {
   fetchLivePmpmlBuses,
   fetchPmpmlRouteDetail,
@@ -280,6 +281,8 @@ const SAVED_TRIPS_LIST_KEY = 'ghartak_saved_trips';
 const ONBOARDED_STORAGE_KEY = 'ghartak_onboarded_v2';
 const LANG_STORAGE_KEY = 'ghartak_lang_v1';
 const HELPER_COUNT_STORAGE_KEY = 'ghartak_helper_count_v1';
+const MY_REPORTS_STORAGE_KEY = 'ghartak_my_reports_v1';
+const TRIP_ENDED_DISMISSED_KEY = 'ghartak_trip_ended_v1';
 const DEMO_OFFICIAL_STORAGE_KEY = 'ghartak_demo_official_v1';
 const PUSH_PREF_STORAGE_KEY = 'ghartak_push_enabled_v1';
 const METRO_AI_SESSION_HISTORY_KEY = 'ghartak_metro_ai_session_history_v1';
@@ -450,6 +453,35 @@ function loadHelperCount(): number {
     return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
   } catch {
     return 0;
+  }
+}
+
+function loadMyReportsList(): LiveReport[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(MY_REPORTS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is LiveReport => {
+        const r = item as Partial<LiveReport> | null;
+        return Boolean(
+          r && typeof r.id === 'string' && typeof r.stationName === 'string' && typeof r.createdAtMs === 'number'
+        );
+      })
+      .slice(0, 20);
+  } catch {
+    return [];
+  }
+}
+
+function loadTripEndedDismissed(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(TRIP_ENDED_DISMISSED_KEY) === 'true';
+  } catch {
+    return false;
   }
 }
 
@@ -713,6 +745,8 @@ interface AppContextValue {
   clearLastPlannedTrip: () => void;
   recentTripsList: LastPlannedTrip[];
   removeRecentTrip: (trip: LastPlannedTrip) => void;
+  tripEndedDismissed: boolean;
+  dismissLastPlannedTrip: () => void;
   savedTripsList: SavedDailyTrip[];
   addSavedTripToList: (trip: SavedDailyTrip) => void;
   removeSavedTripFromList: (id: string) => void;
@@ -747,6 +781,7 @@ interface AppContextValue {
   helperActionsCount: number;
   helperPoints: number;
   incrementHelperActions: () => void;
+  myReportsList: LiveReport[];
   userLocation: UserGeoLocation | null;
   geoStatus: GeoStatus;
   requestLocation: () => void;
@@ -876,6 +911,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [recentTripsList, setRecentTripsList] = useState<LastPlannedTrip[]>(() =>
     loadRecentTripsList()
   );
+  const [tripEndedDismissed, setTripEndedDismissed] = useState<boolean>(() =>
+    loadTripEndedDismissed()
+  );
   const [savedTripsList, setSavedTripsList] = useState<SavedDailyTrip[]>(() => loadSavedTripsList());
 
   const [savedRoutes, setSavedRoutes] = useState<SavedRouteItem[]>([]);
@@ -944,6 +982,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [cameraIntent, setCameraIntent] = useState<CameraIntent | null>(null);
   const [prefillReport, setPrefillReport] = useState<PrefillReportIntent | null>(null);
   const [helperActionsCount, setHelperActionsCount] = useState<number>(() => loadHelperCount());
+  const [myReportsList, setMyReportsList] = useState<LiveReport[]>(() => loadMyReportsList());
   const [clockTick, setClockTick] = useState<number>(() => Date.now());
   const [userLocation, setUserLocation] = useState<UserGeoLocation | null>(null);
   const [geoStatus, setGeoStatus] = useState<GeoStatus>('idle');
@@ -1113,6 +1152,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       plannedAtMs: Date.now(),
     };
     setLastPlannedTrip(nextLast);
+    setTripEndedDismissed(false);
+    try {
+      window.localStorage.removeItem(TRIP_ENDED_DISMISSED_KEY);
+    } catch {
+      // Ignore storage failures.
+    }
     if (typeof window !== 'undefined' && dpdpConsentRef.current.localHistory) {
       try {
         window.localStorage.setItem(LAST_PLANNED_TRIP_STORAGE_KEY, JSON.stringify(nextLast));
@@ -1379,6 +1424,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       window.localStorage.removeItem(LAST_PLANNED_TRIP_STORAGE_KEY);
       window.localStorage.removeItem(RECENT_TRIPS_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const dismissLastPlannedTrip = useCallback(() => {
+    setTripEndedDismissed(true);
+    try {
+      window.localStorage.setItem(TRIP_ENDED_DISMISSED_KEY, 'true');
     } catch {
       // ignore
     }
@@ -2156,6 +2210,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     async (report: LiveReport, persistToFirestore = true) => {
       setSessionReports((prev) => [report, ...prev]);
       setLastSubmittedReport(report);
+      setMyReportsList((prev) => {
+        const updated = [report, ...prev.filter((r) => r.id !== report.id)].slice(0, 20);
+        try {
+          window.localStorage.setItem(MY_REPORTS_STORAGE_KEY, JSON.stringify(updated));
+        } catch {
+          // ignore storage failures
+        }
+        return updated;
+      });
       incrementHelperActions();
       if (persistToFirestore && user && user.emailVerified) {
         try {
@@ -2188,7 +2251,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       try {
         const { ok, data } = await safeFetchJson<{ report?: LiveReport }>(
           `/api/report/${encodeURIComponent(report.id)}/confirm`,
-          { method: 'POST' }
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ deviceId: getOrCreateDeviceId() }),
+          }
         );
         if (ok && data.report) {
           const confirmed = data.report;
@@ -2217,6 +2284,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       try {
         await safeFetchJson(`/api/report/${encodeURIComponent(report.id)}/resolve`, {
           method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ deviceId: getOrCreateDeviceId() }),
         });
       } catch {
         // fallback optimistic
@@ -2282,6 +2351,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [lang, navigate, openMetroAiSession, showToast]);
 
   const endActiveTrip = useCallback(() => {
+    setTripEndedDismissed(true);
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(TRIP_ENDED_DISMISSED_KEY, 'true');
+      } catch {
+        // Ignore storage access failures.
+      }
+    }
     setIsTripNavigating(false);
     setActiveTripStartedAtMs(null);
     setActiveDoorToDoorPlan(null);
@@ -2308,7 +2385,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           ? 'यात्रा समाप्त हुई।'
           : 'Trip ended.'
     );
-  }, [lang, nearestStation?.id, showToast]);
+    navigate('/trips');
+  }, [lang, nearestStation?.id, showToast, navigate]);
 
   const dispatchAppActions = useCallback(
     (actions: AssistantAction[]) => {
@@ -2486,6 +2564,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setSavedDailyTrip(null);
     setLastPlannedTrip(null);
     setRecentTripsList([]);
+    setMyReportsList([]);
+    setTripEndedDismissed(false);
     setSavedTripsList([]);
     setManualOriginTextState('');
     setManualOriginCoordsState(null);
@@ -2590,6 +2670,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     helperActionsCount,
     helperPoints,
     incrementHelperActions,
+    myReportsList,
+    tripEndedDismissed,
+    dismissLastPlannedTrip,
     userLocation,
     geoStatus,
     requestLocation,

@@ -57,6 +57,8 @@ export const Home: React.FC = () => {
     manualOriginCoords,
     setManualOriginCoords,
     lastPlannedTrip,
+    tripEndedDismissed,
+    dismissLastPlannedTrip,
     savedTripsList,
     setLatestTripResult,
     setActiveDoorToDoorPlan,
@@ -160,7 +162,8 @@ export const Home: React.FC = () => {
   ].slice(0, 14);
 
   const hasActivePlan = activeDoorToDoorPlan?.status === 'ok';
-  const showMyTripCard = hasActivePlan || Boolean(lastPlannedTrip) || savedTripsList.length > 0;
+  const showMyTripCard =
+    hasActivePlan || (Boolean(lastPlannedTrip) && !tripEndedDismissed) || savedTripsList.length > 0;
   const activeTripMinutes = activeTripStartedAtMs
     ? Math.max(1, Math.round((nowMs - activeTripStartedAtMs) / 60_000))
     : null;
@@ -397,6 +400,7 @@ export const Home: React.FC = () => {
                   onClick={() => {
                     setActiveDoorToDoorPlan(null);
                     setLatestTripResult(null);
+                    dismissLastPlannedTrip();
                   }}
                   aria-label={t.resumeDismissLabel}
                   className="w-8 h-8 rounded-full bg-[var(--cream)] border border-[var(--line)] text-[var(--muted)] flex items-center justify-center shrink-0 active:scale-95 transition-transform"
@@ -426,7 +430,7 @@ export const Home: React.FC = () => {
               </button>
             </div>
           </section>
-        ) : lastPlannedTrip ? (
+        ) : lastPlannedTrip && !tripEndedDismissed ? (
           <section
             aria-label={t.lastPlannedTripLabel}
             className="gt-card-compact p-3.5 border-t-[4px] border-t-[var(--violet)] bg-[var(--white)] flex flex-col gap-2.5 shrink-0 lg:order-2 lg:col-span-4 lg:justify-between lg:p-5"

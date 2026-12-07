@@ -3,7 +3,7 @@ import {
   ArrowRight,
   Plus,
   Trash2,
-  CheckCircle2,
+  Megaphone,
   TrainFront,
   X,
   Route,
@@ -46,7 +46,6 @@ export const MyTrips: React.FC = () => {
     nearestStreet,
     manualOriginText,
     liveReports,
-    resolveReport,
     setLatestTripResult,
     setActiveDoorToDoorPlan,
     setPrefillPlanQuery,
@@ -350,19 +349,6 @@ export const MyTrips: React.FC = () => {
     showToast(t.savedDailyTripLabel);
   };
 
-  const handleAutosYes = () => {
-    const activeNoAuto =
-      liveReports.find(
-        (r) =>
-          r.problemType === 'NO_AUTOS' &&
-          (!nearestStation || r.stationId === nearestStation.id)
-      ) || liveReports.find((r) => r.problemType === 'NO_AUTOS');
-    if (activeNoAuto) {
-      void resolveReport(activeNoAuto);
-    }
-    showToast(t.autosAvailableToast);
-  };
-
   const liveGpsLabel =
     manualOriginText ||
     nearestStreet ||
@@ -591,28 +577,16 @@ export const MyTrips: React.FC = () => {
         )}
       </div>
 
-      {/* Bottom Quick Station Check */}
+      {/* Bottom Report Action — general report entry, not auto-specific */}
       <footer className="shrink-0 px-4 py-2.5 lg:px-8 lg:py-3.5 bg-[var(--white)] border-t border-[var(--line)]">
-        <div className="text-xs font-extrabold text-[var(--ink)] mb-2">
-          {t.autosHereQuestion}
-        </div>
-        <div className="grid grid-cols-2 gap-2.5 lg:max-w-[520px]">
-          <button
-            type="button"
-            onClick={handleAutosYes}
-            className="gt-btn gt-btn-green !min-h-[44px] text-xs font-extrabold"
-          >
-            <CheckCircle2 className="w-4 h-4" />
-            <span>{t.yesLabel}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/report')}
-            className="min-h-[44px] rounded-[14px] bg-[var(--orange-soft)] text-[var(--orange-ink)] border border-[var(--orange)]/30 text-xs font-extrabold truncate px-3 active:scale-95 transition-transform"
-          >
-            {t.noLabel} · {t.reportTitle}
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => navigate('/report')}
+          className="gt-btn gt-btn-orange w-full lg:max-w-[520px] !min-h-[48px] text-sm font-extrabold"
+        >
+          <Megaphone className="w-4 h-4" />
+          <span>{t.reportTitle}</span>
+        </button>
       </footer>
 
       {/* Add Trip Modal with Start + End Autocomplete */}
