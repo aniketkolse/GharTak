@@ -60,7 +60,7 @@ export const DesktopRiderSidebar: React.FC = () => {
   return (
     <aside
       aria-label="GharTak desktop navigation"
-      className="hidden lg:flex w-[278px] shrink-0 h-full flex-col bg-[var(--white)] border-r border-[var(--line)] overflow-y-auto gt-no-scrollbar"
+      className="hidden md:flex w-[232px] lg:w-[278px] shrink-0 h-full flex-col bg-[var(--white)] border-r border-[var(--line)] overflow-y-auto gt-no-scrollbar"
     >
       {/* Brand */}
       <div className="px-5 pt-5 pb-4 border-b border-[var(--line)]">
@@ -73,10 +73,10 @@ export const DesktopRiderSidebar: React.FC = () => {
             <TakuMascot variant="pink-happy" size="xs" className="w-9 h-9" />
           </span>
           <span className="min-w-0">
-            <span className="block text-[19px] font-extrabold leading-tight tracking-tight text-[var(--ink)]">
+            <span className="block truncate text-[19px] font-extrabold leading-tight tracking-tight text-[var(--ink)]">
               GharTak
             </span>
-            <span className="block text-[11px] font-bold text-[var(--muted)] leading-tight mt-0.5">
+            <span className="block truncate text-[11px] font-bold text-[var(--muted)] leading-tight mt-0.5">
               Pune Metro · Pink Line
             </span>
           </span>
@@ -112,6 +112,7 @@ export const DesktopRiderSidebar: React.FC = () => {
               type="button"
               onClick={() => navigate(item.path)}
               aria-current={active ? 'page' : undefined}
+              title={item.label}
               className={`min-h-[46px] px-3 rounded-[13px] flex items-center gap-3 text-left text-[13px] font-extrabold transition-colors ${
                 active
                   ? 'bg-[var(--pink-soft)] text-[var(--pink-active)]'
@@ -141,6 +142,7 @@ export const DesktopRiderSidebar: React.FC = () => {
               key={item.id}
               type="button"
               onClick={() => navigate(item.path)}
+              title={item.label}
               className={`min-h-[46px] px-3 rounded-[13px] flex items-center gap-3 text-left text-[13px] font-extrabold transition-colors ${
                 active
                   ? 'bg-[var(--track)] text-[var(--ink)]'
@@ -205,13 +207,13 @@ export const DesktopRiderSidebar: React.FC = () => {
                 role="radio"
                 aria-checked={active}
                 onClick={() => setLang(option.code)}
-                className={`min-h-[34px] rounded-[9px] border px-1 text-[11px] font-extrabold transition-colors inline-flex items-center justify-center gap-1 ${
+                className={`min-h-[34px] rounded-[9px] border px-1 text-[10px] lg:text-[11px] font-extrabold transition-colors inline-flex items-center justify-center gap-1 ${
                   active
                     ? 'bg-[var(--white)] border-[var(--pink-border-soft)] text-[var(--pink-active)]'
                     : 'bg-transparent border-transparent text-[var(--muted)] hover:bg-[var(--white)]'
                 }`}
               >
-                {active && <Check className="w-3 h-3 shrink-0" />}
+                {active && <Check className="w-3 h-3 shrink-0 md:hidden lg:block" />}
                 <span className="truncate">{option.label}</span>
               </button>
             );

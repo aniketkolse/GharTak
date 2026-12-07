@@ -238,7 +238,7 @@ export const OnboardingLanguage: React.FC = () => {
         aria-label={copy.langTitle}
         className="flex-1 min-h-0 px-5 pt-5 pb-4 flex flex-col justify-between overflow-y-auto gt-no-scrollbar lg:px-12 lg:py-10 xl:px-16"
       >
-        <div className="lg:mx-auto lg:w-full lg:max-w-[640px]">
+        <div className="md:mx-auto md:w-full md:max-w-[640px]">
           <h1 className="text-[24px] lg:text-[30px] font-extrabold text-[var(--ink)] leading-tight tracking-tight m-0">
             {copy.langTitle}
           </h1>
@@ -297,7 +297,7 @@ export const OnboardingLanguage: React.FC = () => {
           </div>
         </div>
 
-        <div className="pt-4 shrink-0 lg:mx-auto lg:w-full lg:max-w-[640px]">
+        <div className="pt-4 shrink-0 md:mx-auto md:w-full md:max-w-[640px]">
           <button
             type="button"
             onClick={handleContinue}

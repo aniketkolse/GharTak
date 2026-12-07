@@ -166,7 +166,7 @@ export const BottomNav: React.FC = () => {
   return (
     <nav
       aria-label="Rider primary navigation"
-      className="bottom-nav relative shrink-0 z-40 h-[66px] px-2 bg-[var(--white)]/92 backdrop-blur-md border-t border-[var(--line)] grid grid-cols-5 items-center lg:hidden"
+      className="bottom-nav relative shrink-0 z-40 h-[66px] px-2 bg-[var(--white)]/92 backdrop-blur-md border-t border-[var(--line)] grid grid-cols-5 items-center md:hidden"
     >
       {leftTabs.map(renderTab)}
 

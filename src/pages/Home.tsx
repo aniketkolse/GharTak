@@ -244,7 +244,7 @@ export const Home: React.FC = () => {
             type="button"
             onClick={() => navigate('/settings')}
             aria-label={t.menuBtnLabel}
-            className="w-[42px] h-[42px] rounded-[13px] bg-[var(--navy-surface)]/95 border border-[var(--navy-line)] text-[var(--white)] inline-flex items-center justify-center active:scale-95 transition-transform shrink-0 shadow-[var(--shadow-hard-small)] lg:hidden"
+            className="w-[42px] h-[42px] rounded-[13px] bg-[var(--navy-surface)]/95 border border-[var(--navy-line)] text-[var(--white)] inline-flex items-center justify-center active:scale-95 transition-transform shrink-0 shadow-[var(--shadow-hard-small)] md:hidden"
           >
             <Menu className="w-5 h-5 text-[var(--white)]" />
           </button>

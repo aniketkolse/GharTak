@@ -115,12 +115,12 @@ function GharTakRouterShell() {
     : '';
 
   return (
-    <div className="h-[100dvh] w-full overflow-hidden bg-[var(--track)] text-[var(--ink)] lg:flex lg:flex-row">
+    <div className="h-[100dvh] w-full overflow-hidden bg-[var(--track)] text-[var(--ink)] md:flex md:flex-row">
       {/* Polite Global Toast */}
       <div
         aria-live="polite"
         className={`fixed top-3 left-1/2 -translate-x-1/2 z-[60] pointer-events-none w-full max-w-[390px] px-3 flex justify-center ${
-          !isDesktopPortal && !isImmersiveRoute ? 'lg:left-[calc(50%+139px)]' : ''
+          !isDesktopPortal && !isImmersiveRoute ? 'md:left-[calc(50%+116px)] lg:left-[calc(50%+139px)]' : ''
         }`}
       >
         {globalToast && (
@@ -158,10 +158,10 @@ function GharTakRouterShell() {
           {renderDesktopPortal()}
         </div>
       ) : (
-        <div className="h-[100dvh] w-full md:py-3 md:flex md:items-center md:justify-center lg:h-full lg:min-w-0 lg:flex-1 lg:py-0 lg:block">
+        <div className="h-[100dvh] w-full md:h-full md:min-w-0 md:flex-1">
           <div
             id="app"
-            className="gt-safe-shell w-full md:max-w-[430px] h-full md:h-[min(896px,calc(100dvh-1.5rem))] md:rounded-[34px] md:border md:border-[var(--line)] md:shadow-[0_20px_54px_rgba(22,22,34,0.12)] bg-[var(--cream)] flex flex-col overflow-hidden relative mx-auto lg:max-w-none lg:h-full lg:rounded-none lg:border-0 lg:shadow-none"
+            className="gt-safe-shell w-full h-full bg-[var(--cream)] flex flex-col overflow-hidden relative mx-auto"
           >
             {mapsQuotaExceeded && (
               <div
