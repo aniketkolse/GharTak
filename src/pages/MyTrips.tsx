@@ -11,8 +11,9 @@ import {
   Navigation,
   Loader2,
   ArrowLeft,
+  Bookmark,
 } from 'lucide-react';
-import { useApp } from '../context/AppContext';
+import { useApp, type LastPlannedTrip, type SavedDailyTrip } from '../context/AppContext';
 import { ListCardSkeleton } from '../components/Skeletons';
 import { safeFetchJson } from '../lib/api';
 import {
@@ -29,6 +30,8 @@ export const MyTrips: React.FC = () => {
     t,
     user,
     savedTripsList,
+    recentTripsList,
+    removeRecentTrip,
     addSavedTripToList,
     removeSavedTripFromList,
     savedRoutes,
@@ -163,6 +166,42 @@ export const MyTrips: React.FC = () => {
     return [...cloudOnly, ...savedTripsList];
   }, [manualOriginText, nearestStreet, savedRoutes, savedTripsList]);
 
+  // Recent planned trips shown at the top of My Trips (from Home "All Trips"),
+  // unless that exact trip is already in the saved list.
+  const recentTrips = React.useMemo<Array<{ trip: LastPlannedTrip; savedTrip: SavedDailyTrip }>>(
+    () =>
+      recentTripsList
+        .filter((rt) => {
+          const destKey = rt.destinationName.trim().toLowerCase();
+          const originKey = rt.originName.trim().toLowerCase();
+          const queryKey = rt.query.trim().toLowerCase();
+          const alreadySaved = mergedTrips.some((tr) => {
+            const trQuery = (tr.query || '').trim().toLowerCase();
+            const trDest = (tr.destinationName || tr.query || '').trim().toLowerCase();
+            const trOrigin = (tr.originName || '').trim().toLowerCase();
+            return trQuery === queryKey || (trDest === destKey && trOrigin === originKey);
+          });
+          return !alreadySaved;
+        })
+        .map((rt) => ({
+          trip: rt,
+          savedTrip: {
+            id: `recent-${rt.plannedAtMs}`,
+            label: rt.destinationName,
+            query: rt.query,
+            originStationId: '',
+            originName: rt.originName,
+            useLiveGpsOrigin: true,
+            destinationStationId: rt.destinationStationId || '',
+            destinationName: rt.destinationName,
+            recommendedExit:
+              lang === 'mr' ? 'अचूक गेट' : lang === 'hi' ? 'सटीक गेट' : 'Auto exit',
+            savedAtMs: rt.plannedAtMs,
+          },
+        })),
+    [recentTripsList, mergedTrips, lang]
+  );
+
   const handleSelectOriginSuggestion = async (s: PlaceSuggestion) => {
     setOriginQuery(s.mainText || s.fullText);
     setOriginSuggestions([]);
@@ -240,6 +279,24 @@ export const MyTrips: React.FC = () => {
     navigate('/plan');
   };
 
+  const handleSaveRecentTrip = (recent: LastPlannedTrip, savedTrip: SavedDailyTrip) => {
+    addSavedTripToList({
+      ...savedTrip,
+      id: `trip-${Date.now()}`,
+      savedAtMs: Date.now(),
+    });
+    if (user && user.emailVerified) {
+      void saveRoute({
+        label: savedTrip.label || savedTrip.destinationName,
+        query: savedTrip.query,
+        originStationId: savedTrip.originStationId || undefined,
+        destinationStationId: savedTrip.destinationStationId || undefined,
+      }).catch(() => {});
+    }
+    removeRecentTrip(recent);
+    showToast(t.savedDailyTripLabel);
+  };
+
   const handleCreateTrip = (e: React.FormEvent) => {
     e.preventDefault();
     if (destQuery.trim().length < 2) return;
@@ -315,7 +372,7 @@ export const MyTrips: React.FC = () => {
   return (
     <div className="h-full min-h-0 gt-page flex flex-col">
       {/* Elevated Header */}
-      <header className="shrink-0 bg-[var(--white)] border-b border-[var(--line)] px-4 py-3 flex items-center justify-between gap-2">
+      <header className="shrink-0 bg-[var(--white)] border-b border-[var(--line)] px-4 py-3 lg:px-8 lg:py-4 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           {canGoBack && (
             <button
@@ -328,7 +385,7 @@ export const MyTrips: React.FC = () => {
             </button>
           )}
           <div className="min-w-0">
-            <h1 className="text-[20px] font-extrabold text-[var(--ink)] leading-tight truncate">
+            <h1 className="text-[20px] lg:text-[24px] font-extrabold text-[var(--ink)] leading-tight truncate">
               {t.navMyTrips}
             </h1>
             <p className="text-xs font-semibold text-[var(--muted)] truncate">
@@ -351,11 +408,85 @@ export const MyTrips: React.FC = () => {
       </header>
 
       {/* Scrollable Trips List */}
-      <div className="gt-scroll-body gt-no-scrollbar px-4 py-3 flex flex-col gap-2.5">
-        {stationsLoading && mergedTrips.length === 0 ? (
+      <div className="gt-scroll-body gt-no-scrollbar px-4 py-3 flex flex-col gap-2.5 lg:grid lg:grid-cols-2 lg:items-start lg:content-start lg:gap-3 lg:px-8 lg:py-6 lg:max-w-[1180px] lg:mx-auto lg:w-full">
+        {recentTrips.map(({ trip: recent, savedTrip }) => (
+          <div
+            key={`${recent.plannedAtMs}-${recent.query}`}
+            className="gt-card px-3.5 py-3 flex flex-col gap-2.5 shrink-0 lg:col-span-2 lg:flex-row lg:items-center lg:justify-between"
+          >
+            <div className="flex items-center gap-3 min-w-0 flex-1">
+              <div className="w-10 h-10 rounded-[12px] bg-[var(--violet-soft)] flex items-center justify-center shrink-0">
+                <Route className="w-5 h-5 text-[var(--violet)]" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-extrabold uppercase tracking-[0.06em] text-[var(--violet)] truncate">
+                    {t.lastPlannedTripLabel}
+                  </span>
+                </div>
+                <div className="text-sm font-extrabold text-[var(--ink)] truncate">
+                  {savedTrip.originName} → {savedTrip.destinationName}
+                </div>
+                {(recent.estimatedMinutes || recent.estimatedFareInr) ? (
+                  <div className="text-xs font-bold text-[var(--green)] truncate gt-num">
+                    {[
+                      recent.estimatedMinutes
+                        ? `~${recent.estimatedMinutes} ${t.metroMinutesUnit}`
+                        : null,
+                      recent.estimatedFareInr ? `₹${recent.estimatedFareInr}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0 self-end lg:self-auto">
+              <button
+                type="button"
+                onClick={() => removeRecentTrip(recent)}
+                aria-label={
+                  lang === 'mr'
+                    ? 'अलीकडील प्रवास हटवा'
+                    : lang === 'hi'
+                      ? 'हाल की यात्रा हटाएं'
+                      : 'Delete recent trip'
+                }
+                className="w-10 h-10 rounded-[12px] bg-[var(--track)] text-[var(--muted)] flex items-center justify-center hover:text-[var(--red)]"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSaveRecentTrip(recent, savedTrip)}
+                className="min-h-[42px] px-3 rounded-[12px] bg-[var(--white)] text-[var(--ink)] border border-[var(--line)] text-xs font-extrabold inline-flex items-center gap-1 shadow-[var(--shadow-hard-small)] active:scale-95 transition-transform"
+              >
+                <Bookmark className="w-3.5 h-3.5 text-[var(--violet)]" />
+                <span>{lang === 'mr' ? 'सेव्ह करा' : lang === 'hi' ? 'सेव करें' : 'Save'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleGoTrip(savedTrip)}
+                disabled={runningId === savedTrip.id}
+                className="min-h-[42px] px-3.5 rounded-[12px] bg-[var(--violet-soft)] text-[var(--violet)] border border-[var(--violet-border-soft)] text-xs font-extrabold inline-flex items-center gap-1 shadow-[var(--shadow-hard-small)] active:scale-95 transition-transform"
+              >
+                {runningId === savedTrip.id ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <>
+                    <span>{lang === 'mr' ? 'सुरू' : lang === 'hi' ? 'चलें' : 'Go'}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        ))}
+        {stationsLoading && mergedTrips.length === 0 && recentTrips.length === 0 ? (
           <ListCardSkeleton count={3} />
-        ) : mergedTrips.length === 0 ? (
-          <div className="gt-card p-6 flex flex-col items-center justify-center text-center gap-3 my-auto">
+        ) : mergedTrips.length === 0 && recentTrips.length === 0 ? (
+          <div className="gt-card p-6 lg:p-10 flex flex-col items-center justify-center text-center gap-3 my-auto lg:col-span-2 lg:max-w-[620px] lg:mx-auto lg:w-full">
             <div className="w-12 h-12 rounded-[16px] bg-[var(--pink-soft)] flex items-center justify-center">
               <Route className="w-6 h-6 text-[var(--pink)]" />
             </div>
@@ -461,11 +592,11 @@ export const MyTrips: React.FC = () => {
       </div>
 
       {/* Bottom Quick Station Check */}
-      <footer className="shrink-0 px-4 py-2.5 bg-[var(--white)] border-t border-[var(--line)]">
+      <footer className="shrink-0 px-4 py-2.5 lg:px-8 lg:py-3.5 bg-[var(--white)] border-t border-[var(--line)]">
         <div className="text-xs font-extrabold text-[var(--ink)] mb-2">
           {t.autosHereQuestion}
         </div>
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-2 gap-2.5 lg:max-w-[520px]">
           <button
             type="button"
             onClick={handleAutosYes}
@@ -494,7 +625,7 @@ export const MyTrips: React.FC = () => {
         >
           <form
             onSubmit={handleCreateTrip}
-            className="gt-card bg-[var(--white)] w-full max-w-[390px] max-h-[86dvh] overflow-y-auto p-5 flex flex-col gap-3.5"
+            className="gt-card bg-[var(--white)] w-full max-w-[390px] lg:max-w-[540px] max-h-[86dvh] overflow-y-auto p-5 lg:p-6 flex flex-col gap-3.5"
           >
             <div className="flex items-center justify-between">
               <div>

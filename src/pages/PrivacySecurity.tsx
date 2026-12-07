@@ -118,7 +118,7 @@ export const PrivacySecurity: React.FC = () => {
   return (
     <div className="h-full min-h-0 gt-page flex flex-col">
       {/* Sticky Header */}
-      <header className="shrink-0 bg-[var(--white)] border-b border-[var(--line)] px-4 py-3 flex items-center justify-between gap-2">
+      <header className="shrink-0 bg-[var(--white)] border-b border-[var(--line)] px-4 py-3 lg:px-8 lg:py-4 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
@@ -166,7 +166,7 @@ export const PrivacySecurity: React.FC = () => {
       </header>
 
       {/* Scrollable Body */}
-      <div className="gt-scroll-body gt-no-scrollbar px-4 py-4 flex flex-col gap-4 pb-8">
+      <div className="gt-scroll-body gt-no-scrollbar px-4 py-4 flex flex-col gap-4 pb-8 lg:max-w-[980px] lg:mx-auto lg:w-full lg:px-8 lg:py-7 lg:gap-5">
         {/* 1. Interactive DPDP Consent & Data Controls */}
         <section
           aria-label={t.privacyConsentHeading}
@@ -293,7 +293,7 @@ export const PrivacySecurity: React.FC = () => {
             <section
               key={section.id}
               aria-label={section.title[lang]}
-              className="gt-card-compact overflow-hidden"
+              className="gt-card-compact overflow-hidden shrink-0"
             >
               <button
                 type="button"

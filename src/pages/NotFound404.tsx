@@ -27,10 +27,10 @@ export const NotFound404: React.FC = () => {
     lang === 'mr' ? 'प्रवास आखा' : lang === 'hi' ? 'यात्रा प्लान करें' : 'Plan a Trip';
 
   return (
-    <div className="h-full min-h-0 gt-page flex items-center justify-center p-4">
+    <div className="h-full min-h-0 gt-page flex items-center justify-center p-4 lg:p-8">
       <section
         aria-labelledby="gt-404-heading"
-        className="gt-card bg-[var(--white)] border border-[var(--line)] overflow-hidden w-full max-w-[360px]"
+        className="gt-card bg-[var(--white)] border border-[var(--line)] overflow-hidden w-full max-w-[360px] lg:max-w-[520px]"
       >
         {/* Soft 3-line Pune Metro corridor accent bar */}
         <div aria-hidden="true" className="grid grid-cols-3 h-1.5 w-full">
@@ -39,7 +39,7 @@ export const NotFound404: React.FC = () => {
           <span className="bg-[var(--pink)]" />
         </div>
 
-        <div className="p-5 flex flex-col items-center text-center gap-3.5">
+        <div className="p-5 lg:p-8 flex flex-col items-center text-center gap-3.5">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--cream)] border border-[var(--line)] text-[11px] font-extrabold text-[var(--muted)] uppercase tracking-wider gt-num">
             <TrainFront className="w-3.5 h-3.5 text-[var(--pink)]" aria-hidden="true" />
             <span>404 · Pune Metro</span>
@@ -52,7 +52,7 @@ export const NotFound404: React.FC = () => {
           <div className="space-y-1.5">
             <h1
               id="gt-404-heading"
-              className="text-[20px] font-extrabold text-[var(--ink)] leading-tight"
+              className="text-[20px] lg:text-[24px] font-extrabold text-[var(--ink)] leading-tight"
             >
               {title}
             </h1>
@@ -61,7 +61,7 @@ export const NotFound404: React.FC = () => {
             </p>
           </div>
 
-          <div className="w-full flex flex-col gap-2.5 pt-1">
+          <div className="w-full flex flex-col lg:flex-row gap-2.5 pt-1">
             <button
               type="button"
               onClick={() => navigate('/')}

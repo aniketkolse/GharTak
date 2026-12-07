@@ -1,9 +1,6 @@
 import React, { useEffect } from 'react';
 import {
   CheckCircle2,
-  Smartphone,
-  LayoutDashboard,
-  ShieldCheck,
   Bell,
   X,
   AlertTriangle,
@@ -12,6 +9,7 @@ import { AppProvider, useApp } from './context/AppContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { BottomNav } from './components/BottomNav';
+import { DesktopRiderSidebar } from './components/DesktopRiderSidebar';
 import { MetroAiOverlay } from './components/MetroAiOverlay';
 import { OnboardingLanguage } from './pages/OnboardingLanguage';
 import { Home } from './pages/Home';
@@ -62,6 +60,8 @@ function GharTakRouterShell() {
   } = useApp();
 
   const isDesktopPortal = routePath.startsWith('/desk') || routePath.startsWith('/team');
+  const isImmersiveRoute =
+    routePath === '/onboarding/language' || routePath === '/guide';
 
   useEffect(() => {
     const meta = document.querySelector('meta[name="theme-color"]');
@@ -115,41 +115,13 @@ function GharTakRouterShell() {
     : '';
 
   return (
-    <div className="h-[100dvh] w-full overflow-hidden bg-[var(--track)] text-[var(--ink)]">
-      {/* Clean Desktop Mode Switcher */}
-      {!isDesktopPortal && (
-        <div className="hidden md:flex fixed top-3 right-4 z-50 items-center gap-1 bg-[var(--white)]/95 backdrop-blur-md p-1 rounded-[16px] border border-[var(--line)] shadow-[var(--shadow-hard)]">
-          <button
-            type="button"
-            onClick={() => navigate('/')}
-            className="min-h-[36px] px-3 rounded-[12px] bg-[var(--pink)] text-[var(--white)] text-xs font-bold inline-flex items-center gap-1.5"
-          >
-            <Smartphone className="w-3.5 h-3.5" />
-            <span>Rider App</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/desk/login')}
-            className="min-h-[36px] px-3 rounded-[12px] bg-transparent hover:bg-[var(--track)] text-[var(--ink)] text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
-          >
-            <LayoutDashboard className="w-3.5 h-3.5" />
-            <span>City Desk</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/team')}
-            className="min-h-[36px] px-3 rounded-[12px] bg-transparent hover:bg-[var(--track)] text-[var(--ink)] text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
-          >
-            <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Team Console</span>
-          </button>
-        </div>
-      )}
-
+    <div className="h-[100dvh] w-full overflow-hidden bg-[var(--track)] text-[var(--ink)] lg:flex lg:flex-row">
       {/* Polite Global Toast */}
       <div
         aria-live="polite"
-        className="fixed top-3 left-1/2 -translate-x-1/2 z-[60] pointer-events-none w-full max-w-[390px] px-3 flex justify-center"
+        className={`fixed top-3 left-1/2 -translate-x-1/2 z-[60] pointer-events-none w-full max-w-[390px] px-3 flex justify-center ${
+          !isDesktopPortal && !isImmersiveRoute ? 'lg:left-[calc(50%+139px)]' : ''
+        }`}
       >
         {globalToast && (
           <div className="pointer-events-auto gt-card-compact bg-[var(--white)] text-[var(--ink)] border border-[var(--pink)]/35 shadow-[var(--shadow-md)] px-3.5 py-2 flex items-center gap-2 text-xs font-bold">
@@ -158,6 +130,8 @@ function GharTakRouterShell() {
           </div>
         )}
       </div>
+
+      {!isDesktopPortal && !isImmersiveRoute && <DesktopRiderSidebar />}
 
       {isDesktopPortal ? (
         <div className="h-[100dvh] w-full overflow-y-auto overflow-x-hidden">
@@ -184,10 +158,10 @@ function GharTakRouterShell() {
           {renderDesktopPortal()}
         </div>
       ) : (
-        <div className="h-[100dvh] w-full md:py-3 md:flex md:items-center md:justify-center">
+        <div className="h-[100dvh] w-full md:py-3 md:flex md:items-center md:justify-center lg:h-full lg:min-w-0 lg:flex-1 lg:py-0 lg:block">
           <div
             id="app"
-            className="gt-safe-shell w-full md:max-w-[430px] h-full md:h-[min(896px,calc(100dvh-1.5rem))] md:rounded-[34px] md:border md:border-[var(--line)] md:shadow-[0_20px_54px_rgba(22,22,34,0.12)] bg-[var(--cream)] flex flex-col overflow-hidden relative mx-auto"
+            className="gt-safe-shell w-full md:max-w-[430px] h-full md:h-[min(896px,calc(100dvh-1.5rem))] md:rounded-[34px] md:border md:border-[var(--line)] md:shadow-[0_20px_54px_rgba(22,22,34,0.12)] bg-[var(--cream)] flex flex-col overflow-hidden relative mx-auto lg:max-w-none lg:h-full lg:rounded-none lg:border-0 lg:shadow-none"
           >
             {mapsQuotaExceeded && (
               <div

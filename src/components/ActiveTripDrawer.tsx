@@ -420,8 +420,8 @@ export const ActiveTripDrawer: React.FC = () => {
   return (
     <section
       aria-label="Live trip navigation drawer"
-      className={`shrink-0 bg-[var(--white)] border-t border-[var(--line)] rounded-t-[20px] shadow-[0_-8px_24px_rgba(22,22,34,0.1)] flex flex-col overflow-hidden transition-all duration-300 z-30 ${
-        expanded ? 'h-[60%]' : 'max-h-[38%]'
+      className={`shrink-0 bg-[var(--white)] border-t border-[var(--line)] rounded-t-[20px] shadow-[0_-8px_24px_rgba(22,22,34,0.1)] flex flex-col overflow-hidden transition-all duration-300 z-30 lg:absolute lg:bottom-4 lg:left-4 lg:z-30 lg:w-[430px] lg:rounded-[20px] lg:border lg:max-h-[calc(100%-2rem)] lg:shadow-[var(--shadow-hard)] ${
+        expanded ? 'h-[60%] lg:h-auto lg:max-h-[calc(100%-2rem)]' : 'max-h-[38%] lg:max-h-[calc(100%-2rem)]'
       }`}
     >
       {/* Slim Top Handle Bar */}

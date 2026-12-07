@@ -245,7 +245,7 @@ export const PlanVoice: React.FC = () => {
   return (
     <div className="h-full min-h-0 gt-page flex flex-col">
       {/* Calm Elevated Header */}
-      <header className="shrink-0 bg-[var(--white)] border-b border-[var(--line)] px-4 py-2.5 flex items-center justify-between gap-2">
+      <header className="shrink-0 bg-[var(--white)] border-b border-[var(--line)] px-4 py-2.5 lg:px-8 lg:py-3.5 flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => goBack('/')}
@@ -282,7 +282,7 @@ export const PlanVoice: React.FC = () => {
       </header>
 
       {/* Scrollable Workspace */}
-      <div className="gt-scroll-body gt-no-scrollbar px-4 pt-4 pb-3 flex flex-col gap-4">
+      <div className="gt-scroll-body gt-no-scrollbar px-4 pt-4 pb-3 flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:items-stretch lg:gap-6 lg:px-8 lg:py-8 lg:max-w-[1180px] lg:mx-auto lg:w-full">
         {planning ? (
           <RoutePlanningLoader
             lang={lang}
@@ -295,7 +295,7 @@ export const PlanVoice: React.FC = () => {
         ) : (
         <>
         {/* Route Origin + Destination Card */}
-        <section className="gt-card p-4 flex flex-col gap-3">
+        <section className="gt-card p-4 lg:p-6 flex flex-col gap-3 lg:gap-4">
           {/* Origin Row */}
           <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[var(--line)]">
             <button
@@ -410,8 +410,8 @@ export const PlanVoice: React.FC = () => {
         </section>
 
         {/* Central Unified Metro AI Voice Launcher */}
-        <section className="gt-card p-5 flex flex-col items-center justify-center text-center gap-3 my-auto">
-          <div className="relative flex items-center justify-center w-36 h-36">
+        <section className="gt-card p-5 lg:p-8 flex flex-col items-center justify-center text-center gap-3 lg:gap-4 my-auto lg:my-0">
+          <div className="relative flex items-center justify-center w-36 h-36 lg:w-48 lg:h-48">
             <span
               className={`absolute inset-0 rounded-full bg-[var(--pink-soft)] ${
                 metroAiLiveActive ? 'gt-pulse-ring' : ''
@@ -449,11 +449,11 @@ export const PlanVoice: React.FC = () => {
       </div>
 
       {/* Sticky Bottom Error + Primary CTA */}
-      <footer className="shrink-0 bg-[var(--white)] border-t border-[var(--line)] px-4 py-3 flex flex-col gap-2">
+      <footer className="shrink-0 bg-[var(--white)] border-t border-[var(--line)] px-4 py-3 lg:px-8 lg:py-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2 lg:gap-4">
         {errorMsg && (
           <div
             role="alert"
-            className="rounded-[12px] bg-[var(--red-soft)] text-[var(--red)] px-3 py-2 text-xs font-extrabold border border-[var(--red)]/30"
+            className="rounded-[12px] bg-[var(--red-soft)] text-[var(--red)] px-3 py-2 text-xs font-extrabold border border-[var(--red)]/30 lg:flex-1"
           >
             {errorMsg}
           </div>
@@ -462,7 +462,7 @@ export const PlanVoice: React.FC = () => {
           type="button"
           onClick={() => void handleMakePlan()}
           disabled={planning}
-          className="gt-btn gt-btn-pink w-full text-sm font-extrabold"
+          className="gt-btn gt-btn-pink w-full lg:ml-auto lg:w-[280px] text-sm font-extrabold"
         >
           <span>{planning ? t.planPlanning : t.planSubmitBtn}</span>
           <ArrowRight className="w-4 h-4" />

@@ -64,7 +64,7 @@ export const Settings: React.FC = () => {
   return (
     <div className="h-full min-h-0 gt-page flex flex-col overflow-hidden">
       {/* Compact Full-Screen Settings Header with 1-Step Back */}
-      <header className="shrink-0 bg-[var(--white)] border-b border-[var(--line)] px-3.5 py-2.5 flex items-center gap-2.5">
+      <header className="shrink-0 bg-[var(--white)] border-b border-[var(--line)] px-3.5 py-2.5 lg:px-8 lg:py-4 flex items-center gap-2.5">
         <button
           type="button"
           onClick={() => goBack('/')}
@@ -90,8 +90,8 @@ export const Settings: React.FC = () => {
       </header>
 
       {/* Zero-Scroll Compact Full-Screen Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto gt-no-scrollbar px-3.5 py-2.5 flex flex-col justify-between gap-2.5">
-        <div className="flex flex-col gap-2.5">
+      <div className="flex-1 min-h-0 overflow-y-auto gt-no-scrollbar px-3.5 py-2.5 flex flex-col justify-between gap-2.5 lg:max-w-[980px] lg:mx-auto lg:w-full lg:px-8 lg:py-7">
+        <div className="flex flex-col gap-2.5 lg:grid lg:grid-cols-2 lg:items-start lg:gap-4">
           {/* 1. Luxury Pink & White Language Switcher Card */}
           <section
             aria-label={t.settingsLangHeading}
@@ -189,7 +189,7 @@ export const Settings: React.FC = () => {
           </section>
 
           {/* 3. Compact Trust & Privacy Summary Footer */}
-          <div className="rounded-[12px] bg-[var(--white)] border border-[var(--pink)]/20 px-3 py-2 flex items-center gap-2 shrink-0">
+          <div className="rounded-[12px] bg-[var(--white)] border border-[var(--pink)]/20 px-3 py-2 flex items-center gap-2 shrink-0 lg:col-span-2">
             <Lock className="w-3.5 h-3.5 text-[var(--pink)] shrink-0" />
             <p className="text-[11px] font-semibold text-[var(--muted)] m-0 leading-snug">
               {t.menuZeroLoginNote}
@@ -201,7 +201,7 @@ export const Settings: React.FC = () => {
         <button
           type="button"
           onClick={() => navigate('/onboarding/language')}
-          className="w-full min-h-[40px] px-3 py-2 rounded-[12px] bg-[var(--pink-soft)]/60 border border-[var(--pink)]/25 text-[11.5px] font-extrabold text-[var(--pink)] hover:bg-[var(--pink-soft)] active:scale-[0.99] transition-all flex items-center justify-between gap-2 shrink-0"
+          className="w-full min-h-[40px] px-3 py-2 rounded-[12px] bg-[var(--pink-soft)]/60 border border-[var(--pink)]/25 text-[11.5px] font-extrabold text-[var(--pink)] hover:bg-[var(--pink-soft)] active:scale-[0.99] transition-all flex items-center justify-between gap-2 shrink-0 lg:max-w-[520px]"
         >
           <span className="inline-flex items-center gap-1.5 min-w-0">
             <RotateCcw className="w-3.5 h-3.5 shrink-0" />

@@ -275,6 +275,7 @@ export interface MetroAiChatMessage {
 
 const DAILY_TRIP_STORAGE_KEY = 'ghartak_my_trip_v1';
 const LAST_PLANNED_TRIP_STORAGE_KEY = 'ghartak_last_planned_trip_v1';
+const RECENT_TRIPS_STORAGE_KEY = 'ghartak_recent_trips_v1';
 const SAVED_TRIPS_LIST_KEY = 'ghartak_saved_trips';
 const ONBOARDED_STORAGE_KEY = 'ghartak_onboarded_v2';
 const LANG_STORAGE_KEY = 'ghartak_lang_v1';
@@ -497,6 +498,47 @@ function loadLastPlannedTrip(): LastPlannedTrip | null {
   }
 }
 
+function loadRecentTripsList(): LastPlannedTrip[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(RECENT_TRIPS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as unknown;
+      if (!Array.isArray(parsed)) return [];
+      const trips: LastPlannedTrip[] = [];
+      for (const item of parsed) {
+        const p = item as Partial<LastPlannedTrip> | null;
+        if (!p || !p.destinationName || !p.query) continue;
+        if (
+          isNonPuneStaleNashik(p.originName) ||
+          isNonPuneStaleNashik(p.destinationName) ||
+          isNonPuneStaleNashik(p.query)
+        ) {
+          continue;
+        }
+        trips.push({
+          originName: (p.originName || 'Pune').trim(),
+          destinationName: String(p.destinationName).trim(),
+          query: String(p.query).trim(),
+          destinationStationId: p.destinationStationId,
+          estimatedMinutes:
+            typeof p.estimatedMinutes === 'number' ? p.estimatedMinutes : null,
+          estimatedFareInr:
+            typeof p.estimatedFareInr === 'number' ? p.estimatedFareInr : null,
+          plannedAtMs: typeof p.plannedAtMs === 'number' ? p.plannedAtMs : Date.now(),
+        });
+        if (trips.length >= 5) break;
+      }
+      return trips;
+    }
+  } catch {
+    return [];
+  }
+  // Migration: seed recents from the single last-planned trip
+  const last = loadLastPlannedTrip();
+  return last ? [last] : [];
+}
+
 function loadSavedDailyTrip(): SavedDailyTrip | null {
   if (typeof window === 'undefined') return null;
   try {
@@ -669,6 +711,8 @@ interface AppContextValue {
   clearDailyTrip: () => void;
   lastPlannedTrip: LastPlannedTrip | null;
   clearLastPlannedTrip: () => void;
+  recentTripsList: LastPlannedTrip[];
+  removeRecentTrip: (trip: LastPlannedTrip) => void;
   savedTripsList: SavedDailyTrip[];
   addSavedTripToList: (trip: SavedDailyTrip) => void;
   removeSavedTripFromList: (id: string) => void;
@@ -826,8 +870,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [savedDailyTrip, setSavedDailyTrip] = useState<SavedDailyTrip | null>(() =>
     loadSavedDailyTrip()
   );
-  const [lastPlannedTrip, setLastPlannedTrip] = useState<LastPlannedTrip | null>(() =>
-    loadLastPlannedTrip()
+  const [lastPlannedTrip, setLastPlannedTrip] = useState<LastPlannedTrip | null>(
+    () => loadRecentTripsList()[0] ?? loadLastPlannedTrip()
+  );
+  const [recentTripsList, setRecentTripsList] = useState<LastPlannedTrip[]>(() =>
+    loadRecentTripsList()
   );
   const [savedTripsList, setSavedTripsList] = useState<SavedDailyTrip[]>(() => loadSavedTripsList());
 
@@ -1073,6 +1120,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // Ignore storage failures
       }
     }
+    setRecentTripsList((prev) => {
+      const keyOf = (tr: LastPlannedTrip) =>
+        `${tr.query.trim().toLowerCase()}::${tr.originName.trim().toLowerCase()}::${tr.destinationName.trim().toLowerCase()}`;
+      const filtered = prev.filter((tr) => keyOf(tr) !== keyOf(nextLast));
+      const updated = [nextLast, ...filtered].slice(0, 5);
+      if (typeof window !== 'undefined' && dpdpConsentRef.current.localHistory) {
+        try {
+          window.localStorage.setItem(RECENT_TRIPS_STORAGE_KEY, JSON.stringify(updated));
+        } catch {
+          // Ignore storage failures
+        }
+      }
+      return updated;
+    });
   }, [activeDoorToDoorPlan, latestTripResult?.query, nearestStreet]);
 
   const navHistoryRef = useRef<string[]>([routePath]);
@@ -1314,11 +1375,48 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const clearLastPlannedTrip = useCallback(() => {
     setLastPlannedTrip(null);
+    setRecentTripsList([]);
     try {
       window.localStorage.removeItem(LAST_PLANNED_TRIP_STORAGE_KEY);
+      window.localStorage.removeItem(RECENT_TRIPS_STORAGE_KEY);
     } catch {
       // ignore
     }
+  }, []);
+
+  const removeRecentTrip = useCallback((trip: LastPlannedTrip) => {
+    setRecentTripsList((prev) => {
+      const updated = prev.filter(
+        (tr) =>
+          !(
+            tr.plannedAtMs === trip.plannedAtMs &&
+            tr.query === trip.query &&
+            tr.destinationName === trip.destinationName
+          )
+      );
+      try {
+        if (updated.length > 0) {
+          window.localStorage.setItem(RECENT_TRIPS_STORAGE_KEY, JSON.stringify(updated));
+        } else {
+          window.localStorage.removeItem(RECENT_TRIPS_STORAGE_KEY);
+        }
+      } catch {
+        // ignore
+      }
+      // Keep Home's last-planned slot in sync with the newest remaining recent trip
+      const nextLast = updated[0] ?? null;
+      setLastPlannedTrip(nextLast);
+      try {
+        if (nextLast) {
+          window.localStorage.setItem(LAST_PLANNED_TRIP_STORAGE_KEY, JSON.stringify(nextLast));
+        } else {
+          window.localStorage.removeItem(LAST_PLANNED_TRIP_STORAGE_KEY);
+        }
+      } catch {
+        // ignore
+      }
+      return updated;
+    });
   }, []);
 
   useEffect(() => {
@@ -2387,6 +2485,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     setSavedDailyTrip(null);
     setLastPlannedTrip(null);
+    setRecentTripsList([]);
     setSavedTripsList([]);
     setManualOriginTextState('');
     setManualOriginCoordsState(null);
@@ -2460,6 +2559,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     clearDailyTrip,
     lastPlannedTrip,
     clearLastPlannedTrip,
+    recentTripsList,
+    removeRecentTrip,
     savedTripsList,
     addSavedTripToList,
     removeSavedTripFromList,

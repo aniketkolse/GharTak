@@ -265,10 +265,7 @@ export interface I18nStrings {
   settingsLangSub: string;
   allTripsLinkLabel: string;
   lastPlannedTripLabel: string;
-  planFirstTripTitle: string;
-  planFirstTripSub: string;
-  planAgainBtn: string;
-  startPlanningBtn: string;
+  planAnotherTripBtn: string;
   aboutPageTitle: string;
   aboutPageSubtitle: string;
   aboutHeroTagline: string;
@@ -556,10 +553,7 @@ export const TRANSLATIONS: Record<Lang, I18nStrings> = {
     settingsLangSub: 'Switch instantly between Marathi, Hindi, and English',
     allTripsLinkLabel: 'All Trips',
     lastPlannedTripLabel: 'Last Planned Trip',
-    planFirstTripTitle: 'Plan your first Pune trip',
-    planFirstTripSub: 'Metro, PMPML buses & fair auto fare',
-    planAgainBtn: 'Go again',
-    startPlanningBtn: 'Plan',
+    planAnotherTripBtn: 'Plan another trip',
     aboutPageTitle: 'About GharTak',
     aboutPageSubtitle: 'Pune Metro & PMPML Last-Mile Companion',
     aboutHeroTagline: 'Metro gets you to the station. GharTak gets you home.',
@@ -845,10 +839,7 @@ export const TRANSLATIONS: Record<Lang, I18nStrings> = {
     settingsLangSub: 'मराठी, हिंदी किंवा इंग्रजी भाषेत लगेच बदला',
     allTripsLinkLabel: 'सर्व प्रवास',
     lastPlannedTripLabel: 'शेवटचा प्रवास',
-    planFirstTripTitle: 'तुमचा पहिला पुणे प्रवास आखा',
-    planFirstTripSub: 'मेट्रो, PMPML बस आणि योग्य रिक्षा भाडे',
-    planAgainBtn: 'पुन्हा पहा',
-    startPlanningBtn: 'आखा',
+    planAnotherTripBtn: 'दुसरा प्रवास आखा',
     aboutPageTitle: 'घरतक बद्दल',
     aboutPageSubtitle: 'पुणे मेट्रो आणि PMPML शेवटच्या टप्प्याचा साथीदार',
     aboutHeroTagline: 'मेट्रो तुम्हाला स्थानकापर्यंत आणते. घरतक तुम्हाला घरी पोहोचवते.',
@@ -1134,10 +1125,7 @@ export const TRANSLATIONS: Record<Lang, I18nStrings> = {
     settingsLangSub: 'मराठी, हिंदी या अंग्रेज़ी में तुरंत बदलें',
     allTripsLinkLabel: 'सभी ट्रिप्स',
     lastPlannedTripLabel: 'पिछली यात्रा',
-    planFirstTripTitle: 'अपनी पहली पुणे यात्रा प्लान करें',
-    planFirstTripSub: 'मेट्रो, PMPML बस और सही ऑटो किराया',
-    planAgainBtn: 'फिर देखें',
-    startPlanningBtn: 'प्लान',
+    planAnotherTripBtn: 'दूसरी यात्रा प्लान करें',
     aboutPageTitle: 'घरतक के बारे में',
     aboutPageSubtitle: 'पुणे मेट्रो और PMPML लास्ट-माइल साथी',
     aboutHeroTagline: 'मेट्रो आपको स्टेशन तक लाती है। घरतक आपको घर पहुँचाता है।',

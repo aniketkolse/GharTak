@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   MapPin,
   Mic,
@@ -11,7 +11,6 @@ import {
   TrainFront,
   Search,
   ArrowRight,
-  Bookmark,
   Menu,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -23,8 +22,6 @@ import {
   type PlaceSuggestion,
 } from '../lib/transitApi';
 import { formatDistance } from '../lib/distance';
-import { RoutePlanningLoader } from '../components/RoutePlanningLoader';
-import { fetchPlanWithProgress, type PlanProgressStep } from '../lib/planStream';
 import { TakuMascot } from '../components/TakuMascot';
 import type { DoorToDoorPlan } from '../types/doorToDoor';
 
@@ -59,10 +56,8 @@ export const Home: React.FC = () => {
     setManualOriginText,
     manualOriginCoords,
     setManualOriginCoords,
-    liveReports,
     lastPlannedTrip,
     savedTripsList,
-    setPrefillPlanQuery,
     setLatestTripResult,
     setActiveDoorToDoorPlan,
     activeDoorToDoorPlan,
@@ -74,11 +69,6 @@ export const Home: React.FC = () => {
   } = useApp();
 
   const [locationSheetOpen, setLocationSheetOpen] = useState(false);
-  const [goingSavedTrip, setGoingSavedTrip] = useState(false);
-  const [savedTripPct, setSavedTripPct] = useState(8);
-  const [savedTripStage, setSavedTripStage] = useState<PlanProgressStep>('intent');
-  const [savedTripCompleted, setSavedTripCompleted] = useState(false);
-  const savedTripFinishRef = useRef<(() => void) | null>(null);
   const [originDraft, setOriginDraft] = useState(manualOriginText);
   const [originSuggestions, setOriginSuggestions] = useState<PlaceSuggestion[]>([]);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -128,65 +118,6 @@ export const Home: React.FC = () => {
     return hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
   };
 
-  const handleGoLastPlannedTrip = async () => {
-    if (!lastPlannedTrip || goingSavedTrip) return;
-    setGoingSavedTrip(true);
-    setSavedTripPct(8);
-    setSavedTripStage('intent');
-    setSavedTripCompleted(false);
-    try {
-      const originCoords =
-        manualOriginCoords || (userLocation ? { lat: userLocation.lat, lng: userLocation.lng } : null);
-      const { ok, data } = await fetchPlanWithProgress({
-        body: {
-          query: lastPlannedTrip.query,
-          lang,
-          userCoords: originCoords,
-          originText: manualOriginText || lastPlannedTrip.originName,
-          activeAlerts: liveReports,
-        },
-        onProgress: (pct, step) => {
-          setSavedTripPct(pct);
-          setSavedTripStage(step);
-        },
-      });
-      if (ok && data.plan) {
-        setActiveDoorToDoorPlan(data.structuredPlan ?? null);
-        setLatestTripResult({
-          query: lastPlannedTrip.query,
-          replyText: data.replyText || '',
-          plan: data.plan as never,
-          structuredPlan: data.structuredPlan ?? null,
-          updatedAtMs: Date.now(),
-        });
-        setSavedTripPct(100);
-        setSavedTripStage('ready');
-        setSavedTripCompleted(true);
-        await new Promise<void>((resolve) => {
-          let settled = false;
-          const finish = () => {
-            if (settled) return;
-            settled = true;
-            savedTripFinishRef.current = null;
-            resolve();
-          };
-          savedTripFinishRef.current = finish;
-          window.setTimeout(finish, 2400);
-        });
-        navigate('/plan/result');
-        return;
-      }
-    } catch {
-      // Fallback below
-    } finally {
-      savedTripFinishRef.current = null;
-      setGoingSavedTrip(false);
-      setSavedTripCompleted(false);
-    }
-    setPrefillPlanQuery(lastPlannedTrip.query);
-    navigate('/plan');
-  };
-
   const handleSelectOriginSuggestion = async (s: PlaceSuggestion) => {
     setOriginDraft(s.mainText || s.fullText);
     setManualOriginText(s.mainText || s.fullText);
@@ -229,6 +160,7 @@ export const Home: React.FC = () => {
   ].slice(0, 14);
 
   const hasActivePlan = activeDoorToDoorPlan?.status === 'ok';
+  const showMyTripCard = hasActivePlan || Boolean(lastPlannedTrip) || savedTripsList.length > 0;
   const activeTripMinutes = activeTripStartedAtMs
     ? Math.max(1, Math.round((nowMs - activeTripStartedAtMs) / 60_000))
     : null;
@@ -254,7 +186,7 @@ export const Home: React.FC = () => {
   return (
     <div className="h-full min-h-0 flex flex-col bg-[var(--cream)] overflow-hidden">
       {/* Balanced Luxury Header: Tri-Line Accent + Brand Logo + Current Location */}
-      <header className="gt-navy-header px-4 pt-3.5 pb-3.5 shrink-0 relative overflow-hidden">
+      <header className="gt-navy-header px-4 pt-3.5 pb-3.5 shrink-0 relative overflow-hidden lg:px-8 lg:pt-6 lg:pb-6">
         <div
           aria-hidden="true"
           className="absolute -right-8 -top-10 w-30 h-30 rounded-full bg-[var(--violet)] opacity-20 pointer-events-none"
@@ -268,7 +200,7 @@ export const Home: React.FC = () => {
           className="absolute -right-2 -bottom-8 w-18 h-18 rounded-full bg-[var(--aqua-line)] opacity-22 pointer-events-none"
         />
 
-        <div className="relative z-10 flex items-center justify-between gap-2.5">
+        <div className="relative z-10 flex items-center justify-between gap-2.5 lg:max-w-[1180px] lg:mx-auto lg:w-full">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2.5 min-w-0">
               <span
@@ -277,7 +209,7 @@ export const Home: React.FC = () => {
               >
                 <TakuMascot variant="pink-happy" size="xs" className="w-7 h-7" />
               </span>
-              <h1 className="text-[19px] sm:text-[20px] font-extrabold text-[var(--white)] leading-tight truncate m-0 tracking-tight">
+              <h1 className="text-[19px] sm:text-[20px] lg:text-[26px] font-extrabold text-[var(--white)] leading-tight truncate m-0 tracking-tight">
                 {getGreeting()}
               </h1>
             </div>
@@ -288,7 +220,7 @@ export const Home: React.FC = () => {
                 setOriginDraft(manualOriginText);
                 setLocationSheetOpen(true);
               }}
-              className="mt-1.5 inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--navy-muted)] hover:text-[var(--white)] transition-colors min-h-[32px] max-w-full text-left"
+              className="mt-1.5 inline-flex items-center gap-1.5 text-[12px] lg:text-[13px] font-semibold text-[var(--navy-muted)] hover:text-[var(--white)] transition-colors min-h-[32px] max-w-full text-left"
             >
               <span className="w-5.5 h-5.5 rounded-full bg-[var(--navy-surface)] border border-[var(--navy-line)] flex items-center justify-center shrink-0">
                 <MapPin className="w-3 h-3 text-[var(--yellow)]" />
@@ -309,7 +241,7 @@ export const Home: React.FC = () => {
             type="button"
             onClick={() => navigate('/settings')}
             aria-label={t.menuBtnLabel}
-            className="w-[42px] h-[42px] rounded-[13px] bg-[var(--navy-surface)]/95 border border-[var(--navy-line)] text-[var(--white)] inline-flex items-center justify-center active:scale-95 transition-transform shrink-0 shadow-[var(--shadow-hard-small)]"
+            className="w-[42px] h-[42px] rounded-[13px] bg-[var(--navy-surface)]/95 border border-[var(--navy-line)] text-[var(--white)] inline-flex items-center justify-center active:scale-95 transition-transform shrink-0 shadow-[var(--shadow-hard-small)] lg:hidden"
           >
             <Menu className="w-5 h-5 text-[var(--white)]" />
           </button>
@@ -326,11 +258,11 @@ export const Home: React.FC = () => {
       </header>
 
       {/* Balanced Zero-Scroll Home Stack: Blue Plan · Pink Guide + Orange Report · Purple My Trip */}
-      <div className="flex-1 min-h-0 overflow-y-auto gt-no-scrollbar px-4 pt-3.5 pb-3 flex flex-col gap-3">
+      <div className="flex-1 min-h-0 overflow-y-auto gt-no-scrollbar px-4 pt-3.5 pb-3 flex flex-col gap-3 lg:grid lg:grid-cols-12 lg:items-start lg:content-start lg:gap-5 lg:px-8 lg:py-6 lg:max-w-[1180px] lg:mx-auto lg:w-full">
         {/* 1. Primary Plan Card (Blue) + Metro AI Mic */}
         <section
           aria-label={t.planTitle}
-          className="gt-card p-4 border-t-[4px] border-t-[var(--blue)] flex flex-col gap-2.5 shrink-0"
+          className={`gt-card p-4 border-t-[4px] border-t-[var(--blue)] flex flex-col gap-2.5 shrink-0 lg:order-1 ${showMyTripCard ? 'lg:col-span-8' : 'lg:col-span-12'} lg:p-6 lg:gap-3.5`}
         >
           <div className="flex items-center justify-between gap-2.5">
             <div className="min-w-0">
@@ -338,7 +270,7 @@ export const Home: React.FC = () => {
                 <Navigation className="w-3.5 h-3.5" />
                 <span>{t.planTitle}</span>
               </div>
-              <h2 className="text-[19px] font-extrabold text-[var(--ink)] leading-snug mt-0.5 m-0">
+              <h2 className="text-[19px] lg:text-[24px] font-extrabold text-[var(--ink)] leading-snug mt-0.5 m-0">
                 {t.whereToGoLabel}
               </h2>
             </div>
@@ -378,7 +310,7 @@ export const Home: React.FC = () => {
         </section>
 
         {/* 2. Balanced 2-Up Guide Camera & 3-Second Report Cards */}
-        <div className="grid grid-cols-2 gap-3 shrink-0">
+        <div className="grid grid-cols-2 gap-3 shrink-0 lg:order-3 lg:col-span-12 lg:grid-cols-2 lg:gap-5">
           <button
             type="button"
             onClick={() => navigate('/guide')}
@@ -430,7 +362,7 @@ export const Home: React.FC = () => {
         {hasActivePlan && activeDoorToDoorPlan ? (
           <section
             aria-label={isTripNavigating ? t.resumeTripTitle : t.planReadyTitle}
-            className="gt-card-compact p-3.5 border-t-[4px] border-t-[var(--violet)] bg-[var(--white)] flex flex-col gap-2.5 shrink-0"
+            className="gt-card-compact p-3.5 border-t-[4px] border-t-[var(--violet)] bg-[var(--white)] flex flex-col gap-2.5 shrink-0 lg:order-2 lg:col-span-4 lg:justify-between lg:p-5"
           >
             <div className="flex items-center gap-1.5 min-w-0">
               {isTripNavigating && (
@@ -497,7 +429,7 @@ export const Home: React.FC = () => {
         ) : lastPlannedTrip ? (
           <section
             aria-label={t.lastPlannedTripLabel}
-            className="gt-card-compact p-3.5 border-t-[4px] border-t-[var(--violet)] bg-[var(--white)] flex flex-col gap-2.5 shrink-0"
+            className="gt-card-compact p-3.5 border-t-[4px] border-t-[var(--violet)] bg-[var(--white)] flex flex-col gap-2.5 shrink-0 lg:order-2 lg:col-span-4 lg:justify-between lg:p-5"
           >
             <span className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--violet)] truncate">
               {t.myTripTitle} · {t.lastPlannedTripLabel}
@@ -539,60 +471,32 @@ export const Home: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => void handleGoLastPlannedTrip()}
-                disabled={goingSavedTrip}
-                className="min-h-[38px] px-3 rounded-[11px] bg-[var(--violet-soft)] border border-[var(--violet-border-soft)] text-[12px] font-extrabold text-[var(--violet)] inline-flex items-center justify-center gap-1 shadow-[var(--shadow-hard-small)] hover:bg-[var(--violet-hover)] active:scale-[0.98] transition-all"
-              >
-                <span>{goingSavedTrip ? '…' : t.planAgainBtn}</span>
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </section>
-        ) : (
-          <section
-            aria-label={t.myTripTitle}
-            className="gt-card-compact p-3.5 border-t-[4px] border-t-[var(--violet)] bg-[var(--white)] flex flex-col gap-2.5 shrink-0"
-          >
-            <button
-              type="button"
-              onClick={() => navigate('/plan')}
-              className="flex items-center gap-3 min-w-0 w-full text-left"
-            >
-              <span className="w-10 h-10 rounded-[12px] bg-[var(--violet-soft)] text-[var(--violet)] flex items-center justify-center shrink-0">
-                <Bookmark className="w-5 h-5" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="text-[14.5px] font-extrabold text-[var(--ink)] leading-tight truncate">
-                  {t.planFirstTripTitle}
-                </div>
-                <div className="text-[11.5px] font-semibold text-[var(--muted)] mt-0.5 truncate">
-                  {t.planFirstTripSub}
-                </div>
-              </div>
-            </button>
-
-            <div className={`grid gap-2 ${savedTripsList.length > 0 ? 'grid-cols-2' : 'grid-cols-1'}`}>
-              {savedTripsList.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => navigate('/trips')}
-                  className="min-h-[38px] px-3 rounded-[11px] bg-[var(--cream)] border border-[var(--line)] text-[12px] font-bold text-[var(--ink)] inline-flex items-center justify-center gap-1 hover:bg-[var(--violet-soft)]/50 active:scale-[0.98] transition-all"
-                >
-                  <span>{t.allTripsLinkLabel}</span>
-                  <ChevronRight className="w-3.5 h-3.5 text-[var(--muted)]" />
-                </button>
-              )}
-              <button
-                type="button"
                 onClick={() => navigate('/plan')}
                 className="min-h-[38px] px-3 rounded-[11px] bg-[var(--violet-soft)] border border-[var(--violet-border-soft)] text-[12px] font-extrabold text-[var(--violet)] inline-flex items-center justify-center gap-1 shadow-[var(--shadow-hard-small)] hover:bg-[var(--violet-hover)] active:scale-[0.98] transition-all"
               >
-                <span>{t.startPlanningBtn}</span>
-                <ChevronRight className="w-3.5 h-3.5" />
+                <span>{t.planAnotherTripBtn}</span>
+                <ChevronRight className="w-3.5 h-3.5 shrink-0" />
               </button>
             </div>
           </section>
-        )}
+        ) : savedTripsList.length > 0 ? (
+          <section
+            aria-label={t.myTripTitle}
+            className="gt-card-compact p-3.5 border-t-[4px] border-t-[var(--violet)] bg-[var(--white)] flex flex-col gap-2.5 shrink-0 lg:order-2 lg:col-span-4 lg:justify-between lg:p-5"
+          >
+            <span className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--violet)] truncate">
+              {t.myTripTitle}
+            </span>
+            <button
+              type="button"
+              onClick={() => navigate('/trips')}
+              className="w-full min-h-[38px] px-3 rounded-[11px] bg-[var(--cream)] border border-[var(--line)] text-[12px] font-bold text-[var(--ink)] inline-flex items-center justify-center gap-1 hover:bg-[var(--violet-soft)]/50 active:scale-[0.98] transition-all"
+            >
+              <span>{t.allTripsLinkLabel}</span>
+              <ChevronRight className="w-3.5 h-3.5 text-[var(--muted)]" />
+            </button>
+          </section>
+        ) : null}
       </div>
 
       {/* GPS & Complete Pune Places Autocomplete Location Picker Sheet */}
@@ -601,9 +505,9 @@ export const Home: React.FC = () => {
           role="dialog"
           aria-modal="true"
           aria-label="Pick starting location in Pune"
-          className="fixed inset-0 z-50 bg-[var(--ink)]/45 backdrop-blur-[2px] flex items-end justify-center p-3"
+          className="fixed inset-0 z-50 bg-[var(--ink)]/45 backdrop-blur-[2px] flex items-end lg:items-center justify-center p-3"
         >
-          <div className="gt-card bg-[var(--cream)] w-full max-w-[400px] p-4 max-h-[82dvh] overflow-y-auto gt-sheet-rise">
+          <div className="gt-card bg-[var(--cream)] w-full max-w-[400px] lg:max-w-[520px] p-4 lg:p-6 max-h-[82dvh] overflow-y-auto gt-sheet-rise">
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-base font-extrabold text-[var(--ink)] m-0">
                 {t.d2dStartingNearLabel}
@@ -733,20 +637,6 @@ export const Home: React.FC = () => {
               <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
               <span>{t.footerDisclaimer}</span>
             </p>
-          </div>
-        </div>
-      )}
-      {goingSavedTrip && (
-        <div className="fixed inset-0 z-50 bg-[var(--cream)]/92 backdrop-blur-sm flex items-center justify-center p-5">
-          <div className="w-full max-w-[360px]">
-            <RoutePlanningLoader
-              lang={lang}
-              destination={lastPlannedTrip?.destinationName || undefined}
-              serverProgressPct={savedTripPct}
-              serverStage={savedTripStage}
-              completed={savedTripCompleted}
-              onFinishAnimation={() => savedTripFinishRef.current?.()}
-            />
           </div>
         </div>
       )}

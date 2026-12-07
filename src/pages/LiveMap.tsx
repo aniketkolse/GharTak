@@ -353,14 +353,14 @@ export const LiveMap: React.FC = () => {
   );
 
   return (
-    <div className="h-full min-h-0 flex flex-col justify-between overflow-hidden bg-[var(--cream)]">
+    <div className="h-full min-h-0 flex flex-col justify-between overflow-hidden bg-[var(--cream)] relative">
       {/* Top Search Bar Only (Unified All-Pune Live Map View) */}
       <div
         className={`${
           isTripNavigating ? 'px-3 py-1.5' : 'px-3.5 py-2'
-        } flex flex-col gap-1.5 shrink-0 relative z-30 bg-[var(--white)] border-b border-[var(--line)]`}
+        } flex flex-col gap-1.5 shrink-0 relative z-30 bg-[var(--white)] border-b border-[var(--line)] lg:px-8 lg:py-3`}
       >
-        <div className="relative flex items-center gap-2">
+        <div className="relative flex items-center gap-2 lg:max-w-[760px] lg:mx-auto lg:w-full">
           {canGoBack && (
             <button
               type="button"
@@ -444,7 +444,7 @@ export const LiveMap: React.FC = () => {
 
         {/* Active Door-to-Door or Focused Street Strip (hidden during live navigation drawer) */}
         {!isTripNavigating && activeDoorToDoorPlan && activeDoorToDoorPlan.status === 'ok' ? (
-          <div className="rounded-[12px] bg-[var(--blue-soft)] border border-[var(--blue)]/30 px-3 py-1.5 flex items-center justify-between gap-2">
+          <div className="rounded-[12px] bg-[var(--blue-soft)] border border-[var(--blue)]/30 px-3 py-1.5 flex items-center justify-between gap-2 lg:max-w-[760px] lg:mx-auto lg:w-full">
             <span className="text-xs font-extrabold text-[var(--blue)] truncate">
               {t.d2dMapActiveRouteLabel}: {activeDoorToDoorPlan.destination.name}
             </span>
@@ -457,7 +457,7 @@ export const LiveMap: React.FC = () => {
             </button>
           </div>
         ) : !isTripNavigating && focusedStreetPoint ? (
-          <div className="rounded-[12px] bg-[var(--yellow-soft)] border border-[var(--line)] px-3 py-1.5 flex items-center justify-between gap-2">
+          <div className="rounded-[12px] bg-[var(--yellow-soft)] border border-[var(--line)] px-3 py-1.5 flex items-center justify-between gap-2 lg:max-w-[760px] lg:mx-auto lg:w-full">
             <span className="text-xs font-extrabold text-[var(--ink)] truncate">
               {focusedStreetPoint.label}
             </span>
@@ -486,7 +486,7 @@ export const LiveMap: React.FC = () => {
       </div>
 
       {/* Maximized Full-Bleed Google Maps Canvas */}
-      <div className={`flex-1 min-h-0 relative ${isTripNavigating ? 'px-0 pt-0' : 'px-1 pt-1'}`}>
+      <div className={`flex-1 min-h-0 relative lg:px-0 lg:pt-0 ${isTripNavigating ? 'px-0 pt-0' : 'px-1 pt-1'}`}>
         <TransitMap
           lines={fallbackLines}
           lang={lang}
@@ -604,7 +604,7 @@ export const LiveMap: React.FC = () => {
 
         {/* Official PMPML Bus Stop Name Pill (Exact Official PMPML Stop Name Only) */}
         {selectedBusStop && (
-          <div className="absolute left-3 right-16 bottom-4 z-20 flex justify-center pointer-events-none">
+          <div className="absolute left-3 right-16 bottom-4 z-20 flex justify-center pointer-events-none lg:left-1/2 lg:right-auto lg:top-4 lg:bottom-auto lg:-translate-x-1/2">
             <div
               role="status"
               aria-live="polite"
@@ -659,7 +659,7 @@ export const LiveMap: React.FC = () => {
       {isTripNavigating && activeDoorToDoorPlan && activeDoorToDoorPlan.status === 'ok' ? (
         <ActiveTripDrawer />
       ) : showDetailCard ? (
-        <footer className="shrink-0 bg-[var(--white)] border-t border-[var(--pink)]/20 px-3.5 pt-2.5 pb-3 flex flex-col gap-2 shadow-[var(--shadow-sm)]">
+        <footer className="shrink-0 bg-[var(--white)] border-t border-[var(--pink)]/20 px-3.5 pt-2.5 pb-3 flex flex-col gap-2 shadow-[var(--shadow-sm)] lg:absolute lg:bottom-4 lg:left-4 lg:z-30 lg:w-[430px] lg:max-h-[calc(100%-2rem)] lg:overflow-y-auto lg:rounded-[20px] lg:border lg:px-4 lg:py-3.5 lg:shadow-[var(--shadow-hard)]">
           <div className="rounded-[16px] bg-[var(--cream)] border border-[var(--line)] p-3 flex flex-col gap-2">
             {liveSelectedBus ? (
               <div className="flex flex-col gap-1.5">

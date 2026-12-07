@@ -30,7 +30,7 @@ export const About: React.FC = () => {
   return (
     <div className="h-full min-h-0 gt-page flex flex-col">
       {/* Sticky Header */}
-      <header className="shrink-0 bg-[var(--white)] border-b border-[var(--line)] px-4 py-3 flex items-center justify-between gap-2">
+      <header className="shrink-0 bg-[var(--white)] border-b border-[var(--line)] px-4 py-3 lg:px-8 lg:py-4 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
@@ -77,7 +77,7 @@ export const About: React.FC = () => {
       </header>
 
       {/* Scrollable Body */}
-      <div className="gt-scroll-body gt-no-scrollbar px-4 py-4 flex flex-col gap-4 pb-8">
+      <div className="gt-scroll-body gt-no-scrollbar px-4 py-4 flex flex-col gap-4 pb-8 lg:max-w-[1040px] lg:mx-auto lg:w-full lg:px-8 lg:py-7 lg:gap-5">
         {/* 1. Mission Hero Card */}
         <section className="gt-navy-header rounded-[22px] p-5 relative overflow-hidden shrink-0">
           <div
@@ -145,7 +145,7 @@ export const About: React.FC = () => {
             <TrainFront className="w-4 h-4 text-[var(--ink)]" />
             <span>{t.lineSubtitle}</span>
           </div>
-          <div className="flex flex-col gap-2.5">
+          <div className="flex flex-col gap-2.5 lg:grid lg:grid-cols-3 lg:gap-3">
             {ABOUT_OVERVIEW.corridors.map((corridor, idx) => {
               const dotClass =
                 idx === 0
@@ -177,7 +177,7 @@ export const About: React.FC = () => {
         </section>
 
         {/* 4. Complete App Capabilities */}
-        <section className="flex flex-col gap-2.5 shrink-0">
+        <section className="flex flex-col gap-2.5 shrink-0 lg:grid lg:grid-cols-2 lg:items-start lg:gap-3">
           {ABOUT_OVERVIEW.features.map((feat, idx) => {
             const Icon = FEATURE_ICONS[idx % FEATURE_ICONS.length];
             return (

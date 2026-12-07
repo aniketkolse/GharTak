@@ -1005,7 +1005,7 @@ export const MetroAiOverlay: React.FC = () => {
       className="absolute inset-0 z-50 flex flex-col bg-[var(--cream)] gt-sheet-rise overflow-hidden"
     >
       {/* Minimal Light Header with Small Softly Floating Bot */}
-      <header className="shrink-0 bg-[var(--white)] border-b border-[var(--line)] px-4 py-3 flex items-center justify-between gap-2">
+      <header className="shrink-0 bg-[var(--white)] border-b border-[var(--line)] px-4 py-3 lg:px-8 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
@@ -1098,7 +1098,7 @@ export const MetroAiOverlay: React.FC = () => {
       {/* Scrollable Minimal Chat Room */}
       <div
         ref={fullChatScrollRef}
-        className="flex-1 min-h-0 overflow-y-auto gt-no-scrollbar px-4 py-4 flex flex-col gap-3"
+        className="flex-1 min-h-0 overflow-y-auto gt-no-scrollbar px-4 py-4 lg:px-8 lg:py-6 flex flex-col gap-3"
       >
         {activeTripSummary && (
           <div className="rounded-[14px] bg-[var(--white)] border border-[var(--line)] px-3 py-2 text-[11px] font-semibold text-[var(--ink)] flex items-center justify-between gap-2">
@@ -1163,7 +1163,7 @@ export const MetroAiOverlay: React.FC = () => {
                 className={`flex items-end gap-2 ${item.role === 'user' ? 'justify-end' : 'justify-start'}`}
               >
                 <div
-                  className={`max-w-[84%] rounded-[18px] px-3.5 py-2.5 text-[13px] leading-relaxed ${
+                  className={`max-w-[84%] lg:max-w-[620px] rounded-[18px] px-3.5 py-2.5 text-[13px] leading-relaxed ${
                     item.role === 'user'
                       ? 'bg-[var(--pink)] text-[var(--white)] font-semibold rounded-br-[6px]'
                       : 'bg-[var(--white)] text-[var(--ink)] border border-[var(--line)] font-medium rounded-bl-[6px]'
@@ -1192,7 +1192,7 @@ export const MetroAiOverlay: React.FC = () => {
             {/* Live Streaming User Voice Bubble */}
             {inputTranscript.trim() && (
               <div className="flex items-end gap-2 justify-end">
-                <div className="max-w-[84%] rounded-[18px] rounded-br-[6px] px-3.5 py-2.5 text-[13px] leading-relaxed bg-[var(--pink)] text-[var(--white)] font-semibold flex items-start gap-2">
+                <div className="max-w-[84%] lg:max-w-[620px] rounded-[18px] rounded-br-[6px] px-3.5 py-2.5 text-[13px] leading-relaxed bg-[var(--pink)] text-[var(--white)] font-semibold flex items-start gap-2">
                   <span className="w-2 h-2 rounded-full bg-[var(--yellow)] animate-pulse shrink-0 mt-1.5" />
                   <span className="break-words">{inputTranscript.trim()}</span>
                 </div>
@@ -1202,7 +1202,7 @@ export const MetroAiOverlay: React.FC = () => {
             {/* Live Streaming Metro AI Speech Bubble (updates continuously while speaking) */}
             {assistantReply.trim() && (
               <div className="flex items-end gap-2 justify-start">
-                <div className="max-w-[84%] rounded-[18px] rounded-bl-[6px] px-3.5 py-2.5 text-[13px] leading-relaxed bg-[var(--white)] text-[var(--ink)] border border-[var(--pink)]/35 font-medium flex items-start gap-2">
+                <div className="max-w-[84%] lg:max-w-[620px] rounded-[18px] rounded-bl-[6px] px-3.5 py-2.5 text-[13px] leading-relaxed bg-[var(--white)] text-[var(--ink)] border border-[var(--pink)]/35 font-medium flex items-start gap-2">
                   <span className="w-2 h-2 rounded-full bg-[var(--pink)] animate-pulse shrink-0 mt-1.5" />
                   <span className="break-words">{assistantReply.trim()}</span>
                 </div>
@@ -1243,7 +1243,7 @@ export const MetroAiOverlay: React.FC = () => {
       </div>
 
       {/* Clean Minimal Bottom Composer (No Waveform Strip, Subtle Low-Intensity Mic Pulse) */}
-      <footer className="shrink-0 bg-[var(--white)] border-t border-[var(--line)] px-3.5 py-2.5 flex items-center gap-2">
+      <footer className="shrink-0 bg-[var(--white)] border-t border-[var(--line)] px-3.5 py-2.5 lg:px-8 flex items-center gap-2">
         <div className="relative flex items-center justify-center shrink-0">
           {(liveConnected || metroAiSpeaking) && (
             <span

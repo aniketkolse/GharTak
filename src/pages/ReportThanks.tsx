@@ -102,7 +102,7 @@ export const ReportThanks: React.FC = () => {
 
   return (
     <div className="h-full min-h-0 gt-page flex flex-col">
-      <div className="gt-scroll-body gt-no-scrollbar px-4 pt-4 pb-3 flex flex-col gap-3.5">
+      <div className="gt-scroll-body gt-no-scrollbar px-4 pt-4 pb-3 flex flex-col gap-3.5 lg:max-w-[900px] lg:mx-auto lg:w-full lg:px-8 lg:py-7 lg:gap-4">
         {/* Restrained Celebration Card */}
         <section className="gt-green-hero-surface rounded-[24px] p-5 flex flex-col items-center text-center shadow-[var(--shadow-hard)]">
           <div className="w-24 h-24 rounded-full bg-[var(--white)]/15 border border-[var(--white)]/35 flex items-center justify-center mb-2">
@@ -199,11 +199,11 @@ export const ReportThanks: React.FC = () => {
       </div>
 
       {/* Sticky Footer */}
-      <footer className="shrink-0 bg-[var(--white)] border-t border-[var(--line)] px-4 py-2.5 grid grid-cols-2 gap-2.5">
+      <footer className="shrink-0 bg-[var(--white)] border-t border-[var(--line)] px-4 py-2.5 lg:px-8 lg:py-3.5 grid grid-cols-2 gap-2.5 lg:flex lg:justify-end lg:gap-3">
         <button
           type="button"
           onClick={() => navigate('/map')}
-          className="gt-btn gt-btn-secondary text-xs font-extrabold"
+          className="gt-btn gt-btn-secondary text-xs font-extrabold lg:w-[220px]"
         >
           <MapPin className="w-4 h-4 text-[var(--pink)]" />
           <span>{t.navLiveMap}</span>
@@ -211,7 +211,7 @@ export const ReportThanks: React.FC = () => {
         <button
           type="button"
           onClick={() => navigate('/')}
-          className="gt-btn gt-btn-pink text-xs font-extrabold"
+          className="gt-btn gt-btn-pink text-xs font-extrabold lg:w-[220px]"
         >
           <span>Done</span>
         </button>

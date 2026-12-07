@@ -146,7 +146,7 @@ export const ComplaintReady: React.FC = () => {
   return (
     <div className="h-full min-h-0 gt-page flex flex-col">
       {/* Crisp Elevated Header */}
-      <header className="shrink-0 bg-[var(--white)] border-b border-[var(--line)] px-4 py-2.5 flex items-center gap-3">
+      <header className="shrink-0 bg-[var(--white)] border-b border-[var(--line)] px-4 py-2.5 lg:px-8 lg:py-4 flex items-center gap-3">
         <button
           type="button"
           onClick={() => goBack('/report/thanks')}
@@ -169,7 +169,7 @@ export const ComplaintReady: React.FC = () => {
       </header>
 
       {/* Scrollable Body */}
-      <div className="gt-scroll-body gt-no-scrollbar px-4 py-3 flex flex-col gap-3">
+      <div className="gt-scroll-body gt-no-scrollbar px-4 py-3 flex flex-col gap-3 lg:max-w-[980px] lg:mx-auto lg:w-full lg:px-8 lg:py-6 lg:gap-4">
         {/* Language + Agency Chips */}
         <div className="flex flex-col gap-2">
           <div className="grid grid-cols-3 rounded-full bg-[var(--white)] border border-[var(--line)] p-1">
@@ -275,11 +275,11 @@ export const ComplaintReady: React.FC = () => {
       </div>
 
       {/* Sticky 4-Button Send Footer */}
-      <footer className="shrink-0 bg-[var(--white)] border-t border-[var(--line)] px-4 py-2.5">
+      <footer className="shrink-0 bg-[var(--white)] border-t border-[var(--line)] px-4 py-2.5 lg:px-8 lg:py-3.5">
         <div className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--muted)] mb-1.5">
           Send It Your Way
         </div>
-        <div className="grid grid-cols-4 gap-2">
+        <div className="grid grid-cols-4 gap-2 lg:max-w-[620px]">
           <a
             href={mailtoHref}
             className="min-h-[54px] rounded-[14px] bg-[var(--blue-soft)] text-[var(--blue-deep)] border border-[var(--blue-border-soft)] shadow-[var(--shadow-hard-small)] flex flex-col items-center justify-center gap-0.5 text-[11px] font-extrabold"

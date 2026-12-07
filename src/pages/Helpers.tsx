@@ -166,7 +166,7 @@ export const Helpers: React.FC = () => {
   return (
     <div className="h-full min-h-0 gt-page flex flex-col">
       {/* Header */}
-      <header className="shrink-0 bg-[var(--white)] border-b border-[var(--line)] px-4 py-3 flex items-center justify-between gap-2">
+      <header className="shrink-0 bg-[var(--white)] border-b border-[var(--line)] px-4 py-3 lg:px-8 lg:py-4 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           {canGoBack && (
             <button
@@ -203,12 +203,12 @@ export const Helpers: React.FC = () => {
       {/* Scrollable Body */}
       <form
         onSubmit={handleDemoPay}
-        className="gt-scroll-body gt-no-scrollbar px-4 py-3.5 flex flex-col gap-3.5"
+        className="gt-scroll-body gt-no-scrollbar px-4 py-3.5 flex flex-col gap-3.5 lg:grid lg:grid-cols-2 lg:items-start lg:gap-4 lg:px-8 lg:py-6 lg:max-w-[1080px] lg:mx-auto lg:w-full"
       >
         {/* Clear Demo Mode Notice */}
         <div
           role="note"
-          className="rounded-[14px] bg-[var(--yellow-soft)] border border-[var(--yellow)] px-3.5 py-2.5 flex items-start gap-2.5"
+          className="rounded-[14px] bg-[var(--yellow-soft)] border border-[var(--yellow)] px-3.5 py-2.5 flex items-start gap-2.5 lg:col-span-2"
         >
           <Info className="w-4 h-4 text-[var(--ink)] shrink-0 mt-0.5" aria-hidden="true" />
           <p className="text-[11px] font-bold text-[var(--ink)] leading-snug m-0">
@@ -221,7 +221,7 @@ export const Helpers: React.FC = () => {
         </div>
 
         {/* Hero Story Card with 3 Pune Metro Line Accent Strip */}
-        <section className="gt-card bg-[var(--white)] border border-[var(--line)] relative overflow-hidden shrink-0">
+        <section className="gt-card bg-[var(--white)] border border-[var(--line)] relative overflow-hidden shrink-0 lg:col-span-2">
           <div
             aria-hidden="true"
             className="grid grid-cols-3 h-1.5 w-full"
@@ -253,6 +253,7 @@ export const Helpers: React.FC = () => {
           </div>
         </section>
 
+        <div className="contents lg:flex lg:flex-col lg:gap-4 lg:min-w-0">
         {/* Step 1: Choose Amount */}
         <section className="gt-card p-4 flex flex-col gap-3 shrink-0">
           <div className="flex items-center justify-between">
@@ -524,7 +525,9 @@ export const Helpers: React.FC = () => {
             </div>
           )}
         </section>
+        </div>
 
+        <div className="contents lg:flex lg:flex-col lg:gap-4 lg:min-w-0">
         {/* Step 3: Optional Supporter Name & Message */}
         <section className="gt-card p-4 flex flex-col gap-2.5 shrink-0">
           <span className="text-xs font-extrabold uppercase tracking-[0.06em] text-[var(--muted)]">
@@ -630,6 +633,7 @@ export const Helpers: React.FC = () => {
             </div>
           </section>
         )}
+        </div>
       </form>
 
       {/* Demo Receipt Modal */}
@@ -640,7 +644,7 @@ export const Helpers: React.FC = () => {
           aria-label="Demo Payment Receipt"
           className="fixed inset-0 z-50 bg-[var(--ink)]/70 flex items-center justify-center p-4"
         >
-          <div className="gt-card bg-[var(--white)] w-full max-w-[360px] p-5 flex flex-col gap-3.5 text-center">
+          <div className="gt-card bg-[var(--white)] w-full max-w-[360px] lg:max-w-[460px] p-5 lg:p-6 flex flex-col gap-3.5 text-center">
             <div className="flex justify-end -mb-2">
               <button
                 type="button"

@@ -212,7 +212,7 @@ export const ReportProblem: React.FC = () => {
   return (
     <div className="h-full min-h-0 gt-page flex flex-col">
       {/* Calm Elevated Header */}
-      <header className="shrink-0 bg-[var(--white)] border-b border-[var(--line)] px-4 py-2.5 flex items-center gap-3">
+      <header className="shrink-0 bg-[var(--white)] border-b border-[var(--line)] px-4 py-2.5 lg:px-8 lg:py-4 flex items-center gap-3">
         <button
           type="button"
           onClick={() => goBack('/')}
@@ -232,7 +232,7 @@ export const ReportProblem: React.FC = () => {
       </header>
 
       {/* Scrollable Workspace */}
-      <div className="gt-scroll-body gt-no-scrollbar px-4 py-3 flex flex-col gap-3.5">
+      <div className="gt-scroll-body gt-no-scrollbar px-4 py-3 flex flex-col gap-3.5 lg:max-w-[980px] lg:mx-auto lg:w-full lg:px-8 lg:py-6 lg:gap-4">
         {/* Honest GPS / Station Selector Card */}
         <section className="gt-card p-3 flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
@@ -325,7 +325,7 @@ export const ReportProblem: React.FC = () => {
         </section>
 
         {/* Problem Grid */}
-        <section className="grid grid-cols-2 gap-2">
+        <section className="grid grid-cols-2 lg:grid-cols-4 gap-2">
           {PROBLEM_TILES.map((tile) => {
             const Icon = tile.icon;
             const active = selectedType === tile.type;
@@ -445,17 +445,17 @@ export const ReportProblem: React.FC = () => {
       </div>
 
       {/* Sticky Footer */}
-      <footer className="shrink-0 bg-[var(--white)] border-t border-[var(--line)] px-4 py-2.5 flex flex-col gap-1.5">
+      <footer className="shrink-0 bg-[var(--white)] border-t border-[var(--line)] px-4 py-2.5 lg:px-8 lg:py-3.5 flex flex-col lg:flex-row lg:items-center lg:justify-end lg:gap-5 gap-1.5">
         <button
           type="button"
           onClick={() => void handleSubmit()}
           disabled={submitting || !activeStation}
-          className="gt-btn gt-btn-orange w-full text-sm font-extrabold"
+          className="gt-btn gt-btn-orange w-full lg:w-[320px] text-sm font-extrabold"
         >
           <Send className="w-4 h-4" />
           <span>{submitting ? 'Sending…' : t.reportSubmitBtn}</span>
         </button>
-        <div className="inline-flex items-center justify-center gap-1 text-[11px] font-semibold text-[var(--muted)] text-center gt-num">
+        <div className="inline-flex items-center justify-center gap-1 text-[11px] font-semibold text-[var(--muted)] text-center gt-num lg:order-first">
           <Hourglass className="w-3 h-3 shrink-0" />
           <span>Shows on the map for 30 min · no name kept</span>
         </div>

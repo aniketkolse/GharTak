@@ -539,7 +539,7 @@ export const TripPlanResult: React.FC = () => {
   return (
     <div className="h-full min-h-0 gt-page flex flex-col">
       {/* Crisp Executive Header */}
-      <header className="shrink-0 bg-[var(--white)] border-b border-[var(--line)] px-4 py-2.5 flex items-center justify-between gap-2">
+      <header className="shrink-0 bg-[var(--white)] border-b border-[var(--line)] px-4 py-2.5 lg:px-8 lg:py-3.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
@@ -602,7 +602,7 @@ export const TripPlanResult: React.FC = () => {
       </header>
 
       {/* Scrollable Symmetrical Luxury Journey Report */}
-      <div className="gt-scroll-body gt-no-scrollbar px-4 py-3.5 flex flex-col gap-3.5">
+      <div className="gt-scroll-body gt-no-scrollbar px-4 py-3.5 flex flex-col gap-3.5 lg:max-w-[1080px] lg:mx-auto lg:w-full lg:px-8 lg:py-6 lg:gap-4">
         {/* Closed Station Warning Banner */}
         {isClosedRedirect && selectedTopMode === 'metro' && (
           <div className="rounded-[16px] bg-[var(--yellow-soft)] text-[var(--ink)] border border-[var(--orange)] px-3.5 py-2.5 flex items-center gap-2.5">
@@ -800,7 +800,7 @@ export const TripPlanResult: React.FC = () => {
         {/* Crisp White 4-Cell KPI Summary Card with 3-Line Accent Bar */}
         <section
           aria-label="Trip summary metrics"
-          className="rounded-[20px] bg-[var(--white)] text-[var(--ink)] overflow-hidden shadow-[var(--shadow-sm)] border border-[var(--line)]"
+          className="rounded-[20px] bg-[var(--white)] text-[var(--ink)] overflow-hidden shrink-0 shadow-[var(--shadow-sm)] border border-[var(--line)]"
         >
           <div className="grid grid-cols-3 h-1.5 w-full" aria-hidden="true">
             <span className="bg-[var(--violet)]" />
@@ -1857,11 +1857,11 @@ export const TripPlanResult: React.FC = () => {
       </div>
 
       {/* Sticky Bottom Actions */}
-      <footer className="shrink-0 bg-[var(--white)] border-t border-[var(--line)] px-4 py-2.5 grid grid-cols-2 gap-2.5">
+      <footer className="shrink-0 bg-[var(--white)] border-t border-[var(--line)] px-4 py-2.5 lg:px-8 lg:py-3.5 grid grid-cols-2 gap-2.5 lg:flex lg:justify-end lg:gap-3">
         <button
           type="button"
           onClick={handleViewOnMap}
-          className="gt-btn gt-btn-secondary text-xs font-extrabold"
+          className="gt-btn gt-btn-secondary text-xs font-extrabold lg:w-[240px]"
         >
           <MapIcon className="w-4 h-4 text-[var(--blue)]" />
           <span>{t.d2dViewOnMapBtn}</span>
@@ -1869,7 +1869,7 @@ export const TripPlanResult: React.FC = () => {
         <button
           type="button"
           onClick={handleStartTrip}
-          className="gt-btn gt-btn-pink text-xs font-extrabold"
+          className="gt-btn gt-btn-pink text-xs font-extrabold lg:w-[240px]"
         >
           <span>{lang === 'mr' ? 'प्रवास सुरू करा' : lang === 'hi' ? 'यात्रा शुरू करें' : 'Start trip'}</span>
           <ArrowRight className="w-4 h-4" />
@@ -1884,7 +1884,7 @@ export const TripPlanResult: React.FC = () => {
           aria-label="Full door-to-door directions"
           className="fixed inset-0 z-50 bg-[var(--ink)]/70 flex items-center justify-center p-4"
         >
-          <div className="gt-card bg-[var(--white)] w-full max-w-[380px] p-5 flex flex-col gap-3">
+          <div className="gt-card bg-[var(--white)] w-full max-w-[380px] lg:max-w-[560px] p-5 lg:p-6 flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-extrabold text-[var(--ink)] m-0">
                 Complete Door-to-Door Guide

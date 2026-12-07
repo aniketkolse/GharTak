@@ -471,7 +471,7 @@ export const GuideCamera: React.FC = () => {
     return (
       <section
         aria-label="Metro AI Live Camera Replies"
-        className="relative z-20 mx-3 mb-3 shrink-0 rounded-[18px] bg-[var(--cream)]/92 backdrop-blur-md border border-[var(--line)] shadow-[0_10px_26px_rgba(22,22,34,0.22)] overflow-hidden transition-all duration-200 [contain:layout_style]"
+        className="relative z-20 mx-3 mb-3 shrink-0 rounded-[18px] bg-[var(--cream)]/92 backdrop-blur-md border border-[var(--line)] shadow-[0_10px_26px_rgba(22,22,34,0.22)] overflow-hidden transition-all duration-200 [contain:layout_style] lg:mx-auto lg:max-w-[860px] lg:mb-5 lg:w-[calc(100%-2rem)]"
       >
         <div
           ref={chatScrollRef}
@@ -599,7 +599,7 @@ export const GuideCamera: React.FC = () => {
       {cameraActive ? (
         <>
           {/* Minimal Floating Top Bar: 1-Step Back + Animated Metro AI Hearing Pill + Luxury End Trip */}
-          <div className="relative z-10 px-3 pt-3 flex items-center justify-between gap-2 shrink-0">
+          <div className="relative z-10 px-3 pt-3 lg:px-6 lg:pt-5 flex items-center justify-between gap-2 shrink-0">
             <button
               type="button"
               onClick={handleCutCamera}
@@ -640,7 +640,7 @@ export const GuideCamera: React.FC = () => {
       ) : (
         /* FALLBACK VIEW (briefly while camera opens OR if camera permission denied) */
         <div className="h-full min-h-0 gt-slate-camera-surface flex flex-col justify-between overflow-hidden">
-          <header className="flex items-center justify-between gap-2 px-3 pt-3 shrink-0">
+          <header className="flex items-center justify-between gap-2 px-3 pt-3 lg:px-6 lg:pt-5 shrink-0">
             <button
               type="button"
               onClick={handleCutCamera}

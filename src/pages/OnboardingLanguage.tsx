@@ -89,9 +89,9 @@ export const OnboardingLanguage: React.FC = () => {
   };
 
   return (
-    <div className="h-full min-h-0 flex flex-col bg-[var(--cream)] overflow-hidden relative">
+    <div className="h-full min-h-0 flex flex-col bg-[var(--cream)] overflow-hidden relative lg:grid lg:grid-cols-[46%_54%]">
       {/* Top Pink Hero — Mockup Layout Harmonized with GharTak Luxury Civic UI */}
-      <header className="gt-pink-hero-surface relative pt-6 pb-5 shrink-0 overflow-hidden select-none">
+      <header className="gt-pink-hero-surface relative pt-6 pb-5 lg:pt-12 lg:pb-10 shrink-0 overflow-hidden select-none lg:h-full lg:flex lg:flex-col lg:justify-center">
         {/* Soft Ambient Circular Accents (matching Home & Luxury Design Language) */}
         <div
           aria-hidden="true"
@@ -103,9 +103,9 @@ export const OnboardingLanguage: React.FC = () => {
         />
 
         {/* Greeting Card + Floating Tilted White Taku Mascot + Gliding Metro */}
-        <div className="relative z-10 px-5">
+        <div className="relative z-10 px-5 lg:px-10 xl:px-12">
           {/* Sleek Elevated White Greeting Card (soft luxury shadow & hairline border) */}
-          <div className="ml-auto w-[64%] max-w-[262px] bg-[var(--white)] rounded-[20px] border border-[var(--white)]/80 shadow-[var(--shadow-hard)] px-4 py-3">
+          <div className="ml-auto w-[64%] max-w-[262px] lg:max-w-[340px] bg-[var(--white)] rounded-[20px] border border-[var(--white)]/80 shadow-[var(--shadow-hard)] px-4 py-3 lg:px-5 lg:py-4">
             <div className="flex items-center gap-1.5 text-[21px] font-extrabold text-[var(--ink)] leading-tight tracking-tight">
               <span>{copy.greetPrimary}</span>
               <span role="img" aria-label="Namaste" className="text-[19px] leading-none">
@@ -236,10 +236,10 @@ export const OnboardingLanguage: React.FC = () => {
       {/* Bottom Luxury Cream Sheet (Unified with GharTak App Surfaces) */}
       <section
         aria-label={copy.langTitle}
-        className="flex-1 min-h-0 px-5 pt-5 pb-4 flex flex-col justify-between overflow-y-auto gt-no-scrollbar"
+        className="flex-1 min-h-0 px-5 pt-5 pb-4 flex flex-col justify-between overflow-y-auto gt-no-scrollbar lg:px-12 lg:py-10 xl:px-16"
       >
-        <div>
-          <h1 className="text-[24px] font-extrabold text-[var(--ink)] leading-tight tracking-tight m-0">
+        <div className="lg:mx-auto lg:w-full lg:max-w-[640px]">
+          <h1 className="text-[24px] lg:text-[30px] font-extrabold text-[var(--ink)] leading-tight tracking-tight m-0">
             {copy.langTitle}
           </h1>
           <p className="text-[13px] font-semibold text-[var(--muted)] mt-1 mb-0 leading-snug">
@@ -297,11 +297,11 @@ export const OnboardingLanguage: React.FC = () => {
           </div>
         </div>
 
-        <div className="pt-4 shrink-0">
+        <div className="pt-4 shrink-0 lg:mx-auto lg:w-full lg:max-w-[640px]">
           <button
             type="button"
             onClick={handleContinue}
-            className="gt-btn gt-btn-pink w-full min-h-[54px] rounded-[16px] text-[16px] font-extrabold"
+            className="gt-btn gt-btn-pink w-full lg:max-w-[520px] min-h-[54px] rounded-[16px] text-[16px] font-extrabold"
           >
             <span>{copy.continueBtn}</span>
             <ArrowRight className="w-5 h-5" strokeWidth={2.5} />
