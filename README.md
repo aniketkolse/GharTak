@@ -12,16 +12,11 @@
 ![Boredom](https://img.shields.io/badge/Boredom_Not_Found-404-lightgrey?style=for-the-badge)
 
 ```
-        🚆💨  WHOOOOOSH  💨🚆
-   ╔══════════════════════════════════════════╗
-   ║  ◉ ◉ ◉ ◉ ◉ ◉ ◉ ◉ ◉ ◉ ◉ ◉ ◉ ◉ ◉ ◉ ◉   ║
-   ║ ┌───────────────────────────────┐ ║
-   ║ │  👤YOU        🧳BAG     🧠HOPE │ ║
-   ║ └───────────────────────────────┘ ║
-   ╚╦════════════════════════════════╦╝
-    ╨  🚃 HINJAWADI → 🏠 GHAR  🚃  ╨
-  ═══════════════════════════════════════
-        powered by 100% pure Pune spirit
+🚆💨 **WHOOOOOSH** 💨🚆
+
+**HINJAWADI ──────► 🏠 GHAR**
+
+_powered by 100% pure Pune spirit_
 ```
 
 > ## ⚠️ READER DISCRETION ADVISED ⚠️
