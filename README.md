@@ -11,18 +11,6 @@
 ![Logins Required](https://img.shields.io/badge/Logins_Required-0_(zero._none._nada.)-red?style=for-the-badge)
 ![Boredom](https://img.shields.io/badge/Boredom_Not_Found-404-lightgrey?style=for-the-badge)
 
-```
-💨 🚆 💨💨💨
-
-```
-   ┌───┐              ╱╲
-  ┌┴───┴┐            ┌───┐
-  │ ○ ○ │            │□□□│
-  │ ─── │            │□□□│
-  └┬───┬┘            └─┬─┘
-══════════════════════════
-```
-```
 
 > ## ⚠️ READER DISCRETION ADVISED ⚠️
 > This README has been **reported by local authorities** for being *extremely* extra.
@@ -30,7 +18,7 @@
 > Side effects are permanent. Proceed at your own risk. 😎
 
 > ## 🚨 ZERO LOGIN. ZERO PHONE NUMBER. ZERO NONSENSE. 🚨
-> Just you, Pune Metro, **7,011 PMPML stops**, **689 bus routes**, **53 metro stations**, and a pocket buddy named **Taku** who refuses to abandon you at Wakad Chowk at 9 PM. 🫡
+> Just you, Pune Metro, **7,011 PMPML stops**, **689 bus routes**, **53 metro stations**
 
 ---
 
