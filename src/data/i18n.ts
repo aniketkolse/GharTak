@@ -142,6 +142,8 @@ export interface I18nStrings {
   pmpmlEmpty: string;
   pmpmlFeederBadge: string;
   pmpmlCityBadge: string;
+  googleTransitBadge: string;
+  googleTransitNote: string;
   pmpmlFrequencyLabel: string;
   pmpmlBoardingLabel: string;
   pmpmlWindowLabel: string;
@@ -174,6 +176,10 @@ export interface I18nStrings {
   mapClosedBadge: string;
   mapSelectHint: string;
   mapFareFromHere: string;
+  busLiveSynced: string;
+  busLiveSecondsAgo: string;
+  busDelayedSecondsAgo: string;
+  busScheduleEstimate: string;
   fusedHeading: string;
   fusedNextTrain: string;
   fusedBuses: string;
@@ -430,6 +436,8 @@ export const TRANSLATIONS: Record<Lang, I18nStrings> = {
     pmpmlEmpty: 'No verified PMPML route matches this search.',
     pmpmlFeederBadge: 'Metro feeder',
     pmpmlCityBadge: 'City route',
+    googleTransitBadge: 'Google Transit',
+    googleTransitNote: 'Bus route via Google Transit · GharTak local exit & RTA auto details below',
     pmpmlFrequencyLabel: 'Every',
     pmpmlBoardingLabel: 'Board at',
     pmpmlWindowLabel: 'Runs',
@@ -462,6 +470,10 @@ export const TRANSLATIONS: Record<Lang, I18nStrings> = {
     mapClosedBadge: 'Closed station',
     mapSelectHint: 'Tap any station or live bus to inspect',
     mapFareFromHere: 'Auto fare from here',
+    busLiveSynced: 'Live · Synced',
+    busLiveSecondsAgo: 'Live · {s}s ago',
+    busDelayedSecondsAgo: 'Delayed · {s}s ago',
+    busScheduleEstimate: 'Schedule',
     fusedHeading: 'Live at this station',
     fusedNextTrain: 'Next train',
     fusedBuses: 'Feeder buses',
@@ -716,6 +728,8 @@ export const TRANSLATIONS: Record<Lang, I18nStrings> = {
     pmpmlEmpty: 'या शोधाशी जुळणारा पडताळलेला PMPML मार्ग नाही.',
     pmpmlFeederBadge: 'मेट्रो फीडर',
     pmpmlCityBadge: 'शहर मार्ग',
+    googleTransitBadge: 'Google ट्रान्झिट',
+    googleTransitNote: 'Google ट्रान्झिट बस मार्ग · घरतक स्थानिक एक्झिट आणि RTA रिक्षा माहिती खाली',
     pmpmlFrequencyLabel: 'दर',
     pmpmlBoardingLabel: 'येथून चढा',
     pmpmlWindowLabel: 'वेळ',
@@ -748,6 +762,10 @@ export const TRANSLATIONS: Record<Lang, I18nStrings> = {
     mapClosedBadge: 'बंद स्थानक',
     mapSelectHint: 'तपशीलांसाठी स्थानक किंवा थेट बसवर टॅप करा',
     mapFareFromHere: 'येथून रिक्षा भाडे',
+    busLiveSynced: 'थेट · सिंक',
+    busLiveSecondsAgo: 'थेट · {s}से आधी',
+    busDelayedSecondsAgo: 'विलंब · {s}से आधी',
+    busScheduleEstimate: 'वेळापत्रक',
     fusedHeading: 'या स्थानकावर सध्या',
     fusedNextTrain: 'पुढील गाडी',
     fusedBuses: 'फीडर बस',
@@ -1002,6 +1020,8 @@ export const TRANSLATIONS: Record<Lang, I18nStrings> = {
     pmpmlEmpty: 'इस खोज से मेल खाता सत्यापित PMPML मार्ग नहीं है।',
     pmpmlFeederBadge: 'मेट्रो फीडर',
     pmpmlCityBadge: 'शहर मार्ग',
+    googleTransitBadge: 'Google ट्रांजिट',
+    googleTransitNote: 'Google ट्रांजिट बस मार्ग · घरतक स्थानीय निकास व RTA ऑटो विवरण नीचे',
     pmpmlFrequencyLabel: 'हर',
     pmpmlBoardingLabel: 'यहाँ चढ़ें',
     pmpmlWindowLabel: 'समय',
@@ -1034,6 +1054,10 @@ export const TRANSLATIONS: Record<Lang, I18nStrings> = {
     mapClosedBadge: 'बंद स्टेशन',
     mapSelectHint: 'विवरण के लिए स्टेशन या लाइव बस पर टैप करें',
     mapFareFromHere: 'यहाँ से ऑटो किराया',
+    busLiveSynced: 'लाइव · सिंक',
+    busLiveSecondsAgo: 'लाइव · {s}से पहले',
+    busDelayedSecondsAgo: 'विलंब · {s}से पहले',
+    busScheduleEstimate: 'समय-सारिणी',
     fusedHeading: 'इस स्टेशन पर अभी',
     fusedNextTrain: 'अगली ट्रेन',
     fusedBuses: 'फीडर बसें',

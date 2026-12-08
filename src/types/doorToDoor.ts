@@ -59,6 +59,7 @@ export interface WalkLegDetail {
   walkOnly: boolean;
   guidanceNote?: string;
   routeGeometry?: [number, number][];
+  source?: 'osrm' | 'google_routes' | 'estimated';
 }
 
 export interface DoorToDoorPmpmlMatch {
@@ -81,6 +82,7 @@ export interface DoorToDoorPmpmlMatch {
   walkToDestinationMin: number;
   walkGeometry?: [number, number][];
   frequencyText: string;
+  source?: 'pmpml_gtfs' | 'google_transit';
 }
 
 export interface DirectBusLeg {
@@ -103,6 +105,7 @@ export interface DirectBusLeg {
 
 export interface DirectBusItinerary {
   kind: 'direct' | 'one_transfer';
+  directTier?: 'exact' | 'nearby' | 'outer_corridor';
   headline: string;
   allRouteNumbers?: string[];
   busCount?: number;
@@ -179,6 +182,8 @@ export interface DoorToDoorPlan {
     estimatedAutoApproxMinInr?: number;
     estimatedAutoApproxMaxInr?: number;
     buses: DoorToDoorPmpmlMatch[];
+    transferBuses?: DirectBusItinerary[];
+    noDirectBusNote?: string;
     routeGeometry?: [number, number][];
     walkGeometry?: [number, number][];
   };
@@ -214,11 +219,15 @@ export interface DoorToDoorPlan {
   pmpmlOption: {
     available: boolean;
     matches: DoorToDoorPmpmlMatch[];
+    transferMatches?: DirectBusItinerary[];
+    noDirectBusNote?: string;
     note: string;
   };
   directBusOption?: {
     available: boolean;
     itineraries: DirectBusItinerary[];
+    directItineraries?: DirectBusItinerary[];
+    transferItineraries?: DirectBusItinerary[];
     note: string;
   };
   directAutoWalkOption?: {
@@ -233,13 +242,75 @@ export interface DoorToDoorPlan {
     busTotalInr: number;
     autoTotalInr: number;
   };
+  /** Ranked multimodal RAPTOR journeys, best first (§9.6). */
+  journeys?: Journey[];
+  /** Plan-level warnings: closed stations, modelled timings, separate operator tickets (§9.6). */
+  planWarnings?: string[];
 }
 
 export interface TravelModeRecommendation {
-  recommendedMode: 'walk' | 'bus' | 'auto';
+  recommendedMode: 'walk' | 'bus' | 'auto' | 'metro';
   headline: string;
   reason: string;
   walkSummary: string;
   busSummary: string;
   autoSummary: string;
+  metroSummary?: string;
+}
+
+export type JourneyMode = 'walk' | 'bus' | 'metro' | 'auto';
+export type TimeSource = 'live' | 'scheduled' | 'modelled';
+export type FareSource = 'gtfs' | 'stage' | 'rta' | 'free' | 'estimated';
+
+export interface JourneyStop {
+  stopId: string | null;
+  name: string;
+  coords: LatLng;
+}
+
+export interface JourneyLeg {
+  mode: JourneyMode;
+  from: JourneyStop;
+  to: JourneyStop;
+
+  departSec: number | null;
+  arriveSec: number | null;
+  durationMin: number;
+  distanceKm: number;
+  geometry: [number, number][];
+
+  routeNumber?: string;
+  routeName?: string;
+  headsign?: string;
+  lineId?: MetroLineId;
+  stopsCount?: number;
+
+  fareInr: number;
+  fareSource: FareSource;
+  timeSource: TimeSource;
+  walkMeters?: number;
+  walkSource?: 'osrm' | 'google_routes' | 'estimated';
+}
+
+export interface Journey {
+  id: string;
+  legs: JourneyLeg[];
+  departSec: number;
+  arriveSec: number;
+  totalMinutes: number;
+  walkMinutes: number;
+  walkMeters: number;
+  transfers: number;
+  fareInr: number;
+  rankScore: number;
+  tags: Array<'fastest' | 'fewest-transfers' | 'least-walking'>;
+  warnings: string[];
+}
+
+export interface PlanPreferences {
+  preference?: 'fastest' | 'fewest-transfers' | 'least-walking';
+  maxTransfers?: number;
+  maxAccessWalkMin?: number;
+  searchWindowMin?: number;
+  allowAutoAccess?: boolean;
 }

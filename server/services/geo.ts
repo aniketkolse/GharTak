@@ -1,7 +1,14 @@
 /**
  * Geocoding, Google Places (New) autocomplete/details, reverse-geocoding, and road-distance helpers.
- * Never returns mock data; degrades cleanly to Photon / Nominatim / OSRM when Google key hits quota or fails.
+ * Free-first (OpenStreetMap Photon / Nominatim / OSRM) with strict daily free-tier budget guards
+ * before invoking Google Maps Platform Essentials APIs, and bounded 15-min ephemeral memory caches.
  */
+
+import {
+  BoundedTtlCache,
+  consumeGoogleFreeTierSlot,
+  haltGoogleFreeTierBucket,
+} from './freeTierGuard';
 
 export interface GeoPoint {
   lat: number;
@@ -167,7 +174,7 @@ export function findAlias(query: string): GeocodeResult | null {
   return best ? { ...best.value, source: 'alias' } : null;
 }
 
-const geocodeCache = new Map<string, GeocodeResult | null>();
+const geocodeCache = new BoundedTtlCache<GeocodeResult | null>(200, 15 * 60_000);
 
 export async function placesAutocompletePune(
   query: string,
@@ -202,10 +209,11 @@ export async function placesAutocompletePune(
       ? userCoords
       : { lat: 18.528, lng: 73.856 };
 
-  // Query Google Places API (New) + Photon OSM + Nominatim OSM concurrently so every small Pune shop,
-  // colony, street, landmark, and outskirts town appears quickly and reliably (100% ToS-compliant).
+  // Query free open-data sources (local Pune aliases + Photon OSM + Nominatim OSM) FIRST.
+  // Only fall back to Google Places API (New) when free sources return fewer than 2 matches
+  // AND our conservative daily free-tier budget guard allows it (without blending Google & OSM items).
   const fetchGooglePlaces = async (): Promise<PlaceSuggestionItem[]> => {
-    if (!googleKey) return [];
+    if (!googleKey || !consumeGoogleFreeTierSlot('places_autocomplete_essentials')) return [];
     try {
       const bodyPayload: Record<string, unknown> = {
         input: clean,
@@ -231,8 +239,9 @@ export async function placesAutocompletePune(
         signal: AbortSignal.timeout(2600),
       });
 
-      if (res.status === 429) {
+      if (res.status === 429 || res.status === 403) {
         quotaExceeded = true;
+        haltGoogleFreeTierBucket('places_autocomplete_essentials');
         return [];
       }
       if (!res.ok) return [];
@@ -390,27 +399,35 @@ export async function placesAutocompletePune(
     }
   };
 
-  const [googleItems, photonItems, nominatimItems] = await Promise.all([
-    fetchGooglePlaces(),
+  const [photonItems, nominatimItems] = await Promise.all([
     fetchPhotonPune(),
     fetchNominatimPune(),
   ]);
 
-  const merged: PlaceSuggestionItem[] = [];
+  const mergedFree: PlaceSuggestionItem[] = [];
   const seen = new Set<string>();
   const pushUnique = (item: PlaceSuggestionItem) => {
     const key = `${item.primaryText.toLowerCase().trim()}|${item.secondaryText.toLowerCase().slice(0, 18)}`;
     if (seen.has(key)) return;
     seen.add(key);
-    merged.push(item);
+    mergedFree.push(item);
   };
 
-  for (const g of googleItems) pushUnique(g);
+  for (const loc of localMatches) pushUnique(loc);
   for (const ph of photonItems) pushUnique(ph);
   for (const nm of nominatimItems) pushUnique(nm);
-  for (const loc of localMatches) pushUnique(loc);
 
-  return { suggestions: merged.slice(0, 10), quotaExceeded };
+  if (mergedFree.length >= 2) {
+    return { suggestions: mergedFree.slice(0, 10), quotaExceeded: false };
+  }
+
+  // Free open-data search found < 2 hits: fall back cleanly to Google Places API (New) without mixing
+  const googleItems = await fetchGooglePlaces();
+  if (googleItems.length > 0) {
+    return { suggestions: googleItems.slice(0, 10), quotaExceeded };
+  }
+
+  return { suggestions: mergedFree.slice(0, 10), quotaExceeded };
 }
 
 export async function placeDetailsPune(
@@ -434,7 +451,7 @@ export async function placeDetailsPune(
 
   let quotaExceeded = false;
   const googleKey = getGoogleMapsKey();
-  if (googleKey) {
+  if (googleKey && consumeGoogleFreeTierSlot('places_details_essentials')) {
     try {
       const res = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`, {
         headers: {
@@ -443,8 +460,9 @@ export async function placeDetailsPune(
         },
         signal: AbortSignal.timeout(3000),
       });
-      if (res.status === 429) {
+      if (res.status === 429 || res.status === 403) {
         quotaExceeded = true;
+        haltGoogleFreeTierBucket('places_details_essentials');
       } else if (res.ok) {
         const data = (await res.json()) as {
           displayName?: { text?: string };
@@ -491,54 +509,14 @@ export async function geocodePune(query: string): Promise<GeocodeResult | null> 
   if (!q) return null;
   if (geocodeCache.has(q)) return geocodeCache.get(q) ?? null;
 
-  let quotaExceeded = false;
-  const googleKey = getGoogleMapsKey();
-
-  // 1. Google Geocoding API
-  if (googleKey) {
-    try {
-      const url = new URL('https://maps.googleapis.com/maps/api/geocode/json');
-      url.searchParams.set('address', /\bpune\b/i.test(query) ? query : `${query}, Pune, Maharashtra, India`);
-      url.searchParams.set(
-        'bounds',
-        `${PUNE_VIEWBOX.south},${PUNE_VIEWBOX.west}|${PUNE_VIEWBOX.north},${PUNE_VIEWBOX.east}`
-      );
-      url.searchParams.set('key', googleKey);
-      const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
-      if (res.status === 429) {
-        quotaExceeded = true;
-      } else if (res.ok) {
-        const json = (await res.json()) as {
-          status?: string;
-          results?: Array<{
-            formatted_address?: string;
-            geometry?: { location?: { lat?: number; lng?: number } };
-          }>;
-        };
-        if (json.status === 'OVER_QUERY_LIMIT' || json.status === 'OVER_DAILY_LIMIT') {
-          quotaExceeded = true;
-        }
-        const top = json.results?.[0];
-        const lat = Number(top?.geometry?.location?.lat);
-        const lng = Number(top?.geometry?.location?.lng);
-        if (isWithinPune(lat, lng)) {
-          const result: GeocodeResult = {
-            lat,
-            lng,
-            label: top?.formatted_address?.split(',').slice(0, 2).join(', ') || query,
-            source: 'google',
-            quotaExceeded,
-          };
-          geocodeCache.set(q, result);
-          return result;
-        }
-      }
-    } catch {
-      // Fall through to Photon
-    }
+  // 1. Free Local Pune Alias Lookup
+  const alias = findAlias(query);
+  if (alias) {
+    geocodeCache.set(q, alias);
+    return alias;
   }
 
-  // 2. Photon by Komoot
+  // 2. Free Photon by Komoot (OSM)
   try {
     const url = new URL('https://photon.komoot.io/api/');
     url.searchParams.set('q', /\bpune\b/i.test(query) ? query : `${query}, Pune`);
@@ -564,7 +542,7 @@ export async function geocodePune(query: string): Promise<GeocodeResult | null> 
         if (!isWithinPune(lat, lng)) continue;
         const p = feat.properties ?? {};
         const label = [p.name || p.street, p.locality || p.district].filter(Boolean).join(', ') || query;
-        const result: GeocodeResult = { lat, lng, label, source: 'photon', quotaExceeded };
+        const result: GeocodeResult = { lat, lng, label, source: 'photon' };
         geocodeCache.set(q, result);
         return result;
       }
@@ -573,7 +551,7 @@ export async function geocodePune(query: string): Promise<GeocodeResult | null> 
     // Fall through to Nominatim
   }
 
-  // 3. Nominatim
+  // 3. Free Nominatim (OSM)
   try {
     const url = new URL('https://nominatim.openstreetmap.org/search');
     url.searchParams.set('q', `${query}, Pune, Maharashtra, India`);
@@ -601,35 +579,114 @@ export async function geocodePune(query: string): Promise<GeocodeResult | null> 
           lng,
           label: first?.display_name?.split(',').slice(0, 2).join(', ') ?? query,
           source: 'nominatim',
-          quotaExceeded,
         };
         geocodeCache.set(q, result);
         return result;
       }
     }
   } catch {
-    // fall through to alias
+    // Fall through to Google Geocoding fallback
   }
 
-  const alias = findAlias(query);
-  if (alias) {
-    const res = { ...alias, quotaExceeded };
-    geocodeCache.set(q, res);
-    return res;
+  // 4. Budget-guarded Google Geocoding Essentials fallback (only when all free geocoders missed)
+  let quotaExceeded = false;
+  const googleKey = getGoogleMapsKey();
+  if (googleKey && consumeGoogleFreeTierSlot('geocoding_essentials')) {
+    try {
+      const url = new URL('https://maps.googleapis.com/maps/api/geocode/json');
+      url.searchParams.set('address', /\bpune\b/i.test(query) ? query : `${query}, Pune, Maharashtra, India`);
+      url.searchParams.set(
+        'bounds',
+        `${PUNE_VIEWBOX.south},${PUNE_VIEWBOX.west}|${PUNE_VIEWBOX.north},${PUNE_VIEWBOX.east}`
+      );
+      url.searchParams.set('key', googleKey);
+      const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
+      if (res.status === 429 || res.status === 403) {
+        quotaExceeded = true;
+        haltGoogleFreeTierBucket('geocoding_essentials');
+      } else if (res.ok) {
+        const json = (await res.json()) as {
+          status?: string;
+          results?: Array<{
+            formatted_address?: string;
+            geometry?: { location?: { lat?: number; lng?: number } };
+          }>;
+        };
+        if (json.status === 'OVER_QUERY_LIMIT' || json.status === 'OVER_DAILY_LIMIT') {
+          quotaExceeded = true;
+          haltGoogleFreeTierBucket('geocoding_essentials');
+        }
+        const top = json.results?.[0];
+        const lat = Number(top?.geometry?.location?.lat);
+        const lng = Number(top?.geometry?.location?.lng);
+        if (isWithinPune(lat, lng)) {
+          const result: GeocodeResult = {
+            lat,
+            lng,
+            label: top?.formatted_address?.split(',').slice(0, 2).join(', ') || query,
+            source: 'google',
+            quotaExceeded,
+          };
+          geocodeCache.set(q, result);
+          return result;
+        }
+      }
+    } catch {
+      // Final miss
+    }
   }
+
   geocodeCache.set(q, null);
   return null;
 }
 
-const routeCache = new Map<string, RoadRouteResult>();
+const routeCache = new BoundedTtlCache<RoadRouteResult>(200, 15 * 60_000);
 
 export async function roadRoute(from: GeoPoint, to: GeoPoint): Promise<RoadRouteResult> {
   const key = `${from.lat.toFixed(4)},${from.lng.toFixed(4)}->${to.lat.toFixed(4)},${to.lng.toFixed(4)}`;
-  if (routeCache.has(key)) return routeCache.get(key)!;
+  const cached = routeCache.get(key);
+  if (cached) return cached;
 
+  // 1. Free OSRM road routing FIRST (stays 100% free)
+  try {
+    const url = `https://router.project-osrm.org/route/v1/driving/${from.lng},${from.lat};${to.lng},${to.lat}?overview=full&geometries=geojson`;
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'GharTak/1.0 (Pune transit assistant)' },
+      signal: AbortSignal.timeout(2500),
+    });
+    if (res.ok) {
+      const json = (await res.json()) as {
+        routes?: Array<{
+          distance?: number;
+          geometry?: { type?: string; coordinates?: Array<[number, number]> };
+        }>;
+      };
+      const route = json.routes?.[0];
+      const meters = Number(route?.distance);
+      if (Number.isFinite(meters) && meters > 0) {
+        const coords = Array.isArray(route?.geometry?.coordinates)
+          ? route!.geometry!.coordinates!.filter(
+              (c): c is [number, number] =>
+                Array.isArray(c) && Number.isFinite(c[0]) && Number.isFinite(c[1])
+            )
+          : [];
+        const result: RoadRouteResult = {
+          distanceKm: Math.round((meters / 1000) * 10) / 10,
+          geometry: coords.length > 1 ? { type: 'LineString', coordinates: coords } : null,
+          source: 'osrm',
+        };
+        routeCache.set(key, result);
+        return result;
+      }
+    }
+  } catch {
+    // Fall through to Google Routes Essentials fallback
+  }
+
+  // 2. Budget-guarded Google Routes Essentials fallback (only when OSRM is unavailable)
   let quotaExceeded = false;
   const googleKey = getGoogleMapsKey();
-  if (googleKey) {
+  if (googleKey && consumeGoogleFreeTierSlot('routes_essentials')) {
     try {
       const res = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
         method: 'POST',
@@ -642,11 +699,13 @@ export async function roadRoute(from: GeoPoint, to: GeoPoint): Promise<RoadRoute
           origin: { location: { latLng: { latitude: from.lat, longitude: from.lng } } },
           destination: { location: { latLng: { latitude: to.lat, longitude: to.lng } } },
           travelMode: 'DRIVE',
+          routingPreference: 'TRAFFIC_UNAWARE',
         }),
         signal: AbortSignal.timeout(3000),
       });
-      if (res.status === 429) {
+      if (res.status === 429 || res.status === 403) {
         quotaExceeded = true;
+        haltGoogleFreeTierBucket('routes_essentials');
       } else if (res.ok) {
         const data = (await res.json()) as { routes?: Array<{ distanceMeters?: number }> };
         const meters = Number(data.routes?.[0]?.distanceMeters);
@@ -679,43 +738,6 @@ export async function roadRoute(from: GeoPoint, to: GeoPoint): Promise<RoadRoute
     source: 'haversine',
     quotaExceeded,
   };
-
-  try {
-    const url = `https://router.project-osrm.org/route/v1/driving/${from.lng},${from.lat};${to.lng},${to.lat}?overview=full&geometries=geojson`;
-    const res = await fetch(url, {
-      headers: { 'User-Agent': 'GharTak/1.0 (Pune transit assistant)' },
-      signal: AbortSignal.timeout(2500),
-    });
-    if (res.ok) {
-      const json = (await res.json()) as {
-        routes?: Array<{
-          distance?: number;
-          geometry?: { type?: string; coordinates?: Array<[number, number]> };
-        }>;
-      };
-      const route = json.routes?.[0];
-      const meters = Number(route?.distance);
-      if (Number.isFinite(meters) && meters > 0) {
-        const coords = Array.isArray(route?.geometry?.coordinates)
-          ? route!.geometry!.coordinates!.filter(
-              (c): c is [number, number] =>
-                Array.isArray(c) && Number.isFinite(c[0]) && Number.isFinite(c[1])
-            )
-          : [];
-        const result: RoadRouteResult = {
-          distanceKm: Math.round((meters / 1000) * 10) / 10,
-          geometry: coords.length > 1 ? { type: 'LineString', coordinates: coords } : null,
-          source: 'osrm',
-          quotaExceeded,
-        };
-        routeCache.set(key, result);
-        return result;
-      }
-    }
-  } catch {
-    // fall through
-  }
-
   routeCache.set(key, fallback);
   return fallback;
 }
@@ -727,73 +749,15 @@ export interface ReverseGeocodeResult {
   quotaExceeded?: boolean;
 }
 
-const reverseCache = new Map<string, ReverseGeocodeResult>();
+const reverseCache = new BoundedTtlCache<ReverseGeocodeResult>(200, 15 * 60_000);
 
 export async function reverseGeocodePune(point: GeoPoint): Promise<ReverseGeocodeResult> {
   // 5 decimal places (~1.1 meter precision) so live GPS location never blurs nearby lanes
   const key = `${point.lat.toFixed(5)},${point.lng.toFixed(5)}`;
-  if (reverseCache.has(key)) return reverseCache.get(key)!;
+  const cached = reverseCache.get(key);
+  if (cached) return cached;
 
-  let quotaExceeded = false;
-  const googleKey = getGoogleMapsKey();
-
-  // 1. Google Reverse Geocoding API for exact premise/street/locality precision
-  if (googleKey) {
-    try {
-      const url = new URL('https://maps.googleapis.com/maps/api/geocode/json');
-      url.searchParams.set('latlng', `${point.lat},${point.lng}`);
-      url.searchParams.set('result_type', 'street_address|route|premise|sublocality|neighborhood');
-      url.searchParams.set('key', googleKey);
-      const res = await fetch(url, { signal: AbortSignal.timeout(2600) });
-      if (res.status === 429) {
-        quotaExceeded = true;
-      } else if (res.ok) {
-        const data = (await res.json()) as {
-          status?: string;
-          results?: Array<{
-            formatted_address?: string;
-            address_components?: Array<{ long_name?: string; types?: string[] }>;
-          }>;
-        };
-        if (data.status === 'OVER_QUERY_LIMIT' || data.status === 'OVER_DAILY_LIMIT') {
-          quotaExceeded = true;
-        }
-        const top = data.results?.[0];
-        if (top) {
-          const comps = top.address_components ?? [];
-          const premise =
-            comps.find((c) => c.types?.includes('premise'))?.long_name ||
-            comps.find((c) => c.types?.includes('point_of_interest'))?.long_name;
-          const route = comps.find((c) => c.types?.includes('route'))?.long_name;
-          const sub2 = comps.find((c) => c.types?.includes('sublocality_level_2'))?.long_name;
-          const sub1 =
-            comps.find((c) => c.types?.includes('sublocality_level_1'))?.long_name ||
-            comps.find((c) => c.types?.includes('neighborhood'))?.long_name ||
-            comps.find((c) => c.types?.includes('locality'))?.long_name;
-          const lead = [premise, route, sub2].filter(Boolean).slice(0, 2).join(', ');
-          const streetLabel =
-            lead && sub1 && !lead.toLowerCase().includes(sub1.toLowerCase())
-              ? `${lead}, ${sub1}`
-              : lead ||
-                top.formatted_address?.split(',').slice(0, 2).join(', ') ||
-                sub1 ||
-                `${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}`;
-          const result: ReverseGeocodeResult = {
-            streetLabel,
-            areaLabel: sub1 || streetLabel,
-            source: 'google',
-            quotaExceeded,
-          };
-          reverseCache.set(key, result);
-          return result;
-        }
-      }
-    } catch {
-      // Fall through to Nominatim
-    }
-  }
-
-  // 2. Nominatim street-level reverse geocoding (zoom 18 + full addressdetails)
+  // 1. Free Nominatim street-level reverse geocoding FIRST (zoom 18 + full addressdetails)
   try {
     const url = new URL('https://nominatim.openstreetmap.org/reverse');
     url.searchParams.set('format', 'jsonv2');
@@ -849,13 +813,72 @@ export async function reverseGeocodePune(point: GeoPoint): Promise<ReverseGeocod
         streetLabel,
         areaLabel: area || streetLabel,
         source: 'nominatim',
-        quotaExceeded,
       };
       reverseCache.set(key, result);
       return result;
     }
   } catch {
-    // Fall through to exact coordinates
+    // Fall through to budget-guarded Google Reverse Geocoding Essentials
+  }
+
+  // 2. Budget-guarded Google Reverse Geocoding Essentials fallback (only when Nominatim fails)
+  let quotaExceeded = false;
+  const googleKey = getGoogleMapsKey();
+  if (googleKey && consumeGoogleFreeTierSlot('geocoding_essentials')) {
+    try {
+      const url = new URL('https://maps.googleapis.com/maps/api/geocode/json');
+      url.searchParams.set('latlng', `${point.lat},${point.lng}`);
+      url.searchParams.set('result_type', 'street_address|route|premise|sublocality|neighborhood');
+      url.searchParams.set('key', googleKey);
+      const res = await fetch(url, { signal: AbortSignal.timeout(2600) });
+      if (res.status === 429 || res.status === 403) {
+        quotaExceeded = true;
+        haltGoogleFreeTierBucket('geocoding_essentials');
+      } else if (res.ok) {
+        const data = (await res.json()) as {
+          status?: string;
+          results?: Array<{
+            formatted_address?: string;
+            address_components?: Array<{ long_name?: string; types?: string[] }>;
+          }>;
+        };
+        if (data.status === 'OVER_QUERY_LIMIT' || data.status === 'OVER_DAILY_LIMIT') {
+          quotaExceeded = true;
+          haltGoogleFreeTierBucket('geocoding_essentials');
+        }
+        const top = data.results?.[0];
+        if (top) {
+          const comps = top.address_components ?? [];
+          const premise =
+            comps.find((c) => c.types?.includes('premise'))?.long_name ||
+            comps.find((c) => c.types?.includes('point_of_interest'))?.long_name;
+          const route = comps.find((c) => c.types?.includes('route'))?.long_name;
+          const sub2 = comps.find((c) => c.types?.includes('sublocality_level_2'))?.long_name;
+          const sub1 =
+            comps.find((c) => c.types?.includes('sublocality_level_1'))?.long_name ||
+            comps.find((c) => c.types?.includes('neighborhood'))?.long_name ||
+            comps.find((c) => c.types?.includes('locality'))?.long_name;
+          const lead = [premise, route, sub2].filter(Boolean).slice(0, 2).join(', ');
+          const streetLabel =
+            lead && sub1 && !lead.toLowerCase().includes(sub1.toLowerCase())
+              ? `${lead}, ${sub1}`
+              : lead ||
+                top.formatted_address?.split(',').slice(0, 2).join(', ') ||
+                sub1 ||
+                `${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}`;
+          const result: ReverseGeocodeResult = {
+            streetLabel,
+            areaLabel: sub1 || streetLabel,
+            source: 'google',
+            quotaExceeded,
+          };
+          reverseCache.set(key, result);
+          return result;
+        }
+      }
+    } catch {
+      // Fall through to exact coordinates
+    }
   }
 
   const fallback: ReverseGeocodeResult = {

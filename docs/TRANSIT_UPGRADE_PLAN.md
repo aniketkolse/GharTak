@@ -702,3 +702,23 @@ Functional checks performed in the same session:
 - The Vite bundle is a single ~1.31 MB chunk. `react-leaflet` pushed it past the 500 kB warning threshold; code-splitting the MAP surface is the obvious follow-up and is not required by any milestone.
 - `src/data/transitOffline.ts` was not created. Offline behaviour is the existing PWA shell cache plus the server-side fallbacks in §5; a client-side transit snapshot would be dead code until the app has an offline query path to feed it.
 - Firebase rules are **not** deployed (C2 still open: the app reads `galvanic-portal-hpjks` while the CLI targets `gen-lang-client-0332828614`).
+
+---
+
+## 8. Rebuild Validation (Multimodal RAPTOR + GTFS Timetable)
+
+Validated at fixed weekday `2026-12-10 09:30 IST` via `npm run bench:plan` (`server/data/bench-planner.json`). All 10 Pune OD pairs produced ranked door-to-door journeys with egress strictly `<= 1.2 km` (24 m – 534 m):
+
+| # | OD Pair | Top Journey Lines | Board | Transfer | Alight | Min | Fare | Xfer | Walk (m) | Egress (m) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Hinjawadi Phase 1 → Swargate | PINK Metro → PURPLE Metro | Hinjawadi Phase I | District Court | Swargate | 66 | ₹64 | 1 | 705 | 40 |
+| 2 | Wakad Chowk → Kothrud | Bus 43 → Bus 86 | Sai Sayaji Hotel | Hotel V Wine | Vanaj Corner | 74 | ₹40 | 1 | 1326 | 24 |
+| 3 | Baner → Kharadi | Bus 333 → Bus 235 | 63 Avenue Society | Pune Station Moledina Stand | It Tower | 95 | ₹70 | 1 | 494 | 140 |
+| 4 | Pimple Saudagar → Pune Station | Bus 324 → Bus 148A | Vishvashanti Colony Pk Chowk | Nashik Phata Pul | Alankar Talkies | 63 | ₹40 | 1 | 415 | 203 |
+| 5 | Vanaz → Ramwadi | AQUA Metro | Vanaz | - | Ramwadi | 41 | ₹30 | 0 | 170 | 120 |
+| 6 | Katraj → Shivajinagar | Bus 103 → PURPLE Metro | Katraj | Swargate | Shivajinagar | 40 | ₹40 | 1 | 352 | 59 |
+| 7 | Hadapsar → Hinjawadi Phase 1 | Bus METRO SHUTTLE 17 → PINK Metro | Magarpatta Dawakhana | Shivaji Nagar Civil Court Metro Station | Hinjawadi Phase I | 103 | ₹79 | 1 | 1471 | 534 |
+| 8 | Aundh → Camp Pune | Bus 115 → Bus 203 | Bodygate | Ambedkar Bhavan | Bombay Garage | 58 | ₹30 | 1 | 1123 | 210 |
+| 9 | PCMC → Swargate | PURPLE Metro | PCMC Bhavan | - | Swargate | 42 | ₹30 | 0 | 11 | 40 |
+| 10 | Kothrud → Viman Nagar | AQUA Metro → Bus 166 | Vanaz | Yerwada | Kailas Market | 55 | ₹35 | 1 | 968 | 351 |
+

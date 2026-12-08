@@ -1,0 +1,271 @@
+{
+  "schemaVersion": "3.0.0",
+  "generatedAtIso": "2026-12-08T13:24:10.982Z",
+  "links": [
+    {
+      "appStationId": "maan",
+      "gtfsStopId": "maan",
+      "line": "pink"
+    },
+    {
+      "appStationId": "maan-midc-circle",
+      "gtfsStopId": "maan_midc_circle",
+      "line": "pink"
+    },
+    {
+      "appStationId": "maan-bus-depot",
+      "gtfsStopId": "maan_bus_depot",
+      "line": "pink"
+    },
+    {
+      "appStationId": "hinjawadi-ph2-circle2",
+      "gtfsStopId": "hinjawadi_ph2_circle2",
+      "line": "pink"
+    },
+    {
+      "appStationId": "hinjawadi-ph2",
+      "gtfsStopId": "hinjawadi_ph2_circle1",
+      "line": "pink"
+    },
+    {
+      "appStationId": "padmabhushan-chowk",
+      "gtfsStopId": "padmabhushan_chowk",
+      "line": "pink"
+    },
+    {
+      "appStationId": "shivaji-chowk-hinjawadi",
+      "gtfsStopId": "shivaji_chowk_hinjawadi",
+      "line": "pink"
+    },
+    {
+      "appStationId": "hinjawadi-ph1",
+      "gtfsStopId": "hinjawadi_ph1",
+      "line": "pink"
+    },
+    {
+      "appStationId": "wakad-chowk",
+      "gtfsStopId": "wakad_chowk",
+      "line": "pink"
+    },
+    {
+      "appStationId": "balewadi-stadium",
+      "gtfsStopId": "mahalunge_sports_complex",
+      "line": "pink"
+    },
+    {
+      "appStationId": "mitcon-balewadi",
+      "gtfsStopId": "mitcon_balewadi",
+      "line": "pink"
+    },
+    {
+      "appStationId": "rk-laxman-museum",
+      "gtfsStopId": "rk_laxman_museum",
+      "line": "pink"
+    },
+    {
+      "appStationId": "balewadi-high-street",
+      "gtfsStopId": null,
+      "line": "pink"
+    },
+    {
+      "appStationId": "balewadi-phata",
+      "gtfsStopId": null,
+      "line": "pink"
+    },
+    {
+      "appStationId": "baner-gaon",
+      "gtfsStopId": null,
+      "line": "pink"
+    },
+    {
+      "appStationId": "baner-pashan-link-road",
+      "gtfsStopId": null,
+      "line": "pink"
+    },
+    {
+      "appStationId": "aundh",
+      "gtfsStopId": "aundh",
+      "line": "pink"
+    },
+    {
+      "appStationId": "sakal-nagar",
+      "gtfsStopId": "sakal_nagar",
+      "line": "pink"
+    },
+    {
+      "appStationId": "pune-university",
+      "gtfsStopId": "sppu",
+      "line": "pink"
+    },
+    {
+      "appStationId": "bhosalenagar-rbi",
+      "gtfsStopId": null,
+      "line": "pink"
+    },
+    {
+      "appStationId": "agriculture-college",
+      "gtfsStopId": "agriculture_college",
+      "line": "pink"
+    },
+    {
+      "appStationId": "shivajinagar",
+      "gtfsStopId": null,
+      "line": "pink"
+    },
+    {
+      "appStationId": "district-court",
+      "gtfsStopId": "district_court:pink",
+      "line": "pink"
+    },
+    {
+      "appStationId": "pcmc",
+      "gtfsStopId": "pcmc",
+      "line": "purple"
+    },
+    {
+      "appStationId": "sant-tukaram-nagar",
+      "gtfsStopId": "sant_tukaram_nagar",
+      "line": "purple"
+    },
+    {
+      "appStationId": "bhosari-nashik-phata",
+      "gtfsStopId": "nashik_phata",
+      "line": "purple"
+    },
+    {
+      "appStationId": "kasarwadi",
+      "gtfsStopId": "kasarwadi",
+      "line": "purple"
+    },
+    {
+      "appStationId": "phugewadi",
+      "gtfsStopId": "phugewadi",
+      "line": "purple"
+    },
+    {
+      "appStationId": "dapodi",
+      "gtfsStopId": "dapodi",
+      "line": "purple"
+    },
+    {
+      "appStationId": "bopodi",
+      "gtfsStopId": "bopodi",
+      "line": "purple"
+    },
+    {
+      "appStationId": "khadki",
+      "gtfsStopId": "khadki",
+      "line": "purple"
+    },
+    {
+      "appStationId": "range-hill",
+      "gtfsStopId": null,
+      "line": "purple"
+    },
+    {
+      "appStationId": "shivajinagar",
+      "gtfsStopId": "shivajinagar",
+      "line": "purple"
+    },
+    {
+      "appStationId": "district-court",
+      "gtfsStopId": "district_court:purple",
+      "line": "purple"
+    },
+    {
+      "appStationId": "kasba-peth",
+      "gtfsStopId": "kasba_peth",
+      "line": "purple"
+    },
+    {
+      "appStationId": "mahatma-phule-mandai",
+      "gtfsStopId": "mandai",
+      "line": "purple"
+    },
+    {
+      "appStationId": "swargate",
+      "gtfsStopId": "swargate",
+      "line": "purple"
+    },
+    {
+      "appStationId": "vanaz",
+      "gtfsStopId": "vanaz",
+      "line": "aqua"
+    },
+    {
+      "appStationId": "anand-nagar",
+      "gtfsStopId": "anand_nagar",
+      "line": "aqua"
+    },
+    {
+      "appStationId": "ideal-colony",
+      "gtfsStopId": "paud_phata",
+      "line": "aqua"
+    },
+    {
+      "appStationId": "nal-stop",
+      "gtfsStopId": "sndt_college",
+      "line": "aqua"
+    },
+    {
+      "appStationId": "garware-college",
+      "gtfsStopId": "garware_college",
+      "line": "aqua"
+    },
+    {
+      "appStationId": "deccan-gymkhana",
+      "gtfsStopId": "deccan_gymkhana",
+      "line": "aqua"
+    },
+    {
+      "appStationId": "chhatrapati-sambhaji-udyan",
+      "gtfsStopId": "sambhaji_udyan",
+      "line": "aqua"
+    },
+    {
+      "appStationId": "pmc",
+      "gtfsStopId": "pmc_bhavan",
+      "line": "aqua"
+    },
+    {
+      "appStationId": "district-court",
+      "gtfsStopId": "district_court:aqua",
+      "line": "aqua"
+    },
+    {
+      "appStationId": "mangalwar-peth-rto",
+      "gtfsStopId": "mangalwar_peth",
+      "line": "aqua"
+    },
+    {
+      "appStationId": "pune-railway-station",
+      "gtfsStopId": "pune_railway_station",
+      "line": "aqua"
+    },
+    {
+      "appStationId": "ruby-hall-clinic",
+      "gtfsStopId": "ruby_hall_clinic",
+      "line": "aqua"
+    },
+    {
+      "appStationId": "bund-garden",
+      "gtfsStopId": "bund_garden",
+      "line": "aqua"
+    },
+    {
+      "appStationId": "yerawada",
+      "gtfsStopId": "yerwada",
+      "line": "aqua"
+    },
+    {
+      "appStationId": "kalyani-nagar",
+      "gtfsStopId": "kalyani_nagar",
+      "line": "aqua"
+    },
+    {
+      "appStationId": "ramwadi",
+      "gtfsStopId": "ramwadi",
+      "line": "aqua"
+    }
+  ]
+}

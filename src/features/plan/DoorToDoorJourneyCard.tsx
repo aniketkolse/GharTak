@@ -17,6 +17,7 @@ import type { DoorToDoorPlan, MetroLineId } from '../../types/doorToDoor';
 import type { I18nStrings, Lang } from '../../data/i18n';
 import { speakWithGeminiTts } from '../../lib/audio';
 import { formatDistance } from '../../lib/distance';
+import { JourneyList } from '../../components/JourneyList';
 
 interface DoorToDoorJourneyCardProps {
   plan: DoorToDoorPlan;
@@ -48,6 +49,7 @@ export function DoorToDoorJourneyCard({
   onViewOnMap,
 }: DoorToDoorJourneyCardProps) {
   const [speaking, setSpeaking] = useState(false);
+  const [selectedJourneyIdx, setSelectedJourneyIdx] = useState(0);
 
   if (plan.status !== 'ok') {
     return (
@@ -118,6 +120,17 @@ export function DoorToDoorJourneyCard({
           <span>{t.d2dViewOnMapBtn}</span>
         </button>
       </div>
+
+      {plan.journeys && plan.journeys.length > 0 && (
+        <JourneyList
+          journeys={plan.journeys}
+          warnings={plan.planWarnings}
+          selectedIndex={selectedJourneyIdx}
+          onSelect={setSelectedJourneyIdx}
+          onViewOnMap={() => onViewOnMap(plan)}
+          lang={lang}
+        />
+      )}
 
       {/* Direct Trip Notice when <= 2.5 km */}
       {plan.skipMetro && plan.skipMetroReason && (
@@ -322,11 +335,18 @@ export function DoorToDoorJourneyCard({
                           <span className="px-2.5 py-0.5 rounded-[var(--radius-buttons)] bg-[var(--color-magenta-pop)] text-[var(--color-pure-white)] text-xs font-extrabold">
                             Bus {bus.routeNumber}
                           </span>
-                          {bus.isMetroFeeder && (
-                            <span className="text-[11px] font-bold gt-text-pink">
-                              {t.pmpmlFeederBadge}
-                            </span>
-                          )}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {bus.source === 'google_transit' && (
+                              <span className="px-2 py-0.5 rounded-[var(--radius-buttons)] bg-[var(--blue-soft)] text-[var(--blue)] border border-[var(--blue-border-soft)] text-[10.5px] font-extrabold">
+                                {t.googleTransitBadge}
+                              </span>
+                            )}
+                            {bus.isMetroFeeder && (
+                              <span className="text-[11px] font-bold gt-text-pink">
+                                {t.pmpmlFeederBadge}
+                              </span>
+                            )}
+                          </div>
                         </div>
                         <p className="text-xs font-semibold gt-text-primary m-0 break-words">
                           {bus.boardingStopName} → <strong>{bus.dropStopName}</strong>

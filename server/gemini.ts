@@ -2130,6 +2130,7 @@ export async function handleChatPlan(params: {
   luggageCount?: number;
   extraHelp?: boolean;
   nightMode?: boolean;
+  preference?: 'fastest' | 'fewest-transfers' | 'least-walking';
   activeAlerts: LiveReportRecord[];
   onStage?: (stage: { pct: number; step: PlanProgressStep }) => void;
 }): Promise<{
@@ -2284,6 +2285,7 @@ If the user wants directions, invite them to share any Pune locality, shop, town
     originText: extractedOrigin,
     userCoords: params.userCoords,
     luggageCount: extractedLuggage,
+    preference: params.preference,
     activeAlerts: exitAlerts,
   });
 
@@ -2296,7 +2298,14 @@ If the user wants directions, invite them to share any Pune locality, shop, town
     firstMile: structuredPlan.firstMile
       ? {
           ...structuredPlan.firstMile,
-          buses: structuredPlan.firstMile.buses.map((b) => ({ ...b, walkGeometry: undefined })),
+          routeGeometry: undefined,
+          walkGeometry: undefined,
+          buses: structuredPlan.firstMile.buses.map((b) => ({
+            ...b,
+            walkGeometry: undefined,
+            boardingWalkGeometry: undefined,
+            busRouteGeometry: undefined,
+          })),
         }
       : undefined,
     pmpmlOption: {
@@ -2304,8 +2313,14 @@ If the user wants directions, invite them to share any Pune locality, shop, town
       matches: structuredPlan.pmpmlOption.matches.map((m) => ({
         ...m,
         walkGeometry: undefined,
+        boardingWalkGeometry: undefined,
+        busRouteGeometry: undefined,
       })),
     },
+    journeys: structuredPlan.journeys?.map((j) => ({
+      ...j,
+      legs: j.legs.map((leg) => ({ ...leg, geometry: undefined })),
+    })),
   };
 
   const synthesisInstruction = `You are GharTak, Pune's multimodal Metro + PMPML + Auto transit assistant.

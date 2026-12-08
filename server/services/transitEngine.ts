@@ -18,6 +18,13 @@ import {
   nowISTParts,
 } from './ist';
 import { geocodePune, haversineKm, roadRoute, type GeoPoint } from './geo';
+import {
+  loadGtfsBusData,
+  loadGtfsMetroData,
+  resolveBusRouteIdsByNumber,
+  type GtfsBusDataset,
+  type GtfsBusRoute,
+} from './gtfsData';
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -104,12 +111,16 @@ export interface MetroScheduleResponse {
 }
 
 export interface PmpmlRoute {
+  routeId?: string;
   routeNumber: string;
   displayName: string;
+  direction?: 'UP' | 'DOWN';
+  headsign?: string;
   kind: 'metro-feeder' | 'city';
   origin: string;
   destination: string;
   viaStops: string[];
+  stops?: Array<{ id: string; name: string; lat: number; lng: number }>;
   connectedStationIds: string[];
   boardingPoint: string | null;
   frequency: string;
@@ -125,6 +136,7 @@ export interface PmpmlSearchResponse {
     originText: string | null;
     destinationText: string | null;
     busNumber: string | null;
+    routeId?: string | null;
   };
   matches: PmpmlRoute[];
   fallbackUsed: boolean;
@@ -771,6 +783,7 @@ export interface PmpmlSearchParams {
   originText?: string | null;
   destinationText?: string | null;
   busNumber?: string | null;
+  routeId?: string | null;
   lang?: Lang;
 }
 
@@ -790,17 +803,58 @@ function textMatches(haystack: string, needle: string): boolean {
   return h.includes(n) || n.includes(h);
 }
 
+function formatMinToHhMm(totalMinutes: number): string {
+  const mins = ((Math.round(totalMinutes) % 1440) + 1440) % 1440;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+function gtfsRouteToPmpmlRoute(route: GtfsBusRoute, gtfsBus: GtfsBusDataset): PmpmlRoute {
+  const stops = route.stopIds
+    .map((sid) => gtfsBus.stops[sid])
+    .filter((s): s is NonNullable<typeof s> => Boolean(s))
+    .map((s) => ({ id: s.id, name: s.name, lat: s.lat, lng: s.lng }));
+  const firstStop = stops[0]?.name ?? route.longName;
+  const lastStop = stops[stops.length - 1]?.name ?? route.headsign ?? route.longName;
+  const viaStops = stops.slice(1, Math.max(1, stops.length - 1)).map((s) => s.name);
+  const deps = route.departuresMin;
+  const firstDep = deps.length > 0 ? formatMinToHhMm(deps[0]) : '06:00';
+  const lastDep = deps.length > 0 ? formatMinToHhMm(deps[deps.length - 1]) : '22:00';
+
+  return {
+    routeId: route.routeId,
+    routeNumber: route.routeNumber,
+    displayName: `${route.routeNumber} (${route.direction}) — ${firstStop} → ${lastStop}`,
+    direction: route.direction,
+    headsign: route.headsign || lastStop,
+    kind: route.isMetroFeeder ? 'metro-feeder' : 'city',
+    origin: firstStop,
+    destination: lastStop,
+    viaStops,
+    stops,
+    connectedStationIds: [],
+    boardingPoint: firstStop,
+    frequency: `Every ~${route.frequencyMin} min (PMPML GTFS)`,
+    tripsPerDay: deps.length || null,
+    operatingWindow: { first: firstDep, last: lastDep },
+    source: 'gtfs',
+    sourceRef: `gtfs:route:${route.routeId}`,
+  };
+}
+
 export function findPmpmlBuses(params: PmpmlSearchParams): EngineResult<PmpmlSearchResponse> {
   const stationId = params.stationId?.trim() || null;
   const originText = params.originText?.trim() || null;
   const destinationText = params.destinationText?.trim() || null;
   const busNumber = params.busNumber?.trim() || null;
+  const routeId = params.routeId?.trim() || null;
 
-  if (!stationId && !originText && !destinationText && !busNumber) {
+  if (!stationId && !originText && !destinationText && !busNumber && !routeId) {
     return {
       ok: false,
       code: 'BAD_REQUEST',
-      error: 'Provide at least one of stationId, originText, destinationText or busNumber.',
+      error: 'Provide at least one of stationId, originText, destinationText, busNumber or routeId.',
     };
   }
 
@@ -808,8 +862,27 @@ export function findPmpmlBuses(params: PmpmlSearchParams): EngineResult<PmpmlSea
     return { ok: false, code: 'NOT_FOUND', error: `Unknown station "${stationId}".` };
   }
 
+  const gtfsBus = loadGtfsBusData();
+
+  // Explicit GTFS routeId lookup
+  if (routeId) {
+    const exact = gtfsBus.routesById[routeId];
+    if (!exact) {
+      return { ok: false, code: 'NOT_FOUND', error: `Unknown GTFS routeId "${routeId}".` };
+    }
+    return {
+      ok: true,
+      data: {
+        query: { stationId, originText, destinationText, busNumber, routeId },
+        matches: [gtfsRouteToPmpmlRoute(exact, gtfsBus)],
+        fallbackUsed: false,
+        generatedAtIso: new Date().toISOString(),
+      },
+    };
+  }
+
   const routes = getPmpmlRoutes();
-  let matches = routes.filter((route) => {
+  let curatedMatches = routes.filter((route) => {
     if (stationId && !route.connectedStationIds.includes(stationId)) return false;
     if (busNumber && normalizeRouteNumber(route.routeNumber) !== normalizeRouteNumber(busNumber)) return false;
     if (originText) {
@@ -817,14 +890,52 @@ export function findPmpmlBuses(params: PmpmlSearchParams): EngineResult<PmpmlSea
       if (!textMatches(haystack, originText)) return false;
     }
     if (destinationText) {
-      // A shuttle is useful in either direction, so match origin, destination
-      // and every via-stop. "Wakad → Pimple Gurav" must find MS-53/MS-54 whose
-      // *origin* is Pimple Gurav.
       const haystack = [route.origin, route.destination, ...route.viaStops].join(' ');
       if (!textMatches(haystack, destinationText)) return false;
     }
     return true;
   });
+
+  // Resolve GTFS bus routes when busNumber is given (returns UP & DOWN from routeNumberIndex!)
+  const gtfsMatches: PmpmlRoute[] = [];
+  if (busNumber) {
+    const gtfsIds = resolveBusRouteIdsByNumber(busNumber);
+    for (const rid of gtfsIds) {
+      const r = gtfsBus.routesById[rid];
+      if (!r) continue;
+      const converted = gtfsRouteToPmpmlRoute(r, gtfsBus);
+      if (originText) {
+        const haystack = [converted.origin, converted.destination, ...converted.viaStops].join(' ');
+        if (!textMatches(haystack, originText)) continue;
+      }
+      if (destinationText) {
+        const haystack = [converted.origin, converted.destination, ...converted.viaStops].join(' ');
+        if (!textMatches(haystack, destinationText)) continue;
+      }
+      gtfsMatches.push(converted);
+    }
+  } else if (!stationId && (originText || destinationText) && curatedMatches.length === 0) {
+    // Allow searching full GTFS bus catalog by origin/destination stop names when curated feeders have 0 hits
+    for (const r of Object.values(gtfsBus.routesById)) {
+      const stopNames = r.stopIds.map((sid) => gtfsBus.stops[sid]?.name ?? '').join(' ');
+      const haystack = `${r.routeNumber} ${r.longName} ${r.headsign} ${stopNames}`;
+      if (originText && !textMatches(haystack, originText)) continue;
+      if (destinationText && !textMatches(haystack, destinationText)) continue;
+      gtfsMatches.push(gtfsRouteToPmpmlRoute(r, gtfsBus));
+      if (gtfsMatches.length >= 16) break;
+    }
+  }
+
+  // Merge: prefer curated MS-* feeders first for station/shuttle queries, plus all GTFS UP/DOWN matches
+  let matches: PmpmlRoute[] = [];
+  if (busNumber && gtfsMatches.length > 0) {
+    // Include GTFS UP/DOWN matches AND any distinct curated MS-* shuttle (e.g. "bus 53" -> MS-53)
+    const gtfsNums = new Set(gtfsMatches.map((m) => m.routeNumber.toUpperCase()));
+    const extraCurated = curatedMatches.filter((c) => !gtfsNums.has(c.routeNumber.toUpperCase()));
+    matches = [...extraCurated, ...gtfsMatches];
+  } else {
+    matches = curatedMatches.length > 0 ? curatedMatches : gtfsMatches;
+  }
 
   let fallbackUsed = false;
   if (matches.length === 0 && stationId) {
@@ -834,13 +945,15 @@ export function findPmpmlBuses(params: PmpmlSearchParams): EngineResult<PmpmlSea
 
   matches.sort((a, b) => {
     if (a.kind !== b.kind) return a.kind === 'metro-feeder' ? -1 : 1;
-    return a.routeNumber.localeCompare(b.routeNumber, 'en', { numeric: true });
+    const numCmp = a.routeNumber.localeCompare(b.routeNumber, 'en', { numeric: true });
+    if (numCmp !== 0) return numCmp;
+    return (a.direction ?? '').localeCompare(b.direction ?? '');
   });
 
   return {
     ok: true,
     data: {
-      query: { stationId, originText, destinationText, busNumber },
+      query: { stationId, originText, destinationText, busNumber, routeId },
       matches,
       fallbackUsed,
       generatedAtIso: new Date().toISOString(),
@@ -1060,6 +1173,7 @@ export interface MapLinePayload {
 
 export function getMapPayload(): { lines: MapLinePayload[]; generatedAtIso: string } {
   const network = getNetwork();
+  const gtfsMetro = loadGtfsMetroData();
   return {
     lines: network.lines.map((line) => {
       const stations = line.membership
@@ -1080,10 +1194,16 @@ export function getMapPayload(): { lines: MapLinePayload[]; generatedAtIso: stri
             facilitiesVerified: station.facilitiesVerified,
           };
         });
+      const gtfsShapesForLine = gtfsMetro.routes
+        .filter((r) => r.lineId === line.id && Array.isArray(r.shape) && r.shape.length >= 2)
+        .sort((a, b) => b.shape.length - a.shape.length);
+      const bestGtfsShape = gtfsShapesForLine[0]?.shape;
       const corridorPath =
-        Array.isArray(line.corridorPath) && line.corridorPath.length >= 2
-          ? line.corridorPath.map(([lat, lng]) => ({ lat, lng }))
-          : stations.map((s) => ({ lat: s.lat, lng: s.lng }));
+        bestGtfsShape && bestGtfsShape.length >= 2
+          ? bestGtfsShape.map(([lat, lng]) => ({ lat, lng }))
+          : Array.isArray(line.corridorPath) && line.corridorPath.length >= 2
+            ? line.corridorPath.map(([lat, lng]) => ({ lat, lng }))
+            : stations.map((s) => ({ lat: s.lat, lng: s.lng }));
       return {
         id: line.id,
         name: line.name,

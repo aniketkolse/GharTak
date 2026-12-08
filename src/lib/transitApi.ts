@@ -136,6 +136,11 @@ export interface LivePmpmlBus {
   nextStopCoords?: LatLng;
   destinationName: string;
   fixEpochSec?: number;
+  rawLat?: number;
+  rawLng?: number;
+  projectedMeters?: number;
+  isStationary?: boolean;
+  serverNowMs?: number;
   source: 'reclaim_live' | 'gtfs_schedule_realtime';
   updatedAtIso: string;
 }
@@ -147,6 +152,7 @@ export interface LivePmpmlResponse {
   vehicles: LivePmpmlBus[];
   buses: LivePmpmlBus[];
   updatedAtIso: string;
+  serverNowMs?: number;
 }
 
 export interface PmpmlRouteDetail {

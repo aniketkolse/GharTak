@@ -285,6 +285,20 @@ test('planDoorToDoorTrip: Karve Nagar -> Garware College groups all direct PMPML
     'Daytime plan should not include overnight RATRANI night buses'
   );
 
+  const directOnly = plan.directBusOption.directItineraries ?? [];
+  assert.ok(directOnly.length >= 1, 'Expected dedicated directItineraries list');
+  assert.equal(
+    directOnly.every((it) => it.kind === 'direct'),
+    true,
+    'directItineraries must contain ONLY direct single-bus routes'
+  );
+  const transferOnly = plan.directBusOption.transferItineraries ?? [];
+  assert.equal(
+    transferOnly.every((it) => it.kind === 'one_transfer'),
+    true,
+    'transferItineraries must contain ONLY 1-transfer switch bus routes'
+  );
+
   // Strict <=350m walk-only rule: Karve Nagar -> Vanaz Metro (>350m) must NOT be walkOnly,
   // while Garware College Metro -> Garware College (<=350m) MUST be walkOnly.
   assert.ok(plan.firstMile);
@@ -299,6 +313,87 @@ test('planDoorToDoorTrip: Karve Nagar -> Garware College groups all direct PMPML
   assert.equal(
     plan.directAutoWalkOption.auto.approxMaxInr,
     plan.directAutoWalkOption.auto.finalFareInr + 20
+  );
+});
+
+test('planDoorToDoorTrip: Karve Nagar -> Fergusson College returns ONLY Bus 77 to Vanaz Metro and excludes Deccan Gymkhana terminators from Direct Buses', async () => {
+  const plan = await planDoorToDoorTrip({
+    destinationQuery: 'Fergusson College',
+    destinationCoords: { lat: 18.5229, lng: 73.8414 }, // Fergusson College / FC Road
+    userCoords: { lat: 18.4904, lng: 73.8115 }, // Karve Nagar (Vanaz Metro catchment)
+    currentTimeIST: new Date('2026-12-05T09:00:00Z'),
+  });
+
+  assert.equal(plan.status, 'ok');
+  assert.equal(plan.skipMetro, false);
+  assert.ok(plan.metroLeg);
+  assert.equal(plan.metroLeg.boardingStation.id, 'vanaz');
+
+  // 1. Metro Step 1 (Karve Nagar -> Vanaz): ONLY direct bus 77!
+  assert.ok(plan.firstMile);
+  const firstMileRouteNums = plan.firstMile.buses.map((b) => b.routeNumber);
+  assert.deepEqual(
+    firstMileRouteNums,
+    ['77'],
+    `Expected ONLY Bus 77 directly from Karve Nagar to Vanaz Metro, got: ${firstMileRouteNums.join(', ')}`
+  );
+  // Road-snapped GTFS shape geometry for Bus 77 (not a 2-point straight line!)
+  const bus77Geom = plan.firstMile.buses[0]?.busRouteGeometry ?? [];
+  assert.ok(
+    bus77Geom.length >= 4,
+    `Expected road-snapped GTFS shape (>=4 points) for Bus 77, got ${bus77Geom.length}`
+  );
+
+  // 2. Direct Bus sub-tab (Karve Nagar -> Fergusson College): strictly FC Road direct buses, NO Deccan Gymkhana terminators!
+  assert.ok(plan.directBusOption);
+  const directItins = plan.directBusOption.directItineraries ?? [];
+  assert.ok(directItins.length >= 1, 'Expected direct buses to Fergusson College');
+  const allDirectNums = directItins.flatMap((it) => it.allRouteNumbers ?? [it.legs[0]?.routeNumber ?? '']);
+  for (const expectedFcBus of ['83', '85', '91', '98', '104', '107', '281', '282']) {
+    assert.ok(
+      allDirectNums.includes(expectedFcBus),
+      `Expected genuine FC Road direct bus ${expectedFcBus}, got: ${allDirectNums.join(', ')}`
+    );
+  }
+  for (const wrongDeccanBus of ['84', '84A', 'K7', 'METRO SHUTTLE 2']) {
+    assert.equal(
+      allDirectNums.includes(wrongDeccanBus),
+      false,
+      `Deccan Gymkhana terminator ${wrongDeccanBus} must NOT appear in Fergusson College direct buses`
+    );
+  }
+  // Road-snapped GTFS geometry on Direct Bus leg
+  const directBusGeom = directItins[0]?.legs[0]?.routeGeometry ?? [];
+  assert.ok(
+    directBusGeom.length >= 4,
+    `Expected road-snapped GTFS shape (>=4 points) for Direct Bus, got ${directBusGeom.length}`
+  );
+
+  // 3. Switch Bus sub-tab has cleanly separated 1-transfer options with road-snapped shapes
+  const switchItins = plan.directBusOption.transferItineraries ?? [];
+  assert.ok(switchItins.length >= 1, 'Expected verified 1-transfer Switch Bus options');
+  assert.equal(switchItins[0].kind, 'one_transfer');
+  assert.equal(switchItins[0].legs.length, 2);
+  assert.ok((switchItins[0].legs[0].routeGeometry?.length ?? 0) >= 3);
+  assert.ok((switchItins[0].legs[1].routeGeometry?.length ?? 0) >= 3);
+});
+
+test('planDoorToDoorTrip: Metro tab populates noDirectBusNote when no direct bus reaches a Metro station', async () => {
+  // Sus-Pashan interior pocket (non-walkable first mile with zero direct PMPML buses to Balewadi Stadium Metro)
+  const plan = await planDoorToDoorTrip({
+    destinationQuery: 'Pune Railway Station',
+    userCoords: { lat: 18.5455, lng: 73.752 },
+    currentTimeIST: new Date('2026-12-05T09:00:00Z'),
+  });
+
+  assert.equal(plan.status, 'ok');
+  assert.equal(plan.skipMetro, false);
+  assert.ok(plan.firstMile);
+  assert.equal(plan.firstMile.walkOnly, false);
+  assert.equal(plan.firstMile.buses.length, 0);
+  assert.ok(
+    plan.firstMile.noDirectBusNote && plan.firstMile.noDirectBusNote.length > 0,
+    'Expected explicit noDirectBusNote when zero direct buses reach the Metro station'
   );
 });
 
@@ -352,3 +447,22 @@ test('getLivePmpmlBuses: filters all Pune corridors within padded viewport bound
     );
   }
 });
+
+test('planDoorToDoorTrip: populates ranked RAPTOR journeys with legs, fare, and geometry (§13.2)', async () => {
+  const plan = await planDoorToDoorTrip({
+    originText: 'Hinjawadi Phase 1',
+    destinationQuery: 'Swargate',
+    currentTimeIST: new Date('2026-12-10T09:30:00+05:30'),
+  });
+
+  assert.equal(plan.status, 'ok');
+  assert.ok(Array.isArray(plan.journeys) && plan.journeys.length >= 1, 'Expected >= 1 RAPTOR journey');
+  const top = plan.journeys[0];
+  assert.ok(top.legs.length >= 1, 'Expected at least 1 leg in top journey');
+  assert.ok(top.totalMinutes > 0, 'Expected positive totalMinutes');
+  assert.ok(top.fareInr >= 0, 'Expected non-negative fareInr');
+  for (const leg of top.legs) {
+    assert.ok(Array.isArray(leg.geometry) && leg.geometry.length >= 2, `Expected >=2 geometry points on ${leg.mode} leg`);
+  }
+});
+

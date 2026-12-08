@@ -19,6 +19,7 @@ import {
   setDoc,
   updateDoc,
   deleteDoc,
+  getDoc,
   getDocFromServer,
   serverTimestamp,
   Timestamp,
@@ -76,8 +77,16 @@ export function handleFirestoreError(
   operationType: OperationType,
   path: string | null
 ): never {
+  const rawMessage = error instanceof Error ? error.message : String(error);
+  const lowerMsg = rawMessage.toLowerCase();
+  const isQuotaExceeded =
+    lowerMsg.includes('resource-exhausted') ||
+    lowerMsg.includes('quota exceeded') ||
+    lowerMsg.includes('quota_exceeded');
   const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
+    error: isQuotaExceeded
+      ? 'Free daily Firestore quota reached — resets automatically at midnight Pacific time. Offline schedules and local transit routing remain available.'
+      : rawMessage,
     authInfo: {
       userId: auth.currentUser?.uid ?? null,
       email: auth.currentUser?.email ?? null,
@@ -211,7 +220,7 @@ export function subscribeToLiveReports(
   const q = query(
     collection(db, path),
     where('isPublic', '==', true),
-    limit(40)
+    limit(25)
   );
 
   return onSnapshot(
@@ -265,7 +274,7 @@ export function subscribeToOfficialReplies(
   onUpdate: (replies: OfficialReplyItem[]) => void
 ): Unsubscribe {
   const path = 'replies';
-  const q = query(collection(db, path), where('isPublic', '==', true), limit(25));
+  const q = query(collection(db, path), where('isPublic', '==', true), limit(15));
   return onSnapshot(
     q,
     (snapshot) => {
@@ -296,6 +305,11 @@ export function subscribeToOfficialReplies(
   );
 }
 
+let lastReportWriteMs = 0;
+let lastConfirmWriteMs = 0;
+const REPORT_WRITE_COOLDOWN_MS = 15_000;
+const CONFIRM_WRITE_COOLDOWN_MS = 3_000;
+
 export async function createFirestoreReport(input: {
   stationId: string;
   stationName: string;
@@ -311,8 +325,12 @@ export async function createFirestoreReport(input: {
   if (!user || !user.emailVerified) {
     throw new Error('Sign in with Google to save reports directly to Firestore.');
   }
+  const nowMs = Date.now();
+  if (nowMs - lastReportWriteMs < REPORT_WRITE_COOLDOWN_MS) {
+    throw new Error('Please wait a few seconds before submitting another live report.');
+  }
 
-  const reportId = `rep_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const reportId = `rep_${nowMs}_${Math.random().toString(36).slice(2, 8)}`;
   const safeStationId = STATION_ID_REGEX.test(input.stationId)
     ? input.stationId
     : 'hinjawadi-ph1';
@@ -331,7 +349,7 @@ export async function createFirestoreReport(input: {
     lat: Math.min(19.5, Math.max(18.0, Number(input.lat) || 18.5922)),
     lng: Math.min(74.5, Math.max(73.0, Number(input.lng) || 73.7512)),
     createdAt: serverTimestamp(),
-    expiresAt: Timestamp.fromMillis(Date.now() + 30 * 60 * 1000),
+    expiresAt: Timestamp.fromMillis(nowMs + 30 * 60 * 1000),
   };
 
   if (typeof input.waitMinutes === 'number' && input.waitMinutes > 0) {
@@ -340,6 +358,7 @@ export async function createFirestoreReport(input: {
 
   try {
     await setDoc(doc(db, 'reports', reportId), payload);
+    lastReportWriteMs = Date.now();
     return reportId;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, docPath);
@@ -357,6 +376,10 @@ export async function confirmFirestoreReport(
   if (!VALID_ID_REGEX.test(reportId)) {
     throw new Error('Invalid report ID.');
   }
+  const nowMs = Date.now();
+  if (nowMs - lastConfirmWriteMs < CONFIRM_WRITE_COOLDOWN_MS) {
+    return;
+  }
 
   const docPath = `reports/${reportId}`;
   try {
@@ -364,6 +387,7 @@ export async function confirmFirestoreReport(
       confirmations: Math.min(500, currentConfirmations + 1),
       updatedAt: serverTimestamp(),
     });
+    lastConfirmWriteMs = Date.now();
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, docPath);
   }
@@ -484,7 +508,7 @@ export async function lookupOfficialAllowlist(
   const emailKey = encodeEmailKey(email);
   const path = `official_allowlist/${emailKey}`;
   try {
-    const snap = await getDocFromServer(doc(db, 'official_allowlist', emailKey));
+    const snap = await getDoc(doc(db, 'official_allowlist', emailKey));
     if (!snap.exists()) return null;
     const d = snap.data();
     return {

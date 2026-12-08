@@ -1,10 +1,16 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { getISTParts, haversineKm, type LatLng } from './doorToDoorEngine';
+import {
+  calculatePmpmlStageFare,
+  loadGtfsBusData,
+  resolveBusRouteIdsByNumber,
+  type GtfsBusRoute,
+  type GtfsBusStop,
+} from './gtfsData';
 import {
   normalizeVerifiedPmpmlRouteNumber,
   type PmpmlServiceCategory,
 } from '../data/pmpml_official_catalog';
+import { registerLiveVehicleLookup } from './journeyPlanner';
 
 export interface LivePmpmlBus {
   id: string;
@@ -32,8 +38,33 @@ export interface LivePmpmlBus {
   fareMaxInr: number;
   frequencyMin: number;
   fixEpochSec?: number;
+  rawLat?: number;
+  rawLng?: number;
+  projectedMeters?: number;
+  isStationary?: boolean;
+  serverNowMs?: number;
+  shapeProgressMeters?: number;
+  crossTrackMeters?: number;
   source: 'reclaim_live' | 'gtfs_schedule_realtime';
   updatedAtIso: string;
+}
+
+export interface LiveVehicleShapeSnap {
+  routeId: string;
+  nextStopId: string;
+  nextStopName: string;
+  nextStopCoords?: LatLng;
+  headsign: string;
+  etaNextStopSec: number;
+  progressMeters: number;
+  crossTrackMeters: number;
+  nextStopIndex: number;
+}
+
+export interface LiveBoardingEstimate {
+  departSec: number;
+  etaSec: number;
+  vehicleId: string;
 }
 
 export interface PmpmlRouteDetail {
@@ -53,27 +84,8 @@ export interface PmpmlRouteDetail {
   shape: [number, number][];
 }
 
-interface CompiledGtfsStop {
-  id: string;
-  name: string;
-  lat: number;
-  lng: number;
-}
-
-interface CompiledGtfsRoute {
-  routeId: string;
-  routeNumber: string;
-  longName: string;
-  headsign: string;
-  direction: 'UP' | 'DOWN';
-  isMetroFeeder: boolean;
-  frequencyMin: number;
-  durationMin: number;
-  departuresMin: number[];
-  stopIds: string[];
-  stopOffsetsMin: number[];
-  shape: [number, number][];
-}
+type CompiledGtfsStop = GtfsBusStop;
+type CompiledGtfsRoute = GtfsBusRoute;
 
 interface CompiledGtfsData {
   generatedAt: string;
@@ -95,7 +107,13 @@ let cachedLiveFetch: {
   fetchedAtMs: number;
   buses: LivePmpmlBus[];
   source: 'reclaim_live' | 'gtfs_schedule_realtime';
+  feedTimestampSec?: number;
 } | null = null;
+let inFlightLiveFetch: Promise<{
+  buses: LivePmpmlBus[];
+  source: 'reclaim_live' | 'gtfs_schedule_realtime';
+  fetchedAtMs: number;
+}> | null = null;
 
 interface PrevBusTelemetry {
   lat: number;
@@ -103,29 +121,449 @@ interface PrevBusTelemetry {
   fixEpochSec: number;
   bearingDeg: number;
   speedKmh: number;
+  isStationary: boolean;
   lastMovedAtMs: number;
 }
 const prevLiveBusTelemetry = new Map<string, PrevBusTelemetry>();
+const loggedUnmatchedRouteIds = new Set<string>();
+
+interface RouteShapeIndex {
+  routeId: string;
+  shape: [number, number][];
+  cumDistM: number[];
+  totalDistM: number;
+  stopProgressM: number[];
+  stopIndexById: Map<string, number>;
+}
+
+const routeShapeIndexCache = new Map<string, RouteShapeIndex | null>();
+const COS_PUNE_LAT = Math.cos((18.52 * Math.PI) / 180);
+const METERS_PER_DEG_LAT = 111_320;
+const METERS_PER_DEG_LNG = 111_320 * COS_PUNE_LAT;
+const DEFAULT_FALLBACK_SPEED_KMH = 18;
+const MAX_SHAPE_SNAP_CROSSTRACK_M = 500;
+
+function segmentMeters(aLat: number, aLng: number, bLat: number, bLng: number): number {
+  const dy = (bLat - aLat) * METERS_PER_DEG_LAT;
+  const dx = (bLng - aLng) * METERS_PER_DEG_LNG;
+  return Math.hypot(dx, dy);
+}
+
+function projectPointOntoPolyline(
+  shape: [number, number][],
+  cumDistM: number[],
+  lat: number,
+  lng: number
+): { progressM: number; crossTrackM: number } {
+  if (shape.length === 0) return { progressM: 0, crossTrackM: Infinity };
+  if (shape.length === 1) {
+    return {
+      progressM: 0,
+      crossTrackM: segmentMeters(lat, lng, shape[0][0], shape[0][1]),
+    };
+  }
+
+  let bestDistSq = Infinity;
+  let bestProgressM = 0;
+
+  for (let i = 0; i < shape.length - 1; i += 1) {
+    const [aLat, aLng] = shape[i];
+    const [bLat, bLng] = shape[i + 1];
+    const abX = (bLng - aLng) * METERS_PER_DEG_LNG;
+    const abY = (bLat - aLat) * METERS_PER_DEG_LAT;
+    const apX = (lng - aLng) * METERS_PER_DEG_LNG;
+    const apY = (lat - aLat) * METERS_PER_DEG_LAT;
+    const abLenSq = abX * abX + abY * abY;
+    const t = abLenSq > 1e-6 ? Math.max(0, Math.min(1, (apX * abX + apY * abY) / abLenSq)) : 0;
+    const projX = abX * t;
+    const projY = abY * t;
+    const dx = apX - projX;
+    const dy = apY - projY;
+    const distSq = dx * dx + dy * dy;
+    if (distSq < bestDistSq) {
+      bestDistSq = distSq;
+      const segLen = Math.sqrt(abLenSq);
+      bestProgressM = cumDistM[i] + segLen * t;
+    }
+  }
+
+  return { progressM: bestProgressM, crossTrackM: Math.sqrt(bestDistSq) };
+}
+
+function getRouteShapeIndex(routeId: string): RouteShapeIndex | null {
+  if (routeShapeIndexCache.has(routeId)) {
+    return routeShapeIndexCache.get(routeId) ?? null;
+  }
+  const gtfs = loadCompiledGtfs();
+  const route = gtfs?.routesById[routeId];
+  if (!gtfs || !route) {
+    routeShapeIndexCache.set(routeId, null);
+    return null;
+  }
+
+  const shape: [number, number][] =
+    route.shape.length >= 2
+      ? route.shape
+      : route.stopIds
+          .map((sid) => gtfs.stops[sid])
+          .filter((s): s is CompiledGtfsStop => Boolean(s))
+          .map((s) => [s.lat, s.lng] as [number, number]);
+
+  if (shape.length < 2) {
+    routeShapeIndexCache.set(routeId, null);
+    return null;
+  }
+
+  const cumDistM: number[] = [0];
+  for (let i = 1; i < shape.length; i += 1) {
+    cumDistM.push(cumDistM[i - 1] + segmentMeters(shape[i - 1][0], shape[i - 1][1], shape[i][0], shape[i][1]));
+  }
+  const totalDistM = cumDistM[cumDistM.length - 1] ?? 0;
+
+  const stopProgressM: number[] = [];
+  const stopIndexById = new Map<string, number>();
+  let lastProg = 0;
+  for (let i = 0; i < route.stopIds.length; i += 1) {
+    const sid = route.stopIds[i];
+    if (!stopIndexById.has(sid)) stopIndexById.set(sid, i);
+    const st = gtfs.stops[sid];
+    if (!st) {
+      stopProgressM.push(lastProg);
+      continue;
+    }
+    const { progressM } = projectPointOntoPolyline(shape, cumDistM, st.lat, st.lng);
+    const monotonic = progressM >= lastProg ? progressM : lastProg;
+    stopProgressM.push(monotonic);
+    lastProg = monotonic;
+  }
+
+  const index: RouteShapeIndex = {
+    routeId,
+    shape,
+    cumDistM,
+    totalDistM,
+    stopProgressM,
+    stopIndexById,
+  };
+  routeShapeIndexCache.set(routeId, index);
+  return index;
+}
 
 /**
- * Official Pune PMPML 11-stage unified distance fare matrix (Non-AC, Regular & AC/e-Bus uniform pricing):
- *   0–5 km: ₹10 | 5.1–10 km: ₹20 | 10.1–15 km: ₹30 | 15.1–20 km: ₹40 | 20.1–25 km: ₹50
- *   25.1–30 km: ₹60 | 30.1–40 km: ₹70 | 40.1–50 km: ₹80 | 50.1–60 km: ₹90 | 60.1–70 km: ₹100 | 70+ km: ₹120
+ * Samples `(lat, lng, bearingDeg)` along a GTFS polyline at an exact cumulative distance `progressM`.
  */
-export function calculatePmpmlStageFare(distanceKm: number, _isAc = false): number {
-  const km = Math.max(0.1, Number.isFinite(distanceKm) ? distanceKm : 2);
-  if (km <= 5) return 10;
-  if (km <= 10) return 20;
-  if (km <= 15) return 30;
-  if (km <= 20) return 40;
-  if (km <= 25) return 50;
-  if (km <= 30) return 60;
-  if (km <= 40) return 70;
-  if (km <= 50) return 80;
-  if (km <= 60) return 90;
-  if (km <= 70) return 100;
-  return 120;
+export function samplePolylineAtProgressM(
+  shape: [number, number][],
+  cumDistM: number[],
+  progressM: number
+): { lat: number; lng: number; bearingDeg: number } {
+  if (shape.length === 0) return { lat: 18.5204, lng: 73.8567, bearingDeg: 0 };
+  if (shape.length === 1) return { lat: shape[0][0], lng: shape[0][1], bearingDeg: 0 };
+
+  const totalDistM = cumDistM[cumDistM.length - 1] ?? 0;
+  const targetM = Math.max(0, Math.min(totalDistM, progressM));
+
+  let segIdx = 0;
+  for (let i = 0; i < cumDistM.length - 1; i += 1) {
+    if (cumDistM[i + 1] >= targetM) {
+      segIdx = i;
+      break;
+    }
+    segIdx = i;
+  }
+
+  const d0 = cumDistM[segIdx] ?? 0;
+  const d1 = cumDistM[segIdx + 1] ?? d0;
+  const span = d1 - d0;
+  const frac = span > 1e-3 ? Math.max(0, Math.min(1, (targetM - d0) / span)) : 0;
+
+  const [lat0, lng0] = shape[segIdx];
+  const [lat1, lng1] = shape[Math.min(shape.length - 1, segIdx + 1)];
+  const lat = lat0 + (lat1 - lat0) * frac;
+  const lng = lng0 + (lng1 - lng0) * frac;
+
+  const dLat = lat1 - lat0;
+  const dLng = (lng1 - lng0) * Math.cos((lat0 * Math.PI) / 180);
+  const bearingDeg =
+    Math.hypot(dLat, dLng) > 1e-8
+      ? Math.round(((Math.atan2(dLng, dLat) * 180) / Math.PI + 360) % 360)
+      : 0;
+
+  return {
+    lat: Math.round(lat * 100000) / 100000,
+    lng: Math.round(lng * 100000) / 100000,
+    bearingDeg,
+  };
 }
+
+export interface ProjectedBusPosition {
+  lat: number;
+  lng: number;
+  bearingDeg: number;
+  projectedMeters: number;
+  progressMeters: number;
+  crossTrackMeters: number;
+  nextStopId: string;
+  nextStopName: string;
+  nextStopCoords?: LatLng;
+  etaNextStopSec: number;
+  headsign: string;
+  nextStopIndex: number;
+}
+
+const MAX_PROJECTED_ADVANCE_METERS = 220;
+const STOP_GUARD_CLEARANCE_METERS = 15;
+
+/**
+ * Projects a raw GPS bus fix forward along its verified GTFS route road polyline to compensate
+ * for GPS beacon age (`nowMs - fixEpochSec`), while obeying signal-stop and bus-stop guards.
+ */
+export function projectBusForwardOnRoute(params: {
+  routeId: string;
+  rawLat: number;
+  rawLng: number;
+  fixEpochSec: number;
+  nowMs: number;
+  speedKmh: number;
+  isStationary: boolean;
+  rawBearingDeg: number;
+}): ProjectedBusPosition | null {
+  const {
+    routeId,
+    rawLat,
+    rawLng,
+    fixEpochSec,
+    nowMs,
+    speedKmh,
+    isStationary,
+    rawBearingDeg,
+  } = params;
+  const gtfs = loadCompiledGtfs();
+  const route = gtfs?.routesById[routeId];
+  const idx = getRouteShapeIndex(routeId);
+  if (!gtfs || !route || !idx || route.stopIds.length === 0) return null;
+
+  const { progressM, crossTrackM } = projectPointOntoPolyline(idx.shape, idx.cumDistM, rawLat, rawLng);
+  if (!Number.isFinite(progressM) || crossTrackM > MAX_SHAPE_SNAP_CROSSTRACK_M) {
+    return null;
+  }
+
+  let nextStopIndex = route.stopIds.length - 1;
+  for (let i = 0; i < idx.stopProgressM.length; i += 1) {
+    if (idx.stopProgressM[i] >= progressM + STOP_GUARD_CLEARANCE_METERS) {
+      nextStopIndex = i;
+      break;
+    }
+  }
+
+  const nextStopProgressM = idx.stopProgressM[nextStopIndex] ?? progressM;
+  const rawAgeSec = Math.max(0, nowMs / 1000 - fixEpochSec);
+
+  let projectedProgressM = progressM;
+  if (!isStationary && speedKmh >= 3 && rawAgeSec > 0) {
+    // Linear up to 15s, smoothly damped asymptotically to 25s max so offline beacons never run away
+    const effectiveAgeSec =
+      rawAgeSec <= 15 ? rawAgeSec : 15 + 10 * (1 - Math.exp(-(rawAgeSec - 15) / 10));
+    const clampedSpeedKmh = Math.min(58, Math.max(4, speedKmh));
+    const speedMps = clampedSpeedKmh / 3.6;
+    const rawAdvanceM = Math.min(MAX_PROJECTED_ADVANCE_METERS, effectiveAgeSec * speedMps);
+    // Stop Arrival Guard: hold cleanly ~15m before the upcoming stop until GPS confirms departure
+    const maxBeforeStopM = Math.max(progressM, nextStopProgressM - STOP_GUARD_CLEARANCE_METERS);
+    projectedProgressM = Math.min(progressM + rawAdvanceM, maxBeforeStopM, idx.totalDistM);
+  }
+
+  const advanceM = Math.max(0, projectedProgressM - progressM);
+  const sampled = samplePolylineAtProgressM(idx.shape, idx.cumDistM, projectedProgressM);
+
+  const nextStopId = route.stopIds[nextStopIndex];
+  const nextStopObj = gtfs.stops[nextStopId];
+  const remainingMeters = Math.max(0, nextStopProgressM - projectedProgressM);
+  const effectiveEtaSpeedKmh =
+    typeof speedKmh === 'number' && Number.isFinite(speedKmh) && speedKmh >= 4
+      ? Math.min(58, speedKmh)
+      : DEFAULT_FALLBACK_SPEED_KMH;
+  const speedMps = effectiveEtaSpeedKmh / 3.6;
+  const etaNextStopSec = Math.max(10, Math.round(remainingMeters / speedMps));
+
+  return {
+    lat: advanceM >= 1 ? sampled.lat : rawLat,
+    lng: advanceM >= 1 ? sampled.lng : rawLng,
+    bearingDeg: sampled.bearingDeg || rawBearingDeg,
+    projectedMeters: Math.round(advanceM),
+    progressMeters: Math.round(projectedProgressM),
+    crossTrackMeters: Math.round(crossTrackM),
+    nextStopId,
+    nextStopName: nextStopObj?.name || route.headsign,
+    nextStopCoords: nextStopObj ? { lat: nextStopObj.lat, lng: nextStopObj.lng } : undefined,
+    etaNextStopSec,
+    headsign: route.headsign || route.longName,
+    nextStopIndex,
+  };
+}
+
+/**
+ * Projects a cached live bus snapshot forward to `nowMs` from its raw GPS beacon without compounding drift.
+ */
+export function projectCachedBusToNow(bus: LivePmpmlBus, nowMs: number = Date.now()): LivePmpmlBus {
+  if (bus.source !== 'reclaim_live') {
+    return { ...bus, serverNowMs: nowMs };
+  }
+
+  const rawLat = bus.rawLat ?? bus.lat;
+  const rawLng = bus.rawLng ?? bus.lng;
+  const fixEpochSec = bus.fixEpochSec ?? Math.floor(nowMs / 1000);
+  const isStationary = Boolean(bus.isStationary) || bus.speedKmh < 3;
+
+  const projected = projectBusForwardOnRoute({
+    routeId: bus.routeId,
+    rawLat,
+    rawLng,
+    fixEpochSec,
+    nowMs,
+    speedKmh: bus.speedKmh,
+    isStationary,
+    rawBearingDeg: bus.bearingDeg,
+  });
+
+  if (!projected) {
+    return {
+      ...bus,
+      rawLat,
+      rawLng,
+      projectedMeters: 0,
+      isStationary,
+      serverNowMs: nowMs,
+    };
+  }
+
+  return {
+    ...bus,
+    lat: projected.lat,
+    lng: projected.lng,
+    rawLat,
+    rawLng,
+    bearingDeg: projected.bearingDeg,
+    headsign: projected.headsign || bus.headsign,
+    nextStopName: projected.nextStopName,
+    nextStopCoords: projected.nextStopCoords ?? bus.nextStopCoords,
+    etaNextStopSec: projected.etaNextStopSec,
+    shapeProgressMeters: projected.progressMeters,
+    crossTrackMeters: projected.crossTrackMeters,
+    projectedMeters: projected.projectedMeters,
+    isStationary,
+    serverNowMs: nowMs,
+    updatedAtIso: new Date(nowMs).toISOString(),
+  };
+}
+
+/**
+ * Projects a live vehicle GPS coordinate onto its GTFS route shape, identifies
+ * the next stop along the shape, and computes ETA using observed speed (or 18 km/h fallback) (§11.3).
+ */
+export function snapVehicleToRouteShape(
+  routeId: string,
+  lat: number,
+  lng: number,
+  observedSpeedKmh?: number
+): LiveVehicleShapeSnap | null {
+  const gtfs = loadCompiledGtfs();
+  const route = gtfs?.routesById[routeId];
+  const idx = getRouteShapeIndex(routeId);
+  if (!gtfs || !route || !idx || route.stopIds.length === 0) return null;
+
+  const { progressM, crossTrackM } = projectPointOntoPolyline(idx.shape, idx.cumDistM, lat, lng);
+  if (!Number.isFinite(progressM) || crossTrackM > MAX_SHAPE_SNAP_CROSSTRACK_M) {
+    return null;
+  }
+
+  let nextStopIndex = route.stopIds.length - 1;
+  for (let i = 0; i < idx.stopProgressM.length; i += 1) {
+    if (idx.stopProgressM[i] >= progressM + 15) {
+      nextStopIndex = i;
+      break;
+    }
+  }
+
+  const nextStopId = route.stopIds[nextStopIndex];
+  const nextStopObj = gtfs.stops[nextStopId];
+  const remainingMeters = Math.max(0, (idx.stopProgressM[nextStopIndex] ?? progressM) - progressM);
+  const effectiveSpeedKmh =
+    typeof observedSpeedKmh === 'number' && Number.isFinite(observedSpeedKmh) && observedSpeedKmh >= 4
+      ? Math.min(58, observedSpeedKmh)
+      : DEFAULT_FALLBACK_SPEED_KMH;
+  const speedMps = effectiveSpeedKmh / 3.6;
+  const etaNextStopSec = Math.max(15, Math.round(remainingMeters / speedMps));
+
+  return {
+    routeId,
+    nextStopId,
+    nextStopName: nextStopObj?.name || route.headsign,
+    nextStopCoords: nextStopObj ? { lat: nextStopObj.lat, lng: nextStopObj.lng } : undefined,
+    headsign: route.headsign || route.longName,
+    etaNextStopSec,
+    progressMeters: Math.round(progressM),
+    crossTrackMeters: Math.round(crossTrackM),
+    nextStopIndex,
+  };
+}
+
+/**
+ * Live vehicle boarding ETA lookup for the RAPTOR planner (§11.4–11.5).
+ * Only consults genuinely matched `reclaim_live` vehicles (never synthetic ones)
+ * and only returns an estimate when within `2 * frequencyMin` minutes.
+ */
+export function getLiveBoardingEstimate(
+  routeId: string,
+  boardStopId: string,
+  nowSec: number,
+  frequencyMin: number,
+  nowMs: number = Date.now()
+): LiveBoardingEstimate | null {
+  if (!cachedLiveFetch || cachedLiveFetch.source !== 'reclaim_live') return null;
+  if (nowMs - cachedLiveFetch.fetchedAtMs > 120_000) return null;
+
+  const idx = getRouteShapeIndex(routeId);
+  if (!idx) return null;
+  const stopIdx = idx.stopIndexById.get(boardStopId);
+  if (stopIdx === undefined) return null;
+  const stopProgressM = idx.stopProgressM[stopIdx];
+  if (!Number.isFinite(stopProgressM)) return null;
+
+  const maxEtaSec = Math.max(60, frequencyMin * 2 * 60);
+  let best: LiveBoardingEstimate | null = null;
+
+  for (const rawBus of cachedLiveFetch.buses) {
+    if (rawBus.source !== 'reclaim_live') continue;
+    if (rawBus.routeId !== routeId) continue;
+
+    const bus = projectCachedBusToNow(rawBus, nowMs);
+    let vehProgressM = bus.shapeProgressMeters;
+    let crossTrackM = bus.crossTrackMeters;
+    if (vehProgressM === undefined || crossTrackM === undefined) {
+      const proj = projectPointOntoPolyline(idx.shape, idx.cumDistM, bus.lat, bus.lng);
+      vehProgressM = proj.progressM;
+      crossTrackM = proj.crossTrackM;
+    }
+    if (crossTrackM > MAX_SHAPE_SNAP_CROSSTRACK_M) continue;
+    if (vehProgressM > stopProgressM + 40) continue;
+
+    const remainingM = Math.max(0, stopProgressM - vehProgressM);
+    const speedKmh = bus.speedKmh >= 4 ? Math.min(58, bus.speedKmh) : DEFAULT_FALLBACK_SPEED_KMH;
+    const etaSec = Math.max(15, Math.round(remainingM / (speedKmh / 3.6)));
+    if (etaSec > maxEtaSec) continue;
+
+    const departSec = nowSec + etaSec;
+    if (!best || departSec < best.departSec) {
+      best = { departSec, etaSec, vehicleId: bus.id };
+    }
+  }
+
+  return best;
+}
+
+registerLiveVehicleLookup(getLiveBoardingEstimate);
+
+export { calculatePmpmlStageFare };
 
 function hashString(input: string): number {
   let h = 2166136261;
@@ -134,17 +572,6 @@ function hashString(input: string): number {
     h = Math.imul(h, 16777619);
   }
   return h >>> 0;
-}
-
-function parseFrequencyMin(freqText?: string, fallbackSeed = 15): number {
-  if (freqText) {
-    const match = freqText.match(/(\d{1,2})/);
-    if (match) {
-      const n = Number(match[1]);
-      if (Number.isFinite(n) && n >= 6 && n <= 45) return n;
-    }
-  }
-  return 12 + (fallbackSeed % 11);
 }
 
 const RING_CORRIDOR_ANCHORS: Record<string, Array<{ id: string; name: string; lat: number; lng: number }>> = {
@@ -251,95 +678,23 @@ function registerRingCorridorsIntoGtfs(
 
 function loadCompiledGtfs(): CompiledGtfsData | null {
   if (cachedCompiled) return cachedCompiled;
-  const candidates = [
-    path.resolve(process.cwd(), 'server', 'data', 'pmpml_gtfs_compiled.json'),
-    path.resolve(process.cwd(), 'data', 'pmpml_gtfs_compiled.json'),
-  ];
-  const filePath = candidates.find((p) => fs.existsSync(p));
-  if (filePath) {
-    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as CompiledGtfsData;
-    registerRingCorridorsIntoGtfs(parsed.stops, parsed.routesById);
-    parsed.routesCount = Object.keys(parsed.routesById).length;
-    parsed.stopsCount = Object.keys(parsed.stops).length;
-    cachedCompiled = parsed;
-    return cachedCompiled;
-  }
-
-  // Fallback: build in-memory timetable from pmpml_gtfs_index.json (preserving official routeId when present)
-  const indexCandidates = [
-    path.resolve(process.cwd(), 'server', 'data', 'pmpml_gtfs_index.json'),
-    path.resolve(process.cwd(), 'data', 'pmpml_gtfs_index.json'),
-  ];
-  const indexPath = indexCandidates.find((p) => fs.existsSync(p));
-  if (!indexPath) return null;
-
-  const rawIndex = JSON.parse(fs.readFileSync(indexPath, 'utf-8')) as {
-    syncedAtIso?: string;
-    stops: Record<string, CompiledGtfsStop>;
-    routes: Array<{
-      routeId?: string;
-      routeNumber: string;
-      routeName: string;
-      isMetroFeeder?: boolean;
-      frequencyText?: string;
-      stopIds: string[];
-    }>;
-  };
-
-  const stops: Record<string, CompiledGtfsStop> = { ...rawIndex.stops };
-  const routesById: Record<string, CompiledGtfsRoute> = {};
-
-  registerRingCorridorsIntoGtfs(stops, routesById);
-
-  rawIndex.routes.forEach((r, idx) => {
-    const validStops = (r.stopIds ?? [])
-      .map((sid) => stops[sid])
-      .filter((s): s is CompiledGtfsStop => Boolean(s && Number.isFinite(s.lat) && Number.isFinite(s.lng)));
-    if (validStops.length < 2) return;
-    const routeId = r.routeId?.trim() || `${r.routeNumber}-${idx}`;
-    const shape: [number, number][] = validStops.map((s) => [s.lat, s.lng]);
-    const stopIds = validStops.map((s) => s.id);
-    const cumulativeKm: number[] = [0];
-    for (let i = 1; i < validStops.length; i += 1) {
-      cumulativeKm.push(cumulativeKm[i - 1] + haversineKm(validStops[i - 1], validStops[i]));
-    }
-    const rawKm = Math.max(2, cumulativeKm[cumulativeKm.length - 1] * 1.25);
-    const durationMin = Math.min(95, Math.max(16, Math.round((rawKm / 20) * 60)));
-    const totalRaw = Math.max(0.2, cumulativeKm[cumulativeKm.length - 1]);
-    const stopOffsetsMin = cumulativeKm.map((km) => Math.round((km / totalRaw) * durationMin * 10) / 10);
-    const freqMin = parseFrequencyMin(r.frequencyText, hashString(routeId));
-    const startOffset = hashString(routeId) % freqMin;
-    const departuresMin: number[] = [];
-    for (let m = 330 + startOffset; m <= 1380; m += freqMin) {
-      departuresMin.push(m);
-    }
-    const direction: 'UP' | 'DOWN' = /\bDOWN\b|CCW/i.test(r.routeName) ? 'DOWN' : 'UP';
-    const lastStop = validStops[validStops.length - 1];
-    routesById[routeId] = {
-      routeId,
-      routeNumber: r.routeNumber,
-      longName: r.routeName,
-      headsign: lastStop?.name || r.routeName,
-      direction,
-      isMetroFeeder: Boolean(r.isMetroFeeder),
-      frequencyMin: freqMin,
-      durationMin,
-      departuresMin,
-      stopIds,
-      stopOffsetsMin,
-      shape,
+  try {
+    const busData = loadGtfsBusData();
+    const stops: Record<string, CompiledGtfsStop> = { ...busData.stops };
+    const routesById: Record<string, CompiledGtfsRoute> = { ...busData.routesById };
+    registerRingCorridorsIntoGtfs(stops, routesById);
+    cachedCompiled = {
+      generatedAt: busData.generatedAtIso,
+      source: busData.source,
+      stopsCount: Object.keys(stops).length,
+      routesCount: Object.keys(routesById).length,
+      stops,
+      routesById,
     };
-  });
-
-  cachedCompiled = {
-    generatedAt: rawIndex.syncedAtIso ?? new Date().toISOString(),
-    source: 'pmpml_gtfs_index+ring_roads',
-    stopsCount: Object.keys(stops).length,
-    routesCount: Object.keys(routesById).length,
-    stops,
-    routesById,
-  };
-  return cachedCompiled;
+    return cachedCompiled;
+  } catch {
+    return null;
+  }
 }
 
 function interpolateShapePoint(
@@ -522,6 +877,10 @@ async function fetchReclaimLiveBuses(): Promise<LivePmpmlBus[] | null> {
         // 2. Secondary: Allow explicit Chartr public direct codes prefixed with `c:` (e.g. `c:110RING`, `c:355A`)
         // 3. Drop anything else (never expose unmapped internal GTFS IDs like 1100 or 4521!)
         let route = gtfs?.routesById[rawRouteId];
+        if (!route && rawRouteId && !/^c:/i.test(rawRouteId) && !loggedUnmatchedRouteIds.has(rawRouteId)) {
+          loggedUnmatchedRouteIds.add(rawRouteId);
+          console.warn(`[pmpmlLive] unmatched live feed routeId="${rawRouteId}"`);
+        }
         const rawCandidate = route
           ? route.routeNumber
           : /^c:/i.test(rawRouteId)
@@ -575,15 +934,18 @@ async function fetchReclaimLiveBuses(): Promise<LivePmpmlBus[] | null> {
         const roundedLat = Math.round(lat * 100000) / 100000;
         const roundedLng = Math.round(lng * 100000) / 100000;
         let computedBearing = Math.round((bearing + 360) % 360);
-        let computedSpeedKmh = 20;
+        let computedSpeedKmh = 18;
+        let isStationary = false;
 
         const prevTel = prevLiveBusTelemetry.get(busId);
         if (prevTel) {
           const movedKm = haversineKm({ lat: prevTel.lat, lng: prevTel.lng }, { lat: roundedLat, lng: roundedLng });
           const dtFixSec = fixEpoch - prevTel.fixEpochSec;
-          if (movedKm >= 0.008 && dtFixSec > 0 && dtFixSec <= 180) {
+          if (movedKm >= 0.012 && dtFixSec > 0 && dtFixSec <= 180) {
             const measuredSpeed = (movedKm / dtFixSec) * 3600;
-            computedSpeedKmh = Math.max(6, Math.min(58, Math.round(measuredSpeed)));
+            const blended = prevTel.speedKmh > 2 ? prevTel.speedKmh * 0.35 + measuredSpeed * 0.65 : measuredSpeed;
+            computedSpeedKmh = Math.max(6, Math.min(58, Math.round(blended)));
+            isStationary = false;
             const dLat = roundedLat - prevTel.lat;
             const dLng = (roundedLng - prevTel.lng) * Math.cos((roundedLat * Math.PI) / 180);
             if (Math.hypot(dLat, dLng) > 1e-6 && (!bearing || bearing === 0)) {
@@ -595,12 +957,28 @@ async function fetchReclaimLiveBuses(): Promise<LivePmpmlBus[] | null> {
               fixEpochSec: fixEpoch,
               bearingDeg: computedBearing,
               speedKmh: computedSpeedKmh,
+              isStationary: false,
               lastMovedAtMs: nowMs,
             });
+          } else if (dtFixSec > 0) {
+            // New GPS beacon arrived at a newer timestamp with < 12m movement -> stopped at signal or bus bay
+            computedSpeedKmh = 0;
+            isStationary = true;
+            if (!bearing || bearing === 0) computedBearing = prevTel.bearingDeg;
+            prevLiveBusTelemetry.set(busId, {
+              lat: roundedLat,
+              lng: roundedLng,
+              fixEpochSec: fixEpoch,
+              bearingDeg: computedBearing,
+              speedKmh: 0,
+              isStationary: true,
+              lastMovedAtMs: prevTel.lastMovedAtMs,
+            });
           } else {
-            // Same GPS fix or stopped at signal: preserve recent realistic speed if fresh, decay if stale > 75s
+            // Identical cached GPS ping still present in upstream feed
             const staleSec = (nowMs - prevTel.lastMovedAtMs) / 1000;
-            computedSpeedKmh = staleSec > 75 ? 0 : prevTel.speedKmh;
+            isStationary = prevTel.isStationary || staleSec > 45;
+            computedSpeedKmh = isStationary ? 0 : prevTel.speedKmh;
             if (!bearing || bearing === 0) computedBearing = prevTel.bearingDeg;
           }
         } else {
@@ -610,8 +988,30 @@ async function fetchReclaimLiveBuses(): Promise<LivePmpmlBus[] | null> {
             fixEpochSec: fixEpoch,
             bearingDeg: computedBearing,
             speedKmh: computedSpeedKmh,
+            isStationary: false,
             lastMovedAtMs: nowMs,
           });
+        }
+
+        // Phase 5 (§11.3): snap raw GPS onto GTFS route shape for base stop metadata & ETA
+        let snappedHeadsign = headsign;
+        let shapeProgressMeters: number | undefined;
+        let crossTrackMeters: number | undefined;
+        if (route) {
+          const snap = snapVehicleToRouteShape(
+            route.routeId,
+            roundedLat,
+            roundedLng,
+            computedSpeedKmh >= 4 ? computedSpeedKmh : DEFAULT_FALLBACK_SPEED_KMH
+          );
+          if (snap) {
+            nextStopName = snap.nextStopName;
+            nextStopCoords = snap.nextStopCoords ?? nextStopCoords;
+            snappedHeadsign = snap.headsign;
+            etaNextStopSec = snap.etaNextStopSec;
+            shapeProgressMeters = snap.progressMeters;
+            crossTrackMeters = snap.crossTrackMeters;
+          }
         }
 
         // If bearing is still 0 and we know nextStopCoords, infer heading toward next stop
@@ -629,10 +1029,12 @@ async function fetchReclaimLiveBuses(): Promise<LivePmpmlBus[] | null> {
           routeId: route?.routeId || rawRouteId,
           routeNumber: displayNumber,
           routeName,
-          headsign,
+          headsign: snappedHeadsign,
           direction: route?.direction ?? 'UP',
           lat: roundedLat,
           lng: roundedLng,
+          rawLat: roundedLat,
+          rawLng: roundedLng,
           bearingDeg: computedBearing,
           isAc,
           isMetroFeeder:
@@ -648,10 +1050,14 @@ async function fetchReclaimLiveBuses(): Promise<LivePmpmlBus[] | null> {
           nextStopCoords,
           etaNextStopSec,
           speedKmh: computedSpeedKmh,
+          isStationary,
+          projectedMeters: 0,
           fareMinInr: isAc ? 15 : 10,
           fareMaxInr: calculatePmpmlStageFare(routeDistKm, isAc),
           frequencyMin: route?.frequencyMin ?? 20,
           fixEpochSec: fixEpoch,
+          shapeProgressMeters,
+          crossTrackMeters,
           source: 'reclaim_live',
           updatedAtIso,
         });
@@ -675,55 +1081,92 @@ export interface MapViewportBounds {
   east: number;
 }
 
+export async function refreshLivePmpmlCacheIfNeeded(
+  nowMs: number = Date.now()
+): Promise<{
+  buses: LivePmpmlBus[];
+  source: 'reclaim_live' | 'gtfs_schedule_realtime';
+  fetchedAtMs: number;
+}> {
+  const isStale =
+    !cachedLiveFetch ||
+    (cachedLiveFetch.source === 'reclaim_live'
+      ? nowMs - cachedLiveFetch.fetchedAtMs >= 1_500
+      : nowMs - cachedLiveFetch.fetchedAtMs >= 20_000);
+
+  if (!isStale && cachedLiveFetch) {
+    return cachedLiveFetch;
+  }
+
+  if (inFlightLiveFetch) {
+    return inFlightLiveFetch;
+  }
+
+  inFlightLiveFetch = (async () => {
+    try {
+      const live = await fetchReclaimLiveBuses();
+      const completedAtMs = Date.now();
+      if (live && live.length > 0) {
+        cachedLiveFetch = {
+          fetchedAtMs: completedAtMs,
+          buses: live,
+          source: 'reclaim_live',
+        };
+      } else {
+        cachedLiveFetch = {
+          fetchedAtMs: completedAtMs,
+          buses: synthesizeGtfsRealtimeBuses(new Date(completedAtMs)),
+          source: 'gtfs_schedule_realtime',
+        };
+      }
+      return cachedLiveFetch;
+    } finally {
+      inFlightLiveFetch = null;
+    }
+  })();
+
+  return inFlightLiveFetch;
+}
+
 export async function getLivePmpmlBuses(options: {
   center?: LatLng | null;
   bounds?: MapViewportBounds | null;
   routeNumber?: string | null;
   limit?: number;
   nowMs?: number;
+  skipUpstreamFetch?: boolean;
 } = {}): Promise<{
   source: 'reclaim_live' | 'gtfs_schedule_realtime';
   updatedAtIso: string;
+  serverNowMs: number;
   totalActiveCount: number;
   buses: LivePmpmlBus[];
 }> {
   const nowMs = options.nowMs ?? Date.now();
-  const shouldAttemptReclaim =
-    options.nowMs === undefined &&
-    (!cachedLiveFetch ||
-      (cachedLiveFetch.source === 'reclaim_live'
-        ? nowMs - cachedLiveFetch.fetchedAtMs > 3_000
-        : nowMs - cachedLiveFetch.fetchedAtMs > 30_000));
 
-  if (shouldAttemptReclaim) {
-    const live = await fetchReclaimLiveBuses();
-    if (live && live.length > 0) {
-      cachedLiveFetch = {
-        fetchedAtMs: nowMs,
-        buses: live,
-        source: 'reclaim_live',
-      };
-    } else {
-      cachedLiveFetch = {
-        fetchedAtMs: nowMs,
-        buses: synthesizeGtfsRealtimeBuses(new Date(nowMs)),
-        source: 'gtfs_schedule_realtime',
-      };
-    }
-  } else if (
-    options.nowMs !== undefined ||
-    !cachedLiveFetch ||
-    cachedLiveFetch.source === 'gtfs_schedule_realtime'
-  ) {
-    // Recompute exact sub-second GTFS positions on every poll so buses glide smoothly without 8s stalls
+  if (options.nowMs !== undefined) {
     cachedLiveFetch = {
       fetchedAtMs: cachedLiveFetch?.fetchedAtMs ?? nowMs,
       buses: synthesizeGtfsRealtimeBuses(new Date(nowMs)),
       source: 'gtfs_schedule_realtime',
     };
+  } else if (!options.skipUpstreamFetch) {
+    await refreshLivePmpmlCacheIfNeeded(nowMs);
+  } else if (!cachedLiveFetch) {
+    cachedLiveFetch = {
+      fetchedAtMs: nowMs,
+      buses: synthesizeGtfsRealtimeBuses(new Date(nowMs)),
+      source: 'gtfs_schedule_realtime',
+    };
   }
 
-  let pool = cachedLiveFetch.buses;
+  const activeCache = cachedLiveFetch!;
+  // Project live GPS fixes dynamically to `nowMs` along each bus's GTFS road shape
+  let pool: LivePmpmlBus[] =
+    activeCache.source === 'reclaim_live'
+      ? activeCache.buses.map((b) => projectCachedBusToNow(b, nowMs))
+      : synthesizeGtfsRealtimeBuses(new Date(nowMs)).map((b) => ({ ...b, serverNowMs: nowMs }));
+
   if (options.routeNumber?.trim()) {
     const q = options.routeNumber.trim().toUpperCase();
     pool = pool.filter(
@@ -772,31 +1215,60 @@ export async function getLivePmpmlBuses(options: {
 
   const maxBuses = Math.max(10, Math.min(450, options.limit ?? 260));
   return {
-    source: cachedLiveFetch.source,
-    updatedAtIso: new Date(cachedLiveFetch.fetchedAtMs).toISOString(),
+    source: activeCache.source,
+    updatedAtIso: new Date(nowMs).toISOString(),
+    serverNowMs: nowMs,
     totalActiveCount: pool.length,
     buses: pool.slice(0, maxBuses),
   };
 }
 
-export function getPmpmlRouteDetail(routeIdOrNumber: string): PmpmlRouteDetail | null {
+export function getPmpmlRouteDetail(
+  routeIdOrNumber: string,
+  options?: { routeId?: string | null }
+): PmpmlRouteDetail | null {
   const gtfs = loadCompiledGtfs();
   if (!gtfs) return null;
+
+  const explicitRouteId = options?.routeId?.trim() || '';
+  if (explicitRouteId) {
+    const exact = gtfs.routesById[explicitRouteId];
+    if (!exact) return null;
+    const verified = normalizeVerifiedPmpmlRouteNumber(exact.routeNumber);
+    const catalogMeta = verified?.catalogMeta ?? null;
+    const stops = exact.stopIds
+      .map((sid) => gtfs.stops[sid])
+      .filter((s): s is CompiledGtfsStop => Boolean(s));
+    return {
+      routeId: exact.routeId,
+      routeNumber: verified?.displayNumber ?? exact.routeNumber,
+      routeName: catalogMeta ? `${catalogMeta.from} → ${catalogMeta.to}` : exact.longName,
+      headsign: exact.headsign || (catalogMeta ? catalogMeta.to : exact.longName),
+      direction: exact.direction,
+      isMetroFeeder: exact.isMetroFeeder || Boolean(catalogMeta?.isMetroFeeder),
+      serviceCategory: verified?.serviceCategory ?? 'REGULAR',
+      firstBus: catalogMeta?.firstBus,
+      lastBus: catalogMeta?.lastBus,
+      frequencyText: catalogMeta?.frequencyText,
+      frequencyMin: exact.frequencyMin,
+      durationMin: exact.durationMin,
+      stops,
+      shape: exact.shape,
+    };
+  }
+
   const clean = routeIdOrNumber.trim();
-  const normalizedTarget = normalizeVerifiedPmpmlRouteNumber(clean);
-  const byId = gtfs.routesById[clean];
+  if (!clean) return null;
+
+  // Route numbers MUST win over route IDs (§3.2): resolve via routeNumberIndex first.
+  const numberRouteIds = resolveBusRouteIdsByNumber(clean);
+  const byNumber = numberRouteIds.length > 0 ? gtfs.routesById[numberRouteIds[0]] : undefined;
   const matched =
-    byId ||
-    Object.values(gtfs.routesById).find((r) => {
-      if (r.routeNumber.toUpperCase() === clean.toUpperCase()) return true;
-      if (normalizedTarget) {
-        const rv = normalizeVerifiedPmpmlRouteNumber(r.routeNumber);
-        if (rv && rv.displayNumber.toUpperCase() === normalizedTarget.displayNumber.toUpperCase()) {
-          return true;
-        }
-      }
-      return false;
-    });
+    byNumber ||
+    Object.values(gtfs.routesById).find(
+      (r) => r.routeNumber.toUpperCase() === clean.toUpperCase()
+    ) ||
+    gtfs.routesById[clean];
   if (!matched) return null;
 
   const verified = normalizeVerifiedPmpmlRouteNumber(matched.routeNumber);

@@ -118,16 +118,42 @@ export const ActiveTripDrawer: React.FC = () => {
     plan?.recommendedTopMode ||
     (plan?.skipMetro ? 'auto_walk' : 'metro');
   const selectedDirectBusIdx = latestTripResult?.selectedDirectBusIndex ?? 0;
-  const preferredLastMile =
+  const preferredFirstMile: 'walk' | 'bus' | 'switch_bus' | 'auto' =
+    plan?.firstMile?.walkOnly || (plan?.firstMile?.distanceKm ?? 0) <= 0.35
+      ? 'walk'
+      : latestTripResult?.preferredFirstMile === 'auto'
+        ? 'auto'
+        : latestTripResult?.preferredFirstMile === 'switch_bus' &&
+            (plan?.firstMile?.transferBuses?.length ?? 0) > 0
+          ? 'switch_bus'
+          : latestTripResult?.preferredFirstMile === 'bus' &&
+              (plan?.firstMile?.buses?.length ?? 0) > 0
+            ? 'bus'
+            : (plan?.firstMile?.buses?.length ?? 0) > 0
+              ? 'bus'
+              : 'auto';
+  const recModeRaw = plan?.modeRecommendation?.recommendedMode;
+  const narrowedRecLastMile: 'walk' | 'bus' | 'auto' =
+    recModeRaw === 'walk' || recModeRaw === 'bus' || recModeRaw === 'auto'
+      ? recModeRaw
+      : (plan?.pmpmlOption?.matches?.length ?? 0) > 0
+        ? 'bus'
+        : 'auto';
+  const preferredLastMile: 'walk' | 'bus' | 'switch_bus' | 'auto' =
     plan?.lastMileWalk?.walkOnly
       ? 'walk'
-      : latestTripResult?.preferredLastMile ||
-        plan?.modeRecommendation?.recommendedMode ||
-        'auto';
+      : latestTripResult?.preferredLastMile || narrowedRecLastMile;
 
   useEffect(() => {
     setManualStepIdx(null);
-  }, [plan?.destination.name, plan?.origin.label, selectedTopMode, selectedDirectBusIdx]);
+  }, [
+    plan?.destination.name,
+    plan?.origin.label,
+    selectedTopMode,
+    selectedDirectBusIdx,
+    preferredFirstMile,
+    preferredLastMile,
+  ]);
 
   const steps = useMemo<NavStepItem[]>(() => {
     if (!plan || plan.status !== 'ok') return [];
@@ -240,11 +266,16 @@ export const ActiveTripDrawer: React.FC = () => {
     }
 
     // ── MODE C: METRO JOURNEY ──────────────────────────────────────────
-    // 1. First mile to boarding station (strict <=350m walk-only; Bus/Auto beyond 350m)
+    // 1. First mile to boarding station (strict <=350m walk-only; Bus/Switch Bus/Auto beyond 350m)
     const walkOnlyStart = Boolean(firstMile && (firstMile.walkOnly || firstMile.distanceKm <= 0.35));
     const fmAutoInr = firstMile?.estimatedAutoInr ?? 30;
     const fmAutoMin = firstMile?.estimatedAutoApproxMinInr ?? Math.max(30, fmAutoInr - 20);
     const fmAutoMax = firstMile?.estimatedAutoApproxMaxInr ?? fmAutoInr + 20;
+    const fmTopBus = firstMile?.buses?.[0] ?? null;
+    const fmTopTransfer = firstMile?.transferBuses?.[0] ?? null;
+    const useFirstMileBus = !walkOnlyStart && preferredFirstMile === 'bus' && fmTopBus !== null;
+    const useFirstMileSwitch =
+      !walkOnlyStart && preferredFirstMile === 'switch_bus' && fmTopTransfer !== null;
     list.push({
       id: 'first-mile',
       kind: 'first-mile',
@@ -254,18 +285,22 @@ export const ActiveTripDrawer: React.FC = () => {
         : `Reach ${metro.boardingStation.name} Metro`,
       subtitle: walkOnlyStart
         ? `Walk ${formatDistance(firstMile?.distanceKm ?? 0.15, { lang })} (~${firstMile?.walkMin ?? 2} min) to gate`
-        : firstMile
-          ? `${formatDistance(firstMile.distanceKm, { lang })} · ${
-              firstBuses.length > 0
-                ? 'PMPML Bus (₹10) or Fair Auto'
-                : `Fair Auto ₹${fmAutoInr} (₹${fmAutoMin}–₹${fmAutoMax})`
-            }`
-          : `Head to ${metro.boardingStation.name}`,
+        : useFirstMileBus && fmTopBus
+          ? `${formatDistance(firstMile?.distanceKm ?? 0, { lang })} · PMPML Bus ${fmTopBus.routeNumber} from ${fmTopBus.boardingStopName} (₹${fmTopBus.estimatedFareInr})`
+          : useFirstMileSwitch && fmTopTransfer && fmTopTransfer.legs[1]
+            ? `Switch Bus ${fmTopTransfer.legs[0].routeNumber} → ${fmTopTransfer.legs[1].routeNumber} via ${fmTopTransfer.transferStopName} (₹${fmTopTransfer.totalFareInr})`
+            : firstMile
+              ? `${formatDistance(firstMile.distanceKm, { lang })} · Fair Auto ₹${fmAutoInr} (Approx ₹${fmAutoMin}–₹${fmAutoMax})`
+              : `Head to ${metro.boardingStation.name}`,
       targetCoords: { lat: metro.boardingStation.lat, lng: metro.boardingStation.lng },
-      busNumbers: walkOnlyStart ? undefined : firstBuses,
-      autoFareInr: walkOnlyStart ? undefined : fmAutoInr,
-      autoApproxMinInr: walkOnlyStart ? undefined : fmAutoMin,
-      autoApproxMaxInr: walkOnlyStart ? undefined : fmAutoMax,
+      busNumbers: useFirstMileBus
+        ? firstBuses
+        : useFirstMileSwitch && fmTopTransfer
+          ? fmTopTransfer.legs.map((l) => l.routeNumber)
+          : undefined,
+      autoFareInr: !walkOnlyStart && !useFirstMileBus && !useFirstMileSwitch ? fmAutoInr : undefined,
+      autoApproxMinInr: !walkOnlyStart && !useFirstMileBus && !useFirstMileSwitch ? fmAutoMin : undefined,
+      autoApproxMaxInr: !walkOnlyStart && !useFirstMileBus && !useFirstMileSwitch ? fmAutoMax : undefined,
     });
 
     // 2. Metro ride
@@ -335,12 +370,15 @@ export const ActiveTripDrawer: React.FC = () => {
       const lastAutoInr = plan.autoOption.finalFareInr;
       const lastAutoMin = plan.autoOption.approxMinInr ?? Math.max(30, lastAutoInr - 20);
       const lastAutoMax = plan.autoOption.approxMaxInr ?? lastAutoInr + 20;
+      const topLastTransfer = plan.pmpmlOption?.transferMatches?.[0] ?? null;
       const finalSubtitle =
         preferredLastMile === 'walk' && (lastMileWalk?.distanceKm ?? plan.autoOption.distanceKm) <= 1.0
           ? `Walk ${formatDistance(lastMileWalk?.distanceKm ?? plan.autoOption.distanceKm, { lang })}`
           : preferredLastMile === 'bus' && topLastBus
             ? `Bus ${topLastBus.routeNumber} (₹${topLastBus.estimatedFareInr})`
-            : `${formatDistance(plan.autoOption.distanceKm, { lang })} · Auto ₹${lastAutoInr} (₹${lastAutoMin}–₹${lastAutoMax})`;
+            : preferredLastMile === 'switch_bus' && topLastTransfer && topLastTransfer.legs[1]
+              ? `Switch Bus ${topLastTransfer.legs[0].routeNumber} → ${topLastTransfer.legs[1].routeNumber} via ${topLastTransfer.transferStopName} (₹${topLastTransfer.totalFareInr})`
+              : `${formatDistance(plan.autoOption.distanceKm, { lang })} · Auto ₹${lastAutoInr} (₹${lastAutoMin}–₹${lastAutoMax})`;
 
       list.push({
         id: 'final',
@@ -349,7 +387,10 @@ export const ActiveTripDrawer: React.FC = () => {
         title: plan.destination.name,
         subtitle: finalSubtitle,
         targetCoords: plan.destination.coords,
-        busNumbers: allLastBuses,
+        busNumbers:
+          preferredLastMile === 'switch_bus' && topLastTransfer
+            ? topLastTransfer.legs.map((l) => l.routeNumber)
+            : allLastBuses,
         autoFareInr: lastAutoInr,
         autoApproxMinInr: lastAutoMin,
         autoApproxMaxInr: lastAutoMax,
@@ -357,7 +398,7 @@ export const ActiveTripDrawer: React.FC = () => {
     }
 
     return list;
-  }, [plan, lang, preferredLastMile, selectedTopMode, selectedDirectBusIdx]);
+  }, [plan, lang, preferredFirstMile, preferredLastMile, selectedTopMode, selectedDirectBusIdx]);
 
   // Live GPS proximity step detection
   const liveProgress = useMemo(() => {
@@ -611,6 +652,8 @@ export const ActiveTripDrawer: React.FC = () => {
                     {step.kind === 'first-mile' ? (
                       typeof step.autoFareInr === 'number' ? (
                         <CarFront className="w-3 h-3" />
+                      ) : step.busNumbers && step.busNumbers.length > 0 ? (
+                        <BusFront className="w-3 h-3" />
                       ) : (
                         <Footprints className="w-3 h-3" />
                       )

@@ -53,6 +53,7 @@ export const LiveMap: React.FC = () => {
     liveTrains,
     livePmpmlBuses,
     livePmpmlSource,
+    busClockOffsetMs,
     selectedLiveBus,
     selectedBusRoute,
     refreshLiveBuses,
@@ -95,6 +96,47 @@ export const LiveMap: React.FC = () => {
     if (!selectedLiveBus) return null;
     return livePmpmlBuses.find((b) => b.id === selectedLiveBus.id) ?? selectedLiveBus;
   }, [livePmpmlBuses, selectedLiveBus]);
+
+  const [freshnessNowMs, setFreshnessNowMs] = useState<number>(() => Date.now());
+  useEffect(() => {
+    if (!liveSelectedBus || liveSelectedBus.source !== 'reclaim_live') return;
+    setFreshnessNowMs(Date.now());
+    const id = window.setInterval(() => {
+      setFreshnessNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [liveSelectedBus?.id, liveSelectedBus?.source, liveSelectedBus?.fixEpochSec]);
+
+  const busFreshnessBadge = useMemo(() => {
+    if (!liveSelectedBus) return null;
+    if (liveSelectedBus.source !== 'reclaim_live') {
+      return {
+        label: t.busScheduleEstimate,
+        tone: 'schedule' as const,
+      };
+    }
+    const serverApproxSec = (freshnessNowMs + busClockOffsetMs) / 1000;
+    const ageSec =
+      typeof liveSelectedBus.fixEpochSec === 'number' && Number.isFinite(liveSelectedBus.fixEpochSec)
+        ? Math.max(0, Math.round(serverApproxSec - liveSelectedBus.fixEpochSec))
+        : null;
+    if (ageSec === null || ageSec <= 5) {
+      return {
+        label: t.busLiveSynced,
+        tone: 'synced' as const,
+      };
+    }
+    if (ageSec <= 25) {
+      return {
+        label: t.busLiveSecondsAgo.replace('{s}', String(ageSec)),
+        tone: 'fresh' as const,
+      };
+    }
+    return {
+      label: t.busDelayedSecondsAgo.replace('{s}', String(ageSec)),
+      tone: 'delayed' as const,
+    };
+  }, [liveSelectedBus, freshnessNowMs, busClockOffsetMs, t]);
 
   // Enforce unified All-Pune mode on mount (no sub-filters)
   useEffect(() => {
@@ -505,8 +547,10 @@ export const LiveMap: React.FC = () => {
           }}
           doorToDoorPlan={activeDoorToDoorPlan}
           selectedTopMode={latestTripResult?.preferredTopMode}
+          preferredFirstMile={latestTripResult?.preferredFirstMile}
           preferredLastMile={latestTripResult?.preferredLastMile}
           selectedDirectBusIndex={latestTripResult?.selectedDirectBusIndex ?? 0}
+          selectedJourneyIndex={latestTripResult?.selectedJourneyIndex ?? 0}
           userLocation={
             userLocation
               ? { lat: userLocation.lat, lng: userLocation.lng }
@@ -610,8 +654,16 @@ export const LiveMap: React.FC = () => {
               aria-live="polite"
               className="pointer-events-auto max-w-full inline-flex items-center gap-2 pl-2.5 pr-1.5 py-1.5 rounded-full bg-[var(--white)] border border-[var(--line)] shadow-[var(--shadow-md)]"
             >
-              <span className="w-6 h-6 rounded-full bg-[var(--muted)] text-[var(--white)] flex items-center justify-center shrink-0">
-                <Bus className="w-3.5 h-3.5" strokeWidth={2.3} />
+              <span className="w-6 h-6 rounded-[6px] bg-[var(--bus-stop-slate)] border-[1.5px] border-[var(--white)] shadow-sm flex items-center justify-center shrink-0">
+                <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" aria-hidden="true">
+                  <path
+                    fill="var(--white)"
+                    d="M6 3.5C6 2.67 8.4 2 12 2s6 .67 6 1.5V16c0 .88-.56 1.63-1.35 1.9V19.5a1 1 0 0 1-1 1h-1a1 1 0 0 1-1-1V18H10.35v1.5a1 1 0 0 1-1 1h-1a1 1 0 0 1-1-1V17.9A2 2 0 0 1 6 16V3.5Z"
+                  />
+                  <rect x="8" y="4.5" width="8" height="4.5" rx="1" fill="var(--bus-stop-slate)" />
+                  <circle cx="8.7" cy="14" r="1.2" fill="var(--bus-stop-slate)" />
+                  <circle cx="15.3" cy="14" r="1.2" fill="var(--bus-stop-slate)" />
+                </svg>
               </span>
               <span className="text-xs font-extrabold text-[var(--ink)] truncate">
                 {selectedBusStop.name}
@@ -692,9 +744,28 @@ export const LiveMap: React.FC = () => {
                                   : 'Ratrani'}
                             </span>
                           )}
-                        <span className="text-[10px] font-bold text-[var(--pink)] uppercase tracking-wide">
-                          {liveSelectedBus.source === 'reclaim_live' ? '· Live GPS' : '· Schedule'}
-                        </span>
+                        {busFreshnessBadge && (
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide gt-num ${
+                              busFreshnessBadge.tone === 'delayed'
+                                ? 'bg-[var(--orange-soft)] text-[var(--orange-ink)] border border-[var(--orange-border-soft)]'
+                                : busFreshnessBadge.tone === 'schedule'
+                                  ? 'bg-[var(--track)] text-[var(--muted)] border border-[var(--line)]'
+                                  : 'bg-[var(--green-soft)] text-[var(--green)] border border-[var(--green-border-soft)]'
+                            }`}
+                          >
+                            {busFreshnessBadge.tone !== 'schedule' && (
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  busFreshnessBadge.tone === 'delayed'
+                                    ? 'bg-[var(--orange)]'
+                                    : 'bg-[var(--green)]'
+                                }`}
+                              />
+                            )}
+                            {busFreshnessBadge.label}
+                          </span>
+                        )}
                       </div>
                       <div className="text-[11.5px] font-semibold text-[var(--ink)] truncate mt-0.5">
                         {liveSelectedBus.nextStopName

@@ -1,0 +1,759 @@
+{
+  "generatedAtIso": "2026-12-08T13:23:50.318Z",
+  "benchmarkClockIst": "2026-12-10 09:30 IST",
+  "totalPairs": 10,
+  "passedPairs": 10,
+  "failures": [],
+  "results": [
+    {
+      "id": 1,
+      "origin": "Hinjawadi Phase 1",
+      "destination": "Swargate",
+      "status": "ok",
+      "elapsedMs": 4467,
+      "journeysCount": 3,
+      "top": {
+        "lines": "PINK Metro -> PURPLE Metro",
+        "boardStop": "Hinjawadi Phase I",
+        "transferStops": "District Court",
+        "alightStop": "Swargate",
+        "totalMinutes": 66,
+        "fareInr": 64,
+        "transfers": 1,
+        "walkMeters": 705,
+        "egressMeters": 40,
+        "warnings": [
+          "Separate tickets required at District Court (Pink Line is a different operator)."
+        ],
+        "tags": [
+          "fewest-transfers"
+        ]
+      },
+      "allJourneys": [
+        {
+          "lines": "PINK Metro -> PURPLE Metro",
+          "boardStop": "Hinjawadi Phase I",
+          "transferStops": "District Court",
+          "alightStop": "Swargate",
+          "totalMinutes": 66,
+          "fareInr": 64,
+          "transfers": 1,
+          "walkMeters": 705,
+          "egressMeters": 40,
+          "warnings": [
+            "Separate tickets required at District Court (Pink Line is a different operator)."
+          ],
+          "tags": [
+            "fewest-transfers"
+          ]
+        },
+        {
+          "lines": "PINK Metro -> Bus 114 -> Bus 216",
+          "boardStop": "Hinjawadi Phase I",
+          "transferStops": "Agriculture College, Coep Hostel Shivaji Road",
+          "alightStop": "Swargate",
+          "totalMinutes": 64,
+          "fareInr": 69,
+          "transfers": 2,
+          "walkMeters": 1387,
+          "egressMeters": 70,
+          "warnings": [],
+          "tags": [
+            "fastest"
+          ]
+        },
+        {
+          "lines": "Bus 328 -> Bus 298",
+          "boardStop": "Hinjawadi Jakat Naka",
+          "transferStops": "Jagtap Dairy",
+          "alightStop": "Lakshminarayan",
+          "totalMinutes": 77,
+          "fareInr": 60,
+          "transfers": 1,
+          "walkMeters": 588,
+          "egressMeters": 253,
+          "warnings": [],
+          "tags": [
+            "least-walking"
+          ]
+        }
+      ],
+      "warnings": [
+        "Separate tickets required at District Court (Pink Line is a different operator)."
+      ]
+    },
+    {
+      "id": 2,
+      "origin": "Wakad Chowk",
+      "destination": "Kothrud",
+      "status": "ok",
+      "elapsedMs": 3673,
+      "journeysCount": 3,
+      "top": {
+        "lines": "Bus 43 -> Bus 86",
+        "boardStop": "Sai Sayaji Hotel",
+        "transferStops": "Hotel V Wine",
+        "alightStop": "Vanaj Corner",
+        "totalMinutes": 74,
+        "fareInr": 40,
+        "transfers": 1,
+        "walkMeters": 1326,
+        "egressMeters": 24,
+        "warnings": [],
+        "tags": [
+          "fastest"
+        ]
+      },
+      "allJourneys": [
+        {
+          "lines": "Bus 43 -> Bus 86",
+          "boardStop": "Sai Sayaji Hotel",
+          "transferStops": "Hotel V Wine",
+          "alightStop": "Vanaj Corner",
+          "totalMinutes": 74,
+          "fareInr": 40,
+          "transfers": 1,
+          "walkMeters": 1326,
+          "egressMeters": 24,
+          "warnings": [],
+          "tags": [
+            "fastest"
+          ]
+        },
+        {
+          "lines": "Bus 43 -> Bus 86",
+          "boardStop": "Sai Sayaji Hotel",
+          "transferStops": "Hotel V Wine",
+          "alightStop": "Pratik Nagar",
+          "totalMinutes": 77,
+          "fareInr": 40,
+          "transfers": 1,
+          "walkMeters": 1547,
+          "egressMeters": 200,
+          "warnings": [],
+          "tags": []
+        },
+        {
+          "lines": "Bus 79",
+          "boardStop": "Wakad Bridge",
+          "transferStops": "-",
+          "alightStop": "Vanaj Corner",
+          "totalMinutes": 169,
+          "fareInr": 30,
+          "transfers": 0,
+          "walkMeters": 1242,
+          "egressMeters": 44,
+          "warnings": [],
+          "tags": [
+            "fewest-transfers",
+            "least-walking"
+          ]
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "id": 3,
+      "origin": "Baner",
+      "destination": "Kharadi",
+      "status": "ok",
+      "elapsedMs": 10289,
+      "journeysCount": 3,
+      "top": {
+        "lines": "Bus 333 -> Bus 235",
+        "boardStop": "63 Avenue Society",
+        "transferStops": "Pune Station Moledina Stand",
+        "alightStop": "It Tower",
+        "totalMinutes": 95,
+        "fareInr": 70,
+        "transfers": 1,
+        "walkMeters": 494,
+        "egressMeters": 140,
+        "warnings": [
+          "Baner Gaon is currently CLOSED (scheduled to open by Jan 2027). Use Aundh instead."
+        ],
+        "tags": [
+          "fastest",
+          "fewest-transfers",
+          "least-walking"
+        ]
+      },
+      "allJourneys": [
+        {
+          "lines": "Bus 333 -> Bus 235",
+          "boardStop": "63 Avenue Society",
+          "transferStops": "Pune Station Moledina Stand",
+          "alightStop": "It Tower",
+          "totalMinutes": 95,
+          "fareInr": 70,
+          "transfers": 1,
+          "walkMeters": 494,
+          "egressMeters": 140,
+          "warnings": [
+            "Baner Gaon is currently CLOSED (scheduled to open by Jan 2027). Use Aundh instead."
+          ],
+          "tags": [
+            "fastest",
+            "fewest-transfers",
+            "least-walking"
+          ]
+        },
+        {
+          "lines": "Bus 333 -> Bus 235",
+          "boardStop": "63 Avenue Society",
+          "transferStops": "Pune Station Moledina Stand",
+          "alightStop": "Rakshak Nagar",
+          "totalMinutes": 98,
+          "fareInr": 70,
+          "transfers": 1,
+          "walkMeters": 838,
+          "egressMeters": 414,
+          "warnings": [
+            "Baner Gaon is currently CLOSED (scheduled to open by Jan 2027). Use Aundh instead."
+          ],
+          "tags": []
+        },
+        {
+          "lines": "Bus 333 -> Bus 235",
+          "boardStop": "63 Avenue Society",
+          "transferStops": "Pune Station Moledina Stand",
+          "alightStop": "Patil Vasti",
+          "totalMinutes": 99,
+          "fareInr": 70,
+          "transfers": 1,
+          "walkMeters": 656,
+          "egressMeters": 269,
+          "warnings": [
+            "Baner Gaon is currently CLOSED (scheduled to open by Jan 2027). Use Aundh instead."
+          ],
+          "tags": []
+        }
+      ],
+      "warnings": [
+        "Baner Gaon is currently CLOSED (scheduled to open by Jan 2027). Use Aundh instead."
+      ]
+    },
+    {
+      "id": 4,
+      "origin": "Pimple Saudagar",
+      "destination": "Pune Station",
+      "status": "ok",
+      "elapsedMs": 3216,
+      "journeysCount": 3,
+      "top": {
+        "lines": "Bus 324 -> Bus 148A",
+        "boardStop": "Vishvashanti Colony Pk Chowk",
+        "transferStops": "Nashik Phata Pul",
+        "alightStop": "Alankar Talkies",
+        "totalMinutes": 63,
+        "fareInr": 40,
+        "transfers": 1,
+        "walkMeters": 415,
+        "egressMeters": 203,
+        "warnings": [],
+        "tags": [
+          "fewest-transfers"
+        ]
+      },
+      "allJourneys": [
+        {
+          "lines": "Bus 324 -> Bus 148A",
+          "boardStop": "Vishvashanti Colony Pk Chowk",
+          "transferStops": "Nashik Phata Pul",
+          "alightStop": "Alankar Talkies",
+          "totalMinutes": 63,
+          "fareInr": 40,
+          "transfers": 1,
+          "walkMeters": 415,
+          "egressMeters": 203,
+          "warnings": [],
+          "tags": [
+            "fewest-transfers"
+          ]
+        },
+        {
+          "lines": "Bus 324 -> Bus 282 -> PURPLE Metro -> AQUA Metro",
+          "boardStop": "Vishvashanti Colony Pk Chowk",
+          "transferStops": "Nashik Phata Bhosari Road, Phugewadi Jakat Naka, District Court",
+          "alightStop": "Pune Railway Station",
+          "totalMinutes": 60,
+          "fareInr": 55,
+          "transfers": 3,
+          "walkMeters": 757,
+          "egressMeters": 231,
+          "warnings": [],
+          "tags": [
+            "fastest"
+          ]
+        },
+        {
+          "lines": "Bus 324 -> Bus 282 -> Bus 35 -> Bus 165",
+          "boardStop": "Vishvashanti Colony Pk Chowk",
+          "transferStops": "Nashik Phata Bhosari Road, Coep Hostel Jm Road, Ma Na Pa Dengle Pul Nadikathi",
+          "alightStop": "Pune Station Moledina Stand",
+          "totalMinutes": 66,
+          "fareInr": 60,
+          "transfers": 3,
+          "walkMeters": 413,
+          "egressMeters": 201,
+          "warnings": [],
+          "tags": [
+            "least-walking"
+          ]
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "id": 5,
+      "origin": "Vanaz",
+      "destination": "Ramwadi",
+      "status": "ok",
+      "elapsedMs": 4003,
+      "journeysCount": 3,
+      "top": {
+        "lines": "AQUA Metro",
+        "boardStop": "Vanaz",
+        "transferStops": "-",
+        "alightStop": "Ramwadi",
+        "totalMinutes": 41,
+        "fareInr": 30,
+        "transfers": 0,
+        "walkMeters": 170,
+        "egressMeters": 120,
+        "warnings": [],
+        "tags": [
+          "fastest",
+          "fewest-transfers",
+          "least-walking"
+        ]
+      },
+      "allJourneys": [
+        {
+          "lines": "AQUA Metro",
+          "boardStop": "Vanaz",
+          "transferStops": "-",
+          "alightStop": "Ramwadi",
+          "totalMinutes": 41,
+          "fareInr": 30,
+          "transfers": 0,
+          "walkMeters": 170,
+          "egressMeters": 120,
+          "warnings": [],
+          "tags": [
+            "fastest",
+            "fewest-transfers",
+            "least-walking"
+          ]
+        },
+        {
+          "lines": "AQUA Metro -> Bus 166",
+          "boardStop": "Vanaz",
+          "transferStops": "Yerwada",
+          "alightStop": "Vadgaon Sheri Phata",
+          "totalMinutes": 49,
+          "fareInr": 35,
+          "transfers": 1,
+          "walkMeters": 654,
+          "egressMeters": 350,
+          "warnings": [],
+          "tags": []
+        },
+        {
+          "lines": "AQUA Metro -> Bus 166",
+          "boardStop": "Vanaz",
+          "transferStops": "Yerwada",
+          "alightStop": "Ramwadi Jakat Naka",
+          "totalMinutes": 48,
+          "fareInr": 35,
+          "transfers": 1,
+          "walkMeters": 889,
+          "egressMeters": 538,
+          "warnings": [],
+          "tags": []
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "id": 6,
+      "origin": "Katraj",
+      "destination": "Shivajinagar",
+      "status": "ok",
+      "elapsedMs": 13024,
+      "journeysCount": 3,
+      "top": {
+        "lines": "Bus 103 -> PURPLE Metro",
+        "boardStop": "Katraj",
+        "transferStops": "Swargate",
+        "alightStop": "Shivajinagar",
+        "totalMinutes": 40,
+        "fareInr": 40,
+        "transfers": 1,
+        "walkMeters": 352,
+        "egressMeters": 59,
+        "warnings": [
+          "Shivajinagar (Line 3 / Line 1) is currently CLOSED (scheduled to open by Jan 2027). Use District Court instead."
+        ],
+        "tags": [
+          "fastest",
+          "least-walking"
+        ]
+      },
+      "allJourneys": [
+        {
+          "lines": "Bus 103 -> PURPLE Metro",
+          "boardStop": "Katraj",
+          "transferStops": "Swargate",
+          "alightStop": "Shivajinagar",
+          "totalMinutes": 40,
+          "fareInr": 40,
+          "transfers": 1,
+          "walkMeters": 352,
+          "egressMeters": 59,
+          "warnings": [
+            "Shivajinagar (Line 3 / Line 1) is currently CLOSED (scheduled to open by Jan 2027). Use District Court instead."
+          ],
+          "tags": [
+            "fastest",
+            "least-walking"
+          ]
+        },
+        {
+          "lines": "Bus 216",
+          "boardStop": "Katraj Dairy",
+          "transferStops": "-",
+          "alightStop": "Shivaji Nagar",
+          "totalMinutes": 46,
+          "fareInr": 20,
+          "transfers": 0,
+          "walkMeters": 1002,
+          "egressMeters": 189,
+          "warnings": [
+            "Shivajinagar (Line 3 / Line 1) is currently CLOSED (scheduled to open by Jan 2027). Use District Court instead."
+          ],
+          "tags": [
+            "fewest-transfers"
+          ]
+        },
+        {
+          "lines": "Bus 103 -> Bus 17",
+          "boardStop": "Katraj",
+          "transferStops": "Lakshminarayan",
+          "alightStop": "Simla Office",
+          "totalMinutes": 44,
+          "fareInr": 40,
+          "transfers": 1,
+          "walkMeters": 696,
+          "egressMeters": 320,
+          "warnings": [
+            "Shivajinagar (Line 3 / Line 1) is currently CLOSED (scheduled to open by Jan 2027). Use District Court instead."
+          ],
+          "tags": []
+        }
+      ],
+      "warnings": [
+        "Shivajinagar (Line 3 / Line 1) is currently CLOSED (scheduled to open by Jan 2027). Use District Court instead."
+      ]
+    },
+    {
+      "id": 7,
+      "origin": "Hadapsar",
+      "destination": "Hinjawadi Phase 1",
+      "status": "ok",
+      "elapsedMs": 29378,
+      "journeysCount": 3,
+      "top": {
+        "lines": "Bus METRO SHUTTLE 17 -> PINK Metro",
+        "boardStop": "Magarpatta Dawakhana",
+        "transferStops": "Shivaji Nagar Civil Court Metro Station",
+        "alightStop": "Hinjawadi Phase I",
+        "totalMinutes": 103,
+        "fareInr": 79,
+        "transfers": 1,
+        "walkMeters": 1471,
+        "egressMeters": 534,
+        "warnings": [],
+        "tags": [
+          "fastest"
+        ]
+      },
+      "allJourneys": [
+        {
+          "lines": "Bus METRO SHUTTLE 17 -> PINK Metro",
+          "boardStop": "Magarpatta Dawakhana",
+          "transferStops": "Shivaji Nagar Civil Court Metro Station",
+          "alightStop": "Hinjawadi Phase I",
+          "totalMinutes": 103,
+          "fareInr": 79,
+          "transfers": 1,
+          "walkMeters": 1471,
+          "egressMeters": 534,
+          "warnings": [],
+          "tags": [
+            "fastest"
+          ]
+        },
+        {
+          "lines": "Bus 204 -> Bus 324",
+          "boardStop": "Magarpatta Dawakhana",
+          "transferStops": "Jagtap Dairy",
+          "alightStop": "Hinjawadi Jakat Naka",
+          "totalMinutes": 111,
+          "fareInr": 70,
+          "transfers": 1,
+          "walkMeters": 1011,
+          "egressMeters": 216,
+          "warnings": [],
+          "tags": [
+            "least-walking"
+          ]
+        },
+        {
+          "lines": "Bus 208",
+          "boardStop": "Magarpatta Dawakhana",
+          "transferStops": "-",
+          "alightStop": "Hinjawadi Jakat Naka",
+          "totalMinutes": 128,
+          "fareInr": 60,
+          "transfers": 0,
+          "walkMeters": 1011,
+          "egressMeters": 216,
+          "warnings": [],
+          "tags": [
+            "fewest-transfers"
+          ]
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "id": 8,
+      "origin": "Aundh",
+      "destination": "Camp Pune",
+      "status": "ok",
+      "elapsedMs": 24982,
+      "journeysCount": 3,
+      "top": {
+        "lines": "Bus 115 -> Bus 203",
+        "boardStop": "Bodygate",
+        "transferStops": "Ambedkar Bhavan",
+        "alightStop": "Bombay Garage",
+        "totalMinutes": 58,
+        "fareInr": 30,
+        "transfers": 1,
+        "walkMeters": 1123,
+        "egressMeters": 210,
+        "warnings": [
+          "Baner Gaon is currently CLOSED (scheduled to open by Jan 2027). Use Aundh instead.",
+          "Baner Pashan Link Road is currently CLOSED (scheduled to open by Jan 2027). Use Aundh instead."
+        ],
+        "tags": [
+          "least-walking"
+        ]
+      },
+      "allJourneys": [
+        {
+          "lines": "Bus 115 -> Bus 203",
+          "boardStop": "Bodygate",
+          "transferStops": "Ambedkar Bhavan",
+          "alightStop": "Bombay Garage",
+          "totalMinutes": 58,
+          "fareInr": 30,
+          "transfers": 1,
+          "walkMeters": 1123,
+          "egressMeters": 210,
+          "warnings": [
+            "Baner Gaon is currently CLOSED (scheduled to open by Jan 2027). Use Aundh instead.",
+            "Baner Pashan Link Road is currently CLOSED (scheduled to open by Jan 2027). Use Aundh instead."
+          ],
+          "tags": [
+            "least-walking"
+          ]
+        },
+        {
+          "lines": "Bus 35 -> Bus 256 -> Bus 177",
+          "boardStop": "Bremen Chowk",
+          "transferStops": "Pune Vidhyapeeth Gate Pashan Road, Sassoon Hospital",
+          "alightStop": "Bombay Garage",
+          "totalMinutes": 56,
+          "fareInr": 40,
+          "transfers": 2,
+          "walkMeters": 1294,
+          "egressMeters": 214,
+          "warnings": [
+            "Baner Gaon is currently CLOSED (scheduled to open by Jan 2027). Use Aundh instead.",
+            "Baner Pashan Link Road is currently CLOSED (scheduled to open by Jan 2027). Use Aundh instead."
+          ],
+          "tags": [
+            "fastest"
+          ]
+        },
+        {
+          "lines": "Bus 204",
+          "boardStop": "Aundhgaon",
+          "transferStops": "-",
+          "alightStop": "Bombay Garage",
+          "totalMinutes": 73,
+          "fareInr": 30,
+          "transfers": 0,
+          "walkMeters": 1455,
+          "egressMeters": 210,
+          "warnings": [
+            "Baner Gaon is currently CLOSED (scheduled to open by Jan 2027). Use Aundh instead.",
+            "Baner Pashan Link Road is currently CLOSED (scheduled to open by Jan 2027). Use Aundh instead."
+          ],
+          "tags": [
+            "fewest-transfers"
+          ]
+        }
+      ],
+      "warnings": [
+        "Baner Gaon is currently CLOSED (scheduled to open by Jan 2027). Use Aundh instead.",
+        "Baner Pashan Link Road is currently CLOSED (scheduled to open by Jan 2027). Use Aundh instead."
+      ]
+    },
+    {
+      "id": 9,
+      "origin": "PCMC",
+      "destination": "Swargate",
+      "status": "ok",
+      "elapsedMs": 16931,
+      "journeysCount": 3,
+      "top": {
+        "lines": "PURPLE Metro",
+        "boardStop": "PCMC Bhavan",
+        "transferStops": "-",
+        "alightStop": "Swargate",
+        "totalMinutes": 42,
+        "fareInr": 30,
+        "transfers": 0,
+        "walkMeters": 11,
+        "egressMeters": 40,
+        "warnings": [],
+        "tags": [
+          "fastest",
+          "fewest-transfers",
+          "least-walking"
+        ]
+      },
+      "allJourneys": [
+        {
+          "lines": "PURPLE Metro",
+          "boardStop": "PCMC Bhavan",
+          "transferStops": "-",
+          "alightStop": "Swargate",
+          "totalMinutes": 42,
+          "fareInr": 30,
+          "transfers": 0,
+          "walkMeters": 11,
+          "egressMeters": 40,
+          "warnings": [],
+          "tags": [
+            "fastest",
+            "fewest-transfers",
+            "least-walking"
+          ]
+        },
+        {
+          "lines": "PURPLE Metro -> Bus 235",
+          "boardStop": "PCMC Bhavan",
+          "transferStops": "Swargate",
+          "alightStop": "Swargate Police Line",
+          "totalMinutes": 48,
+          "fareInr": 40,
+          "transfers": 1,
+          "walkMeters": 402,
+          "egressMeters": 248,
+          "warnings": [],
+          "tags": []
+        },
+        {
+          "lines": "PURPLE Metro -> Bus 299",
+          "boardStop": "PCMC Bhavan",
+          "transferStops": "Swargate",
+          "alightStop": "Lakshminarayan",
+          "totalMinutes": 49,
+          "fareInr": 40,
+          "transfers": 1,
+          "walkMeters": 453,
+          "egressMeters": 253,
+          "warnings": [],
+          "tags": []
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "id": 10,
+      "origin": "Kothrud",
+      "destination": "Viman Nagar",
+      "status": "ok",
+      "elapsedMs": 17922,
+      "journeysCount": 3,
+      "top": {
+        "lines": "AQUA Metro -> Bus 166",
+        "boardStop": "Vanaz",
+        "transferStops": "Yerwada",
+        "alightStop": "Kailas Market",
+        "totalMinutes": 55,
+        "fareInr": 35,
+        "transfers": 1,
+        "walkMeters": 968,
+        "egressMeters": 351,
+        "warnings": [],
+        "tags": [
+          "fastest",
+          "fewest-transfers"
+        ]
+      },
+      "allJourneys": [
+        {
+          "lines": "AQUA Metro -> Bus 166",
+          "boardStop": "Vanaz",
+          "transferStops": "Yerwada",
+          "alightStop": "Kailas Market",
+          "totalMinutes": 55,
+          "fareInr": 35,
+          "transfers": 1,
+          "walkMeters": 968,
+          "egressMeters": 351,
+          "warnings": [],
+          "tags": [
+            "fastest",
+            "fewest-transfers"
+          ]
+        },
+        {
+          "lines": "AQUA Metro -> Bus 166",
+          "boardStop": "Vanaz",
+          "transferStops": "Yerwada",
+          "alightStop": "Datta Mandir Viman Nagar",
+          "totalMinutes": 56,
+          "fareInr": 35,
+          "transfers": 1,
+          "walkMeters": 922,
+          "egressMeters": 314,
+          "warnings": [],
+          "tags": []
+        },
+        {
+          "lines": "AQUA Metro -> Bus 166 -> Bus 166",
+          "boardStop": "Vanaz",
+          "transferStops": "Yerwada, Rohan Mithila Tower",
+          "alightStop": "Kailas Market",
+          "totalMinutes": 68,
+          "fareInr": 55,
+          "transfers": 2,
+          "walkMeters": 616,
+          "egressMeters": 55,
+          "warnings": [],
+          "tags": [
+            "least-walking"
+          ]
+        }
+      ],
+      "warnings": []
+    }
+  ]
+}

@@ -63,6 +63,7 @@ import { buildCameraArchitecturePromptContext } from './server/data/stationArchi
 import { isNightWindowIST } from './server/services/ist';
 import { answerTransitQuery } from './server/services/transitAgent';
 import { loadMetroStations, loadPmpmlIndex } from './server/services/doorToDoorEngine';
+import { getGoogleRoutesQuotaStatus } from './server/services/googleQuotaGuard';
 import {
   geocodePune,
   reverseGeocodePune,
@@ -73,6 +74,8 @@ import {
   getLivePmpmlBuses,
   getPmpmlRouteDetail,
   getPmpmlStopsInBounds,
+  refreshLivePmpmlCacheIfNeeded,
+  type MapViewportBounds,
 } from './server/services/pmpmlLive';
 import { computeTimetableProjectedTrains, getLiveMetroTrains } from './server/services/liveTrains';
 import { executeVoiceToolCall, VOICE_FUNCTION_DECLARATIONS } from './server/services/voiceTools';
@@ -185,15 +188,6 @@ async function requireOfficialAuth(
     (req as express.Request & { authUser?: VerifiedFirebaseUser }).authUser = user;
     return next();
   }
-  if (req.headers['x-demo-official'] === 'true') {
-    (req as express.Request & { authUser?: VerifiedFirebaseUser }).authUser = {
-      uid: 'demo-official-preview',
-      email: 'ops@punerimetro.in',
-      emailVerified: true,
-      role: 'official',
-    };
-    return next();
-  }
   return res.status(401).json({ error: 'Google Sign-In required for Officials City Desk.' });
 }
 
@@ -210,15 +204,6 @@ async function requireTeamAdmin(
       });
     }
     (req as express.Request & { authUser?: VerifiedFirebaseUser }).authUser = user;
-    return next();
-  }
-  if (req.headers['x-demo-official'] === 'true') {
-    (req as express.Request & { authUser?: VerifiedFirebaseUser }).authUser = {
-      uid: 'demo-team-admin-preview',
-      email: TEAM_ADMIN_EMAIL,
-      emailVerified: true,
-      role: 'team_admin',
-    };
     return next();
   }
   return res.status(401).json({ error: 'Google Sign-In required for Team Console.' });
@@ -422,7 +407,57 @@ async function startServer() {
   );
 
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '6mb' }));
+
+  // Lightweight per-IP sliding-window rate limiter for /api/* to protect free-tier quotas from loops/abuse
+  const RATE_WINDOW_MS = 60_000;
+  const GENERAL_API_MAX_PER_MIN = 120;
+  const HEAVY_API_MAX_PER_MIN = 30;
+  const HEAVY_API_PATHS = new Set([
+    '/plan',
+    '/chat-plan',
+    '/door-to-door',
+    '/guide-sign',
+    '/assistant',
+    '/tts',
+    '/stt',
+    '/civic-brief',
+    '/draft-complaint',
+    '/places-autocomplete',
+    '/geocode',
+    '/transit-chat',
+    '/search-updates',
+    '/nearby-places',
+  ]);
+  const apiRateBuckets = new Map<string, number[]>();
+  const pruneRateBuckets = (nowMs: number) => {
+    if (apiRateBuckets.size < 500) return;
+    for (const [key, stamps] of apiRateBuckets.entries()) {
+      const fresh = stamps.filter((t) => nowMs - t < RATE_WINDOW_MS);
+      if (fresh.length === 0) apiRateBuckets.delete(key);
+      else apiRateBuckets.set(key, fresh);
+    }
+  };
+  app.use('/api', (req, res, next) => {
+    const nowMs = Date.now();
+    pruneRateBuckets(nowMs);
+    const ip = (req.ip || req.socket.remoteAddress || 'unknown').slice(0, 64);
+    const isHeavy = HEAVY_API_PATHS.has(req.path);
+    const bucketKey = `${isHeavy ? 'heavy' : 'general'}:${ip}`;
+    const limitMax = isHeavy ? HEAVY_API_MAX_PER_MIN : GENERAL_API_MAX_PER_MIN;
+    const prev = apiRateBuckets.get(bucketKey) || [];
+    const recent = prev.filter((t) => nowMs - t < RATE_WINDOW_MS);
+    if (recent.length >= limitMax) {
+      res.setHeader('Retry-After', '60');
+      return res.status(429).json({
+        error: 'Too many requests in a short window. Please wait a moment and try again.',
+      });
+    }
+    recent.push(nowMs);
+    apiRateBuckets.set(bucketKey, recent);
+    return next();
+  });
 
   const eventsWss = new WebSocketServer({ noServer: true });
   const broadcastEvent = (payload: Record<string, unknown>) => {
@@ -522,6 +557,7 @@ async function startServer() {
       officialRepliesCount: officialReplies.length,
       transitSyncedAt: transitSnapshot.syncedAtIso,
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
+      googleRoutesQuota: getGoogleRoutesQuotaStatus(),
       timestamp: new Date().toISOString(),
     });
   });
@@ -595,6 +631,7 @@ async function startServer() {
       originText: typeof req.query.origin === 'string' ? req.query.origin : null,
       destinationText: typeof req.query.to === 'string' ? req.query.to : null,
       busNumber: typeof req.query.bus === 'string' ? req.query.bus : null,
+      routeId: typeof req.query.routeId === 'string' ? req.query.routeId : null,
       lang: normalizeLang(req.query.lang) as TransitLang,
     });
     if (!result.ok) {
@@ -637,6 +674,7 @@ async function startServer() {
         vehicles: normalizedBuses,
         buses: normalizedBuses,
         updatedAtIso: feed.updatedAtIso,
+        serverNowMs: feed.serverNowMs,
       });
     } catch (err) {
       return res.json({
@@ -647,13 +685,18 @@ async function startServer() {
         buses: [],
         note: err instanceof Error ? err.message : 'Live bus feed temporarily unavailable',
         updatedAtIso: new Date().toISOString(),
+        serverNowMs: Date.now(),
       });
     }
   });
 
   // 4d-2. Official PMPML GTFS route shape + ordered stops
   app.get('/api/pmpml/route/:routeNumber', (req, res) => {
-    const detail = getPmpmlRouteDetail(req.params.routeNumber);
+    const explicitRouteId =
+      typeof req.query.routeId === 'string' && req.query.routeId.trim().length > 0
+        ? req.query.routeId.trim()
+        : null;
+    const detail = getPmpmlRouteDetail(req.params.routeNumber, { routeId: explicitRouteId });
     if (!detail) {
       return res.status(404).json({ error: `PMPML route ${req.params.routeNumber} not found in GTFS dataset.` });
     }
@@ -916,6 +959,13 @@ async function startServer() {
         typeof req.body?.luggageCount === 'number' && Number.isFinite(req.body.luggageCount)
           ? req.body.luggageCount
           : undefined;
+      const rawPreference = req.body?.preference;
+      const preference =
+        rawPreference === 'fastest' ||
+        rawPreference === 'fewest-transfers' ||
+        rawPreference === 'least-walking'
+          ? rawPreference
+          : undefined;
 
       const { plan, replyText, structuredPlan } = await handleChatPlan({
         query,
@@ -926,6 +976,7 @@ async function startServer() {
         luggageCount,
         extraHelp,
         nightMode,
+        preference,
         activeAlerts: mergedAlerts,
       });
 
@@ -1001,6 +1052,13 @@ async function startServer() {
         typeof req.body?.luggageCount === 'number' && Number.isFinite(req.body.luggageCount)
           ? req.body.luggageCount
           : undefined;
+      const rawPreference = req.body?.preference;
+      const preference =
+        rawPreference === 'fastest' ||
+        rawPreference === 'fewest-transfers' ||
+        rawPreference === 'least-walking'
+          ? rawPreference
+          : undefined;
 
       res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
       res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -1023,6 +1081,7 @@ async function startServer() {
           luggageCount,
           extraHelp,
           nightMode,
+          preference,
           activeAlerts: mergedAlerts,
           onStage: ({ pct, step }) => {
             writeLine({ type: 'progress', pct, step });
@@ -1629,7 +1688,7 @@ async function startServer() {
     }
   });
 
-  // 8c. Officials City Desk (Protected by Verified Google Sign-In allowlist or Demo Official preview mode)
+  // 8c. Officials City Desk (Protected strictly by verified Google Sign-In allowlist)
   app.get('/api/desk/auth-status', async (req, res) => {
     const user = await verifyBearerUser(req);
     if (user) {
@@ -1644,16 +1703,6 @@ async function startServer() {
         role: user.role,
         agency: rosterMatch?.agency ?? 'Pune IT City Metro Line 3',
         mode: 'google',
-      });
-    }
-    if (req.headers['x-demo-official'] === 'true') {
-      return res.json({
-        authenticated: true,
-        allowlisted: true,
-        email: 'ops@punerimetro.in',
-        role: 'official',
-        agency: 'Pune IT City Metro Line 3',
-        mode: 'demo',
       });
     }
     return res.json({
@@ -2070,7 +2119,112 @@ async function startServer() {
     }
   });
 
+  interface BusWsSubscription {
+    enabled: boolean;
+    bounds?: MapViewportBounds | null;
+    center?: { lat: number; lng: number } | null;
+    routeNumber?: string | null;
+    limit?: number;
+  }
+  const busWsSubscriptions = new Map<WebSocket, BusWsSubscription>();
+
+  const sendLiveBusesToClient = async (
+    clientWs: WebSocket,
+    sub: BusWsSubscription,
+    skipUpstreamFetch: boolean
+  ) => {
+    if (clientWs.readyState !== WebSocket.OPEN || !sub.enabled) return;
+    try {
+      const feed = await getLivePmpmlBuses({
+        center: sub.center ?? null,
+        bounds: sub.bounds ?? null,
+        routeNumber: sub.routeNumber ?? null,
+        limit: sub.limit ?? 160,
+        skipUpstreamFetch,
+      });
+      const normalizedBuses = feed.buses.map((b) => ({
+        ...b,
+        vehicleNumber: b.registration,
+        destinationName: b.headsign,
+      }));
+      if (clientWs.readyState === WebSocket.OPEN) {
+        clientWs.send(
+          JSON.stringify({
+            type: 'buses:update',
+            data: {
+              route: sub.routeNumber ?? '',
+              source: feed.source,
+              totalActiveCount: feed.totalActiveCount,
+              vehicles: normalizedBuses,
+              buses: normalizedBuses,
+              updatedAtIso: feed.updatedAtIso,
+              serverNowMs: feed.serverNowMs,
+            },
+          })
+        );
+      }
+    } catch {
+      // Retain existing client buses if transient feed error occurs
+    }
+  };
+
   eventsWss.on('connection', async (clientWs: WebSocket) => {
+    clientWs.on('message', (raw) => {
+      try {
+        const msg = JSON.parse(String(raw)) as {
+          type?: string;
+          bounds?: { south?: unknown; west?: unknown; north?: unknown; east?: unknown } | null;
+          center?: { lat?: unknown; lng?: unknown } | null;
+          routeNumber?: unknown;
+          limit?: unknown;
+        };
+        if (msg.type === 'buses:subscribe') {
+          const b = msg.bounds;
+          const validBounds: MapViewportBounds | null =
+            b &&
+            Number.isFinite(Number(b.south)) &&
+            Number.isFinite(Number(b.west)) &&
+            Number.isFinite(Number(b.north)) &&
+            Number.isFinite(Number(b.east))
+              ? {
+                  south: Number(b.south),
+                  west: Number(b.west),
+                  north: Number(b.north),
+                  east: Number(b.east),
+                }
+              : null;
+          const c = msg.center;
+          const validCenter =
+            c && Number.isFinite(Number(c.lat)) && Number.isFinite(Number(c.lng))
+              ? { lat: Number(c.lat), lng: Number(c.lng) }
+              : null;
+          const sub: BusWsSubscription = {
+            enabled: true,
+            bounds: validBounds,
+            center: validCenter,
+            routeNumber: typeof msg.routeNumber === 'string' ? msg.routeNumber.trim() : null,
+            limit:
+              Number.isFinite(Number(msg.limit)) && Number(msg.limit) > 0
+                ? Math.max(10, Math.min(450, Number(msg.limit)))
+                : 160,
+          };
+          busWsSubscriptions.set(clientWs, sub);
+          void sendLiveBusesToClient(clientWs, sub, false);
+        } else if (msg.type === 'buses:unsubscribe') {
+          busWsSubscriptions.delete(clientWs);
+        }
+      } catch {
+        // Ignore malformed control messages
+      }
+    });
+
+    clientWs.on('close', () => {
+      busWsSubscriptions.delete(clientWs);
+    });
+    clientWs.on('error', () => {
+      busWsSubscriptions.delete(clientWs);
+    });
+
     const trainsFeed = await getLiveMetroTrains();
     if (clientWs.readyState === WebSocket.OPEN) {
       clientWs.send(
@@ -2089,6 +2243,29 @@ async function startServer() {
     const trainsFeed = await getLiveMetroTrains();
     broadcastEvent({ type: 'trains:update', data: trainsFeed });
   }, 2500);
+
+  let liveBusTickInFlight = false;
+  setInterval(async () => {
+    if (liveBusTickInFlight) return;
+    const activeSubs: Array<[WebSocket, BusWsSubscription]> = [];
+    for (const [clientWs, sub] of busWsSubscriptions.entries()) {
+      if (clientWs.readyState === WebSocket.OPEN && sub.enabled) {
+        activeSubs.push([clientWs, sub]);
+      } else if (clientWs.readyState !== WebSocket.OPEN) {
+        busWsSubscriptions.delete(clientWs);
+      }
+    }
+    if (activeSubs.length === 0) return;
+    liveBusTickInFlight = true;
+    try {
+      await refreshLivePmpmlCacheIfNeeded();
+      await Promise.all(
+        activeSubs.map(([clientWs, sub]) => sendLiveBusesToClient(clientWs, sub, true))
+      );
+    } finally {
+      liveBusTickInFlight = false;
+    }
+  }, 1500);
 
   wss.on('connection', async (clientWs: WebSocket, req) => {
     const url = new URL(req.url ?? '/ws/live', `http://${req.headers.host || 'localhost'}`);

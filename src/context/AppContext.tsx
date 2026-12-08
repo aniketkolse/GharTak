@@ -27,6 +27,7 @@ import {
   fetchLivePmpmlBuses,
   fetchPmpmlRouteDetail,
   type LivePmpmlBus,
+  type LivePmpmlResponse,
   type MapViewportBounds,
   type PmpmlRouteDetail,
 } from '../lib/transitApi';
@@ -225,8 +226,11 @@ export interface LatestTripResultState {
   plan: TripPlanResponsePayload | null;
   structuredPlan: DoorToDoorPlan | null;
   preferredTopMode?: TopRouteMode;
-  preferredLastMile?: 'walk' | 'bus' | 'auto';
+  preferredDirectBusTab?: 'direct' | 'switch';
+  preferredFirstMile?: 'bus' | 'switch_bus' | 'auto';
+  preferredLastMile?: 'walk' | 'bus' | 'switch_bus' | 'auto';
   selectedDirectBusIndex?: number;
+  selectedJourneyIndex?: number;
   updatedAtMs: number;
 }
 
@@ -796,6 +800,7 @@ interface AppContextValue {
   livePmpmlBuses: LivePmpmlBus[];
   livePmpmlSource: 'reclaim_live' | 'gtfs_schedule_realtime';
   livePmpmlLoading: boolean;
+  busClockOffsetMs: number;
   selectedLiveBus: LivePmpmlBus | null;
   setSelectedLiveBus: (bus: LivePmpmlBus | null) => void;
   selectedBusRoute: PmpmlRouteDetail | null;
@@ -1000,6 +1005,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     'gtfs_schedule_realtime'
   );
   const [livePmpmlLoading, setLivePmpmlLoading] = useState<boolean>(false);
+  const [busClockOffsetMs, setBusClockOffsetMs] = useState<number>(0);
   const [selectedLiveBus, setSelectedLiveBus] = useState<LivePmpmlBus | null>(null);
   const [selectedBusRoute, setSelectedBusRoute] = useState<PmpmlRouteDetail | null>(null);
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState<boolean>(false);
@@ -1074,6 +1080,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
   const mapViewportBoundsRef = useRef<MapViewportBounds | null>(null);
   const mapViewportCenterRef = useRef<{ lat: number; lng: number } | null>(null);
+  const eventsWsRef = useRef<WebSocket | null>(null);
+  const routePathRef = useRef<string>(routePath);
+  routePathRef.current = routePath;
+  const userLocationRef = useRef<UserGeoLocation | null>(null);
+  userLocationRef.current = userLocation;
+  const busRouteFilterRef = useRef<string | undefined>(undefined);
+  const busLimitRef = useRef<number>(160);
   const liveVisionSenderRef = useRef<
     ((base64Jpeg: string, cueText?: string) => boolean) | null
   >(null);
@@ -1750,6 +1763,55 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  const applyLiveBusPayload = useCallback((payload: Partial<LivePmpmlResponse>) => {
+    const list = payload.buses ?? payload.vehicles ?? [];
+    const serverNow =
+      typeof payload.serverNowMs === 'number' && Number.isFinite(payload.serverNowMs)
+        ? payload.serverNowMs
+        : typeof list[0]?.serverNowMs === 'number' && Number.isFinite(list[0].serverNowMs)
+          ? list[0].serverNowMs
+          : null;
+    if (serverNow !== null) {
+      setBusClockOffsetMs(serverNow - Date.now());
+    }
+    setLivePmpmlBuses(list);
+    setSelectedLiveBus((prev) => {
+      if (!prev) return null;
+      const refreshed = list.find((b) => b.id === prev.id);
+      return refreshed ?? prev;
+    });
+    if (payload.source) {
+      setLivePmpmlSource(payload.source);
+    }
+    setLivePmpmlLoading(false);
+  }, []);
+
+  const syncWsBusSubscription = useCallback((enabled: boolean): boolean => {
+    const ws = eventsWsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    try {
+      if (!enabled) {
+        ws.send(JSON.stringify({ type: 'buses:unsubscribe' }));
+        return true;
+      }
+      const loc = userLocationRef.current;
+      const center =
+        mapViewportCenterRef.current ?? (loc ? { lat: loc.lat, lng: loc.lng } : null);
+      ws.send(
+        JSON.stringify({
+          type: 'buses:subscribe',
+          bounds: mapViewportBoundsRef.current,
+          center,
+          routeNumber: busRouteFilterRef.current ?? null,
+          limit: busLimitRef.current,
+        })
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
   const refreshLiveBuses = useCallback(
     async (opts?: {
       lat?: number;
@@ -1764,6 +1826,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (typeof opts?.lat === 'number' && typeof opts?.lng === 'number') {
         mapViewportCenterRef.current = { lat: opts.lat, lng: opts.lng };
       }
+      if (opts?.route !== undefined) {
+        busRouteFilterRef.current = opts.route;
+      }
+      if (typeof opts?.limit === 'number' && Number.isFinite(opts.limit)) {
+        busLimitRef.current = opts.limit;
+      }
+
+      // If Live Map WebSocket subscription is open, update WS filter/viewport for instant server push
+      const pushedViaWs =
+        routePathRef.current === '/map' ? syncWsBusSubscription(true) : false;
+      if (pushedViaWs && opts?.route === undefined) {
+        return;
+      }
+
       setLivePmpmlLoading(true);
       try {
         const effectiveBounds = opts?.bounds ?? mapViewportBoundsRef.current;
@@ -1776,23 +1852,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           route: opts?.route,
           limit: opts?.limit ?? 260,
         });
-        const list = payload.buses ?? payload.vehicles ?? [];
-        setLivePmpmlBuses(list);
-        setSelectedLiveBus((prev) => {
-          if (!prev) return null;
-          const refreshed = list.find((b) => b.id === prev.id);
-          return refreshed ?? prev;
-        });
-        if (payload.source) {
-          setLivePmpmlSource(payload.source);
-        }
+        applyLiveBusPayload(payload);
       } catch {
         // Retain prior snapshot or stay empty
       } finally {
         setLivePmpmlLoading(false);
       }
     },
-    [userLocation?.lat, userLocation?.lng]
+    [userLocation?.lat, userLocation?.lng, syncWsBusSubscription, applyLiveBusPayload]
   );
 
   const selectBusForRouteTrace = useCallback(
@@ -1813,15 +1880,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   useEffect(() => {
-    if (routePath !== '/map') return;
-    void refreshLiveBuses();
+    if (routePath !== '/map') {
+      syncWsBusSubscription(false);
+      return;
+    }
+    const wsActive = syncWsBusSubscription(true);
+    if (!wsActive) {
+      void refreshLiveBuses();
+    }
+    // HTTP fallback only triggers when WebSocket connection is unavailable
     const id = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
+      if (
+        document.visibilityState === 'visible' &&
+        eventsWsRef.current?.readyState !== WebSocket.OPEN
+      ) {
         void refreshLiveBuses();
       }
     }, 3_400);
-    return () => window.clearInterval(id);
-  }, [routePath, refreshLiveBuses]);
+    return () => {
+      window.clearInterval(id);
+      syncWsBusSubscription(false);
+    };
+  }, [routePath, refreshLiveBuses, syncWsBusSubscription]);
 
   const refreshReports = useCallback(async (silent = false) => {
     if (!silent) setReportsError(null);
@@ -1954,9 +2034,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!active || typeof window === 'undefined') return;
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       ws = new WebSocket(`${proto}//${window.location.host}/ws/events`);
+      eventsWsRef.current = ws;
 
       ws.onopen = () => {
         attempt = 0;
+        if (routePathRef.current === '/map') {
+          syncWsBusSubscription(true);
+        }
       };
 
       ws.onmessage = (event) => {
@@ -1972,9 +2056,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             };
             data?: {
               trains?: LiveTrainVehicleItem[];
-              source?: 'gtfs-rt' | 'timetable-projected';
+              source?: string;
               serviceActive?: boolean;
               realServiceActive?: boolean;
+              route?: string;
+              totalActiveCount?: number;
+              vehicles?: LivePmpmlBus[];
+              buses?: LivePmpmlBus[];
+              updatedAtIso?: string;
+              serverNowMs?: number;
             };
             reports?: LiveReport[];
             replies?: OfficialReplyItem[];
@@ -1999,7 +2089,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             if (Array.isArray(msg.data.trains) && !previewTrainsRef.current) {
               setLiveTrains(msg.data.trains);
             }
-            if (msg.data.source) setLiveTrainsSource(msg.data.source);
+            if (msg.data.source === 'gtfs-rt' || msg.data.source === 'timetable-projected') {
+              setLiveTrainsSource(msg.data.source);
+            }
             const realActive =
               typeof msg.data.realServiceActive === 'boolean'
                 ? msg.data.realServiceActive
@@ -2007,6 +2099,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             if (typeof realActive === 'boolean') {
               setLiveTrainsServiceActive(realActive);
             }
+          } else if (msg.type === 'buses:update' && msg.data && routePathRef.current === '/map') {
+            applyLiveBusPayload(msg.data as Partial<LivePmpmlResponse>);
           } else if (msg.type === 'alerts:update' && Array.isArray(msg.reports)) {
             setSessionReports(msg.reports);
           } else if (msg.type === 'reply:published') {
@@ -2023,6 +2117,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       };
 
       ws.onclose = () => {
+        if (eventsWsRef.current === ws) {
+          eventsWsRef.current = null;
+        }
         if (!active) return;
         const delay = Math.min(15000, 2000 * Math.pow(2, attempt));
         attempt += 1;
@@ -2043,6 +2140,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       active = false;
       unsubFcm();
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      if (eventsWsRef.current === ws) {
+        eventsWsRef.current = null;
+      }
       if (ws) ws.close();
     };
   }, [triggerReplyAlert, showToast]);
@@ -2687,6 +2787,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     livePmpmlBuses,
     livePmpmlSource,
     livePmpmlLoading,
+    busClockOffsetMs,
     selectedLiveBus,
     setSelectedLiveBus,
     selectedBusRoute,
