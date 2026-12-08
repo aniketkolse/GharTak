@@ -364,7 +364,13 @@ export function DoorToDoorJourneyCard({
                           <span aria-hidden="true">·</span>
                           <span>~₹{bus.estimatedFareInr}</span>
                         </div>
-                        <p className="text-[11px] gt-text-secondary m-0">{bus.frequencyText}</p>
+                        <p className="text-[11px] gt-text-secondary m-0 tabular-nums">
+                          {bus.liveSchedule?.nextBus
+                            ? `${t.nextBusLabel}: Bus ${bus.liveSchedule.nextBus.routeNumber} · ${bus.liveSchedule.nextBus.etaMin} min · ${bus.liveSchedule.nextBus.arrivalTimeText}`
+                            : bus.source === 'google_transit'
+                              ? bus.frequencyText || t.googleTransitBadge
+                              : t.liveGpsUnavailable}
+                        </p>
                       </div>
                     ))}
                   </div>

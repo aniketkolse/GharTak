@@ -148,6 +148,16 @@ export interface I18nStrings {
   pmpmlBoardingLabel: string;
   pmpmlWindowLabel: string;
   pmpmlVerifiedNote: string;
+  nextBusLabel: string;
+  secondBusLabel: string;
+  afterFirstMinTemplate: string;
+  approachingOrderLabel: string;
+  liveGpsUnavailable: string;
+  verifiedRoutesNoGps: string;
+  notAvailableLabel: string;
+  waitUnknownLabel: string;
+  switchWaitTemplate: string;
+  liveTimingUnavailable: string;
   autoFareHeading: string;
   autoFareModeDistance: string;
   autoFareModePoint: string;
@@ -442,6 +452,16 @@ export const TRANSLATIONS: Record<Lang, I18nStrings> = {
     pmpmlBoardingLabel: 'Board at',
     pmpmlWindowLabel: 'Runs',
     pmpmlVerifiedNote: 'Live Reclaim GPS + GTFS timetable.',
+    nextBusLabel: 'Next Bus',
+    secondBusLabel: '2nd Bus',
+    afterFirstMinTemplate: '+{m} min later',
+    approachingOrderLabel: 'Approaching in order (Live GPS)',
+    liveGpsUnavailable: 'Live GPS unavailable',
+    verifiedRoutesNoGps: 'Verified routes · Live GPS unavailable',
+    notAvailableLabel: 'Not available',
+    waitUnknownLabel: 'Wait: Not available',
+    switchWaitTemplate: '~{m} min wait',
+    liveTimingUnavailable: 'Live bus arrival timing unavailable right now',
     autoFareHeading: 'Fair auto fare',
     autoFareModeDistance: 'By distance',
     autoFareModePoint: 'From a station',
@@ -734,6 +754,16 @@ export const TRANSLATIONS: Record<Lang, I18nStrings> = {
     pmpmlBoardingLabel: 'येथून चढा',
     pmpmlWindowLabel: 'वेळ',
     pmpmlVerifiedNote: 'थेट Reclaim GPS + GTFS वेळापत्रक.',
+    nextBusLabel: 'पुढील बस',
+    secondBusLabel: 'दुसरी बस',
+    afterFirstMinTemplate: '+{m} मि. नंतर',
+    approachingOrderLabel: 'येणाऱ्या बसचा क्रम (लाइव्ह GPS)',
+    liveGpsUnavailable: 'लाइव्ह GPS उपलब्ध नाही',
+    verifiedRoutesNoGps: 'पडताळलेले मार्ग · लाइव्ह GPS उपलब्ध नाही',
+    notAvailableLabel: 'उपलब्ध नाही',
+    waitUnknownLabel: 'प्रतीक्षा: उपलब्ध नाही',
+    switchWaitTemplate: '~{m} मि. प्रतीक्षा',
+    liveTimingUnavailable: 'सध्या थेट बस येण्याची वेळ उपलब्ध नाही',
     autoFareHeading: 'योग्य रिक्षा भाडे',
     autoFareModeDistance: 'अंतरानुसार',
     autoFareModePoint: 'स्थानकावरून',
@@ -1026,6 +1056,16 @@ export const TRANSLATIONS: Record<Lang, I18nStrings> = {
     pmpmlBoardingLabel: 'यहाँ चढ़ें',
     pmpmlWindowLabel: 'समय',
     pmpmlVerifiedNote: 'लाइव Reclaim GPS + GTFS समय-सारिणी।',
+    nextBusLabel: 'अगली बस',
+    secondBusLabel: 'दूसरी बस',
+    afterFirstMinTemplate: '+{m} मि. बाद',
+    approachingOrderLabel: 'आने वाली बसों का क्रम (लाइव GPS)',
+    liveGpsUnavailable: 'लाइव GPS उपलब्ध नहीं',
+    verifiedRoutesNoGps: 'सत्यापित रूट · लाइव GPS उपलब्ध नहीं',
+    notAvailableLabel: 'उपलब्ध नहीं',
+    waitUnknownLabel: 'इंतज़ार: उपलब्ध नहीं',
+    switchWaitTemplate: '~{m} मि. इंतज़ार',
+    liveTimingUnavailable: 'अभी लाइव बस आने का समय उपलब्ध नहीं है',
     autoFareHeading: 'उचित ऑटो किराया',
     autoFareModeDistance: 'दूरी से',
     autoFareModePoint: 'स्टेशन से',

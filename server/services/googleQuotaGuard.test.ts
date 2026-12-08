@@ -13,8 +13,10 @@ import {
 } from './googleQuotaGuard';
 import {
   GOOGLE_TRANSIT_FINAL_WALK_TRIGGER_KM,
+  evaluateHardTripForGoogleTransit,
   fetchGoogleTransitBusItinerary,
   planDoorToDoorTrip,
+  shouldAcceptGoogleTransitItinerary,
   shouldTriggerGoogleTransit,
 } from './doorToDoorEngine';
 
@@ -260,3 +262,144 @@ test('atomic disk persistence preserves daily quota across in-memory restarts', 
     }
   }
 });
+
+test('evaluateHardTripForGoogleTransit & shouldAcceptGoogleTransitItinerary enforce hard-trip gate and walk reduction', () => {
+  const easy = evaluateHardTripForGoogleTransit({
+    skipMetro: false,
+    directWalkKm: 6.2,
+    metroTotalWalkKm: 0.85,
+    metroDropWalkKm: 0.4,
+    busItineraries: [{ walkToFirstStopKm: 0.25, walkFromLastStopKm: 0.35 }],
+  });
+  assert.equal(easy.isHardTrip, false);
+  assert.equal(easy.reason, 'easy_local_route');
+
+  const excessiveWalk = evaluateHardTripForGoogleTransit({
+    skipMetro: false,
+    directWalkKm: 8.5,
+    metroTotalWalkKm: 1.65,
+    metroDropWalkKm: 0.9,
+    busItineraries: [{ walkToFirstStopKm: 0.8, walkFromLastStopKm: 0.85 }],
+  });
+  assert.equal(excessiveWalk.isHardTrip, true);
+  assert.equal(excessiveWalk.reason, 'excessive_local_walk');
+
+  const noViableDrop = evaluateHardTripForGoogleTransit({
+    skipMetro: false,
+    directWalkKm: 5.0,
+    metroTotalWalkKm: 1.35,
+    metroDropWalkKm: 1.3,
+    busItineraries: [{ walkToFirstStopKm: 0.15, walkFromLastStopKm: 1.25 }],
+  });
+  assert.equal(noViableDrop.isHardTrip, true);
+  assert.equal(noViableDrop.reason, 'no_viable_local_transit');
+
+  // Must strictly reject Google Transit if it fails to save walking
+  assert.equal(
+    shouldAcceptGoogleTransitItinerary({ googleTotalWalkKm: 1.6, localBestTotalWalkKm: 1.4 }),
+    false
+  );
+  assert.equal(
+    shouldAcceptGoogleTransitItinerary({ googleTotalWalkKm: 0.7, localBestTotalWalkKm: 1.6 }),
+    true
+  );
+});
+
+test('easy local trip (Karve Nagar -> Fergusson College) skips Google Transit completely (0 API calls) and avoids fake Switch Bus wait', async () => {
+  resetGoogleRoutesQuotaForTests({ persistPath: null });
+  const nowMs = Date.parse('2026-12-08T09:00:00Z');
+  let fetchCalls = 0;
+
+  const plan = await planDoorToDoorTrip({
+    destinationQuery: 'Fergusson College',
+    destinationCoords: { lat: 18.5229, lng: 73.8414 },
+    userCoords: { lat: 18.4904, lng: 73.8115 },
+    currentTimeIST: new Date(nowMs),
+    googleTransitOptions: {
+      apiKey: 'test-key-must-not-be-called',
+      nowMs,
+      fetchImpl: async () => {
+        fetchCalls += 1;
+        return createMockGoogleTransitResponse();
+      },
+    },
+  });
+
+  assert.equal(plan.status, 'ok');
+  assert.equal(fetchCalls, 0, 'Easy trip must make 0 Google Transit calls');
+  assert.equal(getGoogleRoutesQuotaStatus(nowMs).usedToday, 0);
+
+  const switchRoutes = plan.directBusOption?.transferItineraries ?? [];
+  assert.ok(switchRoutes.length >= 1);
+  // Without live GPS feed, Switch Bus wait must be undefined (honest Not available), never a hardcoded 6
+  assert.equal(switchRoutes[0].transferWaitMin, undefined);
+});
+
+test('hard trip calls Google Transit once and hides result if Google walk exceeds local walk', async () => {
+  resetGoogleRoutesQuotaForTests({ persistPath: null });
+  const nowMs = Date.parse('2026-12-08T09:00:00Z');
+  let fetchCalls = 0;
+
+  // Sus-Pashan interior pocket -> Fergusson College has higher local walking -> triggers hard-trip gate
+  // Mock Google Transit returns 1.8km+ walking (worse than local) -> must be rejected from output
+  const worseWalkGoogleResponse = () =>
+    new Response(
+      JSON.stringify({
+        routes: [
+          {
+            distanceMeters: 9000,
+            duration: '2400s',
+            legs: [
+              {
+                steps: [
+                  { distanceMeters: 1600 },
+                  {
+                    distanceMeters: 6200,
+                    transitDetails: {
+                      stopDetails: {
+                        departureStop: {
+                          name: 'Pashan Gate',
+                          location: { latLng: { latitude: 18.545, longitude: 73.76 } },
+                        },
+                        arrivalStop: {
+                          name: 'Deccan Corner',
+                          location: { latLng: { latitude: 18.52, longitude: 73.84 } },
+                        },
+                      },
+                      transitLine: { name: 'PMPML 99', nameShort: '99', vehicle: { type: 'BUS' } },
+                      stopCount: 8,
+                    },
+                  },
+                  { distanceMeters: 1200 },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+
+  const plan = await planDoorToDoorTrip({
+    destinationQuery: 'Fergusson College',
+    destinationCoords: { lat: 18.5229, lng: 73.8414 },
+    userCoords: { lat: 18.5455, lng: 73.752 },
+    currentTimeIST: new Date(nowMs),
+    googleTransitOptions: {
+      apiKey: 'test-key-hard-trip',
+      nowMs,
+      fetchImpl: async () => {
+        fetchCalls += 1;
+        return worseWalkGoogleResponse();
+      },
+    },
+  });
+
+  assert.equal(plan.status, 'ok');
+  assert.equal(fetchCalls, 1, 'Hard trip should trigger at most 1 Google Transit check');
+  const hasGoogle = (plan.directBusOption?.itineraries ?? []).some(
+    (it) => it.source === 'google_transit'
+  );
+  assert.equal(hasGoogle, false, 'Longer-walk Google Transit result must NOT be displayed');
+});
+

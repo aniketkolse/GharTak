@@ -67,6 +67,42 @@ export interface LiveBoardingEstimate {
   vehicleId: string;
 }
 
+export interface LiveBusArrival {
+  vehicleId: string;
+  registration: string;
+  routeId: string;
+  routeNumber: string;
+  headsign: string;
+  etaMin: number;
+  etaSec: number;
+  arrivalTimeText: string;
+  gapAfterPrevMin?: number;
+  remainingRoadKm: number;
+  speedKmh: number;
+  isStationary: boolean;
+  fixAgeSec: number;
+  source: 'reclaim_live';
+}
+
+export interface BusLegLiveSchedule {
+  liveFeedAvailable: boolean;
+  liveArrivals: LiveBusArrival[];
+  nextBus: LiveBusArrival | null;
+  secondBus: {
+    arrival: LiveBusArrival;
+    afterFirstMin: number;
+  } | null;
+  liveRouteNumbers: string[];
+  routesWithoutLiveGps: string[];
+}
+
+export interface LiveBusCandidateQuery {
+  routeId: string;
+  routeNumber: string;
+  boardingStopId: string;
+  dropStopId: string;
+}
+
 export interface PmpmlRouteDetail {
   routeId: string;
   routeNumber: string;
@@ -562,6 +598,235 @@ export function getLiveBoardingEstimate(
 }
 
 registerLiveVehicleLookup(getLiveBoardingEstimate);
+
+let testLiveBusesOverride: { buses: LivePmpmlBus[]; fetchedAtMs: number } | null = null;
+
+/**
+ * Test-only hook to inject deterministic `reclaim_live` vehicles without hitting external feeds.
+ */
+export function setLivePmpmlBusesForTests(
+  override: { buses: LivePmpmlBus[]; fetchedAtMs?: number } | null
+): void {
+  if (!override) {
+    testLiveBusesOverride = null;
+    return;
+  }
+  testLiveBusesOverride = {
+    buses: override.buses,
+    fetchedAtMs: override.fetchedAtMs ?? Date.now(),
+  };
+}
+
+function formatIstClockTime(epochMs: number): string {
+  return new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  })
+    .format(new Date(epochMs))
+    .replace(/\b(am|pm)\b/gi, (m) => m.toUpperCase());
+}
+
+/**
+ * Ensures the live Reclaim cache is warm without stalling trip planning if upstream is slow.
+ */
+export async function ensureFreshLiveFeedForPlanner(
+  nowMs: number = Date.now(),
+  timeoutMs: number = 1400
+): Promise<boolean> {
+  if (testLiveBusesOverride) {
+    return true;
+  }
+  if (
+    cachedLiveFetch &&
+    cachedLiveFetch.source === 'reclaim_live' &&
+    nowMs - cachedLiveFetch.fetchedAtMs < 12_000
+  ) {
+    return true;
+  }
+  try {
+    await Promise.race([
+      refreshLivePmpmlCacheIfNeeded(nowMs),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs)),
+    ]);
+  } catch {
+    // Non-fatal: caller checks cachedLiveFetch.source === 'reclaim_live'
+  }
+  return Boolean(cachedLiveFetch && cachedLiveFetch.source === 'reclaim_live');
+}
+
+/**
+ * Queries genuine `reclaim_live` GPS vehicles approaching a stop-pair along verified directional
+ * GTFS shapes (`boardIdx < dropIdx`, vehicle upstream of `boardingStop`).
+ *
+ * Returns approaching buses sorted strictly chronologically by arrival ETA (preserving repeated
+ * route numbers such as `64 -> 144 -> 64`), plus next/second bus timing and an explicit
+ * `routesWithoutLiveGps` list for verified routes that currently have no live approaching vehicle.
+ * Never fabricates or falls back to synthetic schedule ghosts.
+ */
+export function getLiveBusScheduleForCandidates(params: {
+  candidates: LiveBusCandidateQuery[];
+  allVerifiedRouteNumbers: string[];
+  nowMs?: number;
+  minEtaSec?: number;
+}): BusLegLiveSchedule {
+  const nowMs = params.nowMs ?? Date.now();
+  const minEtaSec = Math.max(0, params.minEtaSec ?? 0);
+
+  const uniqueVerified: string[] = [];
+  const seenVerified = new Set<string>();
+  for (const num of params.allVerifiedRouteNumbers) {
+    const clean = num.trim();
+    if (!clean) continue;
+    const upper = clean.toUpperCase();
+    if (!seenVerified.has(upper)) {
+      seenVerified.add(upper);
+      uniqueVerified.push(clean);
+    }
+  }
+
+  const activeSource = testLiveBusesOverride
+    ? {
+        source: 'reclaim_live' as const,
+        fetchedAtMs: testLiveBusesOverride.fetchedAtMs,
+        buses: testLiveBusesOverride.buses,
+      }
+    : cachedLiveFetch;
+
+  const liveFeedAvailable = Boolean(
+    activeSource &&
+      activeSource.source === 'reclaim_live' &&
+      nowMs - activeSource.fetchedAtMs <= 180_000
+  );
+
+  if (!liveFeedAvailable || !activeSource) {
+    return {
+      liveFeedAvailable: false,
+      liveArrivals: [],
+      nextBus: null,
+      secondBus: null,
+      liveRouteNumbers: [],
+      routesWithoutLiveGps: uniqueVerified,
+    };
+  }
+
+  const bestArrivalByVehicle = new Map<string, LiveBusArrival>();
+
+  for (const cand of params.candidates) {
+    if (!cand.routeId || !cand.boardingStopId || !cand.dropStopId) continue;
+    const idx = getRouteShapeIndex(cand.routeId);
+    if (!idx) continue;
+
+    const boardIdx = idx.stopIndexById.get(cand.boardingStopId);
+    const dropIdx = idx.stopIndexById.get(cand.dropStopId);
+    if (boardIdx === undefined || dropIdx === undefined || boardIdx >= dropIdx) continue;
+
+    const boardProgressM = idx.stopProgressM[boardIdx];
+    if (!Number.isFinite(boardProgressM)) continue;
+
+    for (const rawBus of activeSource.buses) {
+      if (rawBus.source !== 'reclaim_live') continue;
+
+      const exactRouteIdMatch = rawBus.routeId === cand.routeId;
+      const chartrDirectCodeMatch =
+        rawBus.routeId.startsWith('c:') &&
+        rawBus.routeNumber.trim().toUpperCase() === cand.routeNumber.trim().toUpperCase();
+      if (!exactRouteIdMatch && !chartrDirectCodeMatch) continue;
+
+      const bus = projectCachedBusToNow(rawBus, nowMs);
+      let vehProgressM = exactRouteIdMatch ? bus.shapeProgressMeters : undefined;
+      let crossTrackM = exactRouteIdMatch ? bus.crossTrackMeters : undefined;
+      if (vehProgressM === undefined || crossTrackM === undefined) {
+        const proj = projectPointOntoPolyline(idx.shape, idx.cumDistM, bus.lat, bus.lng);
+        vehProgressM = proj.progressM;
+        crossTrackM = proj.crossTrackM;
+      }
+
+      if (crossTrackM > MAX_SHAPE_SNAP_CROSSTRACK_M) continue;
+      // Bus must still be upstream of (or within 40m clearance at) the boarding stop
+      if (vehProgressM > boardProgressM + 40) continue;
+
+      const remainingM = Math.max(0, boardProgressM - vehProgressM);
+      const speedKmh =
+        bus.speedKmh >= 4 ? Math.min(58, bus.speedKmh) : DEFAULT_FALLBACK_SPEED_KMH;
+      const etaSec = Math.max(15, Math.round(remainingM / (speedKmh / 3.6)));
+      if (etaSec < minEtaSec || etaSec > 5400) continue;
+
+      const fixAgeSec = Math.max(
+        0,
+        Math.round(nowMs / 1000 - (rawBus.fixEpochSec ?? Math.floor(nowMs / 1000)))
+      );
+      if (fixAgeSec > 300) continue;
+
+      const etaMin = Math.max(1, Math.round(etaSec / 60));
+      const arrivalTimeText = formatIstClockTime(nowMs + etaSec * 1000);
+      const candidateArrival: LiveBusArrival = {
+        vehicleId: bus.id,
+        registration: bus.registration,
+        routeId: cand.routeId,
+        routeNumber: cand.routeNumber,
+        headsign: bus.headsign || cand.routeNumber,
+        etaMin,
+        etaSec,
+        arrivalTimeText,
+        remainingRoadKm: Math.round((remainingM / 1000) * 10) / 10,
+        speedKmh: Math.round(bus.speedKmh),
+        isStationary: Boolean(bus.isStationary),
+        fixAgeSec,
+        source: 'reclaim_live',
+      };
+
+      const existing = bestArrivalByVehicle.get(bus.id);
+      if (!existing || candidateArrival.etaSec < existing.etaSec) {
+        bestArrivalByVehicle.set(bus.id, candidateArrival);
+      }
+    }
+  }
+
+  const sortedArrivals = [...bestArrivalByVehicle.values()].sort(
+    (a, b) => a.etaSec - b.etaSec
+  );
+
+  for (let i = 1; i < sortedArrivals.length; i += 1) {
+    sortedArrivals[i].gapAfterPrevMin = Math.max(
+      0,
+      sortedArrivals[i].etaMin - sortedArrivals[i - 1].etaMin
+    );
+  }
+
+  const liveRouteNumbers: string[] = [];
+  const liveRouteSet = new Set<string>();
+  for (const arr of sortedArrivals) {
+    const upper = arr.routeNumber.trim().toUpperCase();
+    if (!liveRouteSet.has(upper)) {
+      liveRouteSet.add(upper);
+      liveRouteNumbers.push(arr.routeNumber.trim());
+    }
+  }
+
+  const routesWithoutLiveGps = uniqueVerified.filter(
+    (num) => !liveRouteSet.has(num.toUpperCase())
+  );
+
+  const nextBus = sortedArrivals[0] ?? null;
+  const secondBus =
+    sortedArrivals.length >= 2
+      ? {
+          arrival: sortedArrivals[1],
+          afterFirstMin: Math.max(0, sortedArrivals[1].etaMin - sortedArrivals[0].etaMin),
+        }
+      : null;
+
+  return {
+    liveFeedAvailable: true,
+    liveArrivals: sortedArrivals,
+    nextBus,
+    secondBus,
+    liveRouteNumbers,
+    routesWithoutLiveGps,
+  };
+}
 
 export { calculatePmpmlStageFare };
 

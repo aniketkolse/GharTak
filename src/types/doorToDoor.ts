@@ -62,8 +62,38 @@ export interface WalkLegDetail {
   source?: 'osrm' | 'google_routes' | 'estimated';
 }
 
+export interface LiveBusArrival {
+  vehicleId: string;
+  registration: string;
+  routeId: string;
+  routeNumber: string;
+  headsign: string;
+  etaMin: number;
+  etaSec: number;
+  arrivalTimeText: string;
+  gapAfterPrevMin?: number;
+  remainingRoadKm: number;
+  speedKmh: number;
+  isStationary: boolean;
+  fixAgeSec: number;
+  source: 'reclaim_live';
+}
+
+export interface BusLegLiveSchedule {
+  liveFeedAvailable: boolean;
+  liveArrivals: LiveBusArrival[];
+  nextBus: LiveBusArrival | null;
+  secondBus: {
+    arrival: LiveBusArrival;
+    afterFirstMin: number;
+  } | null;
+  liveRouteNumbers: string[];
+  routesWithoutLiveGps: string[];
+}
+
 export interface DoorToDoorPmpmlMatch {
   routeNumber: string;
+  allRouteNumbers?: string[];
   routeName: string;
   isAc?: boolean;
   isMetroFeeder: boolean;
@@ -82,6 +112,7 @@ export interface DoorToDoorPmpmlMatch {
   walkToDestinationMin: number;
   walkGeometry?: [number, number][];
   frequencyText: string;
+  liveSchedule?: BusLegLiveSchedule;
   source?: 'pmpml_gtfs' | 'google_transit';
 }
 
@@ -101,6 +132,7 @@ export interface DirectBusLeg {
   estimatedFareInr: number;
   frequencyText: string;
   routeGeometry?: [number, number][];
+  liveSchedule?: BusLegLiveSchedule;
 }
 
 export interface DirectBusItinerary {
@@ -122,6 +154,7 @@ export interface DirectBusItinerary {
   totalFareInr: number;
   totalDurationMin: number;
   totalDistanceKm: number;
+  liveSchedule?: BusLegLiveSchedule;
   source: 'pmpml_gtfs' | 'google_transit';
 }
 

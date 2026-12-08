@@ -1,6 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { calculatePmpmlStageFare } from './pmpmlLive';
+import {
+  calculatePmpmlStageFare,
+  ensureFreshLiveFeedForPlanner,
+  getLiveBusScheduleForCandidates,
+  type BusLegLiveSchedule,
+  type LiveBusCandidateQuery,
+} from './pmpmlLive';
 import { findAlias } from './geo';
 import {
   BoundedTtlCache,
@@ -153,6 +159,7 @@ export interface WalkLegDetail {
 
 export interface PmpmlBusMatch {
   routeNumber: string;
+  allRouteNumbers?: string[];
   routeName: string;
   isAc?: boolean;
   isMetroFeeder: boolean;
@@ -171,6 +178,7 @@ export interface PmpmlBusMatch {
   walkToDestinationMin: number;
   walkGeometry?: [number, number][];
   frequencyText: string;
+  liveSchedule?: BusLegLiveSchedule;
   source?: 'pmpml_gtfs' | 'google_transit';
 }
 
@@ -190,6 +198,7 @@ export interface DirectBusLeg {
   estimatedFareInr: number;
   frequencyText: string;
   routeGeometry?: [number, number][];
+  liveSchedule?: BusLegLiveSchedule;
 }
 
 export interface DirectBusItinerary {
@@ -211,6 +220,7 @@ export interface DirectBusItinerary {
   totalFareInr: number;
   totalDurationMin: number;
   totalDistanceKm: number;
+  liveSchedule?: BusLegLiveSchedule;
   source: 'pmpml_gtfs' | 'google_transit';
 }
 
@@ -223,6 +233,7 @@ export interface DoorToDoorInput {
   currentTimeIST?: Date;
   activeAlerts?: LiveExitAlert[];
   preference?: PlanPreferences['preference'];
+  googleTransitOptions?: FetchGoogleTransitOptions;
 }
 
 export interface TravelModeRecommendation {
@@ -898,13 +909,16 @@ export function loadPmpmlIndex(): PmpmlGtfsIndex {
   }
   for (const r of Object.values(gtfsBus.routesById)) {
     if (!r || !r.routeNumber || !Array.isArray(r.stopIds) || r.stopIds.length < 2) continue;
-    const freqMin = Number.isFinite(r.frequencyMin) ? Number(r.frequencyMin) : 20;
+    const freqText =
+      Number.isFinite(r.frequencyMin) && Number(r.frequencyMin) > 0
+        ? `Timetable ~${Number(r.frequencyMin)} min`
+        : undefined;
     routes.push({
       routeId: r.routeId,
       routeNumber: r.routeNumber,
       routeName: r.longName || r.routeNumber,
       isMetroFeeder: Boolean(r.isMetroFeeder),
-      frequencyText: `Every ${freqMin}–${freqMin + 8} min (PMPML GTFS)`,
+      frequencyText: freqText,
       stopIds: r.stopIds,
       shape: Array.isArray(r.shape) && r.shape.length >= 2 ? r.shape : undefined,
     });
@@ -2301,7 +2315,7 @@ async function enrichBusCandidates(
             c.dropStop,
             destinationCoords
           ),
-          frequencyText: c.route.frequencyText ?? 'Every 15–25 min (PMPML schedule)',
+          frequencyText: c.route.frequencyText?.trim() || '',
         };
       }
       const walkKm = Math.max(
@@ -2324,19 +2338,105 @@ async function enrichBusCandidates(
         busRouteGeometry: busRouteGeometry.length >= 2 ? busRouteGeometry : undefined,
         walkToDestinationKm: walkKm,
         walkToDestinationMin: Math.max(1, Math.round((walkKm / 4.8) * 60)),
-        frequencyText: c.route.frequencyText ?? 'Every 15–25 min (PMPML schedule)',
+        frequencyText: c.route.frequencyText?.trim() || '',
       };
     })
   );
 }
 
 export const GOOGLE_TRANSIT_FINAL_WALK_TRIGGER_KM = 1.2;
+export const HARD_TRIP_LOCAL_WALK_THRESHOLD_KM = 1.5;
+export const VIABLE_LOCAL_TRANSIT_DROP_WALK_KM = 1.2;
+
+export interface HardTripEvaluation {
+  isHardTrip: boolean;
+  reason: 'excessive_local_walk' | 'no_viable_local_transit' | 'easy_local_route';
+  localBestTotalWalkKm: number;
+  hasViableLocalTransitWithin1_2Km: boolean;
+}
 
 /**
- * Smart Trigger Gate (Option 2):
- * Call Google Routes API (TRANSIT) ONLY when GharTak's local PMPML GTFS engine looks weak:
- *  - 0 direct local bus routes matched, OR
- *  - Best local drop stop still leaves a final walk > 1.2 km.
+ * Evaluates whether GharTak's local Metro + PMPML GTFS engine already produced an easy route,
+ * or whether the trip is genuinely HARD enough to justify calling Google Transit API:
+ *  - Total local walking across all legs exceeds 1.5 km, OR
+ *  - Local Metro + PMPML GTFS finds 0 viable transit matches within 1.2 km of destination.
+ */
+export function evaluateHardTripForGoogleTransit(params: {
+  skipMetro: boolean;
+  directWalkKm: number;
+  metroTotalWalkKm?: number | null;
+  metroDropWalkKm?: number | null;
+  busItineraries: Array<{ walkToFirstStopKm: number; walkFromLastStopKm: number }>;
+}): HardTripEvaluation {
+  const walkCandidates: number[] = [];
+  let hasViableWithin1_2Km = false;
+
+  if (
+    !params.skipMetro &&
+    typeof params.metroTotalWalkKm === 'number' &&
+    Number.isFinite(params.metroTotalWalkKm)
+  ) {
+    walkCandidates.push(params.metroTotalWalkKm);
+    if (
+      typeof params.metroDropWalkKm === 'number' &&
+      params.metroDropWalkKm <= VIABLE_LOCAL_TRANSIT_DROP_WALK_KM
+    ) {
+      hasViableWithin1_2Km = true;
+    }
+  }
+
+  for (const it of params.busItineraries) {
+    const totalWalk = Math.round((it.walkToFirstStopKm + it.walkFromLastStopKm) * 100) / 100;
+    walkCandidates.push(totalWalk);
+    if (it.walkFromLastStopKm <= VIABLE_LOCAL_TRANSIT_DROP_WALK_KM) {
+      hasViableWithin1_2Km = true;
+    }
+  }
+
+  const localBestTotalWalkKm =
+    walkCandidates.length > 0
+      ? Math.round(Math.min(...walkCandidates) * 100) / 100
+      : Math.round(params.directWalkKm * 100) / 100;
+
+  if (!hasViableWithin1_2Km) {
+    return {
+      isHardTrip: true,
+      reason: 'no_viable_local_transit',
+      localBestTotalWalkKm,
+      hasViableLocalTransitWithin1_2Km: false,
+    };
+  }
+
+  if (localBestTotalWalkKm > HARD_TRIP_LOCAL_WALK_THRESHOLD_KM) {
+    return {
+      isHardTrip: true,
+      reason: 'excessive_local_walk',
+      localBestTotalWalkKm,
+      hasViableLocalTransitWithin1_2Km: true,
+    };
+  }
+
+  return {
+    isHardTrip: false,
+    reason: 'easy_local_route',
+    localBestTotalWalkKm,
+    hasViableLocalTransitWithin1_2Km: true,
+  };
+}
+
+/**
+ * Only accept & display a Google Transit-badged leg when it actually reduces total walking
+ * compared to the best local route (prevents pointless or longer-walk Google replacements).
+ */
+export function shouldAcceptGoogleTransitItinerary(params: {
+  googleTotalWalkKm: number;
+  localBestTotalWalkKm: number;
+}): boolean {
+  return params.googleTotalWalkKm < params.localBestTotalWalkKm - 0.05;
+}
+
+/**
+ * Legacy helper retained for targeted unit checks.
  */
 export function shouldTriggerGoogleTransit(params: {
   directCount: number;
@@ -2565,6 +2665,19 @@ export async function fetchGoogleTransitBusItinerary(
       const totalFareInr = legs.reduce((acc, l) => acc + l.estimatedFareInr, 0);
       const kind = legs.length === 1 ? 'direct' : 'one_transfer';
 
+      let realTransferWaitMin: number | undefined;
+      if (kind === 'one_transfer' && transitStepIndices.length >= 2) {
+        const leg1Arr = steps[transitStepIndices[0]]?.transitDetails?.stopDetails?.arrivalTime;
+        const leg2Dep = steps[transitStepIndices[1]]?.transitDetails?.stopDetails?.departureTime;
+        if (leg1Arr && leg2Dep) {
+          const arrMs = Date.parse(leg1Arr);
+          const depMs = Date.parse(leg2Dep);
+          if (Number.isFinite(arrMs) && Number.isFinite(depMs) && depMs >= arrMs) {
+            realTransferWaitMin = Math.max(1, Math.round((depMs - arrMs) / 60000));
+          }
+        }
+      }
+
       return {
         kind,
         headline:
@@ -2574,7 +2687,7 @@ export async function fetchGoogleTransitBusItinerary(
         legs,
         transferStopName: kind === 'one_transfer' ? legs[0].dropStopName : undefined,
         transferStopCoords: kind === 'one_transfer' ? legs[0].dropStopCoords : undefined,
-        transferWaitMin: kind === 'one_transfer' ? 6 : undefined,
+        transferWaitMin: realTransferWaitMin,
         walkToFirstStopKm: walkToKm,
         walkToFirstStopMin: Math.max(1, Math.round((walkToKm / 4.8) * 60)),
         walkFromLastStopKm: walkFromKm,
@@ -2606,6 +2719,7 @@ async function findOneTransferPmpmlItineraries(
     destRadiusKm?: number;
     maxResults?: number;
     isDaytime?: boolean;
+    nowMs?: number;
   } = {}
 ): Promise<DirectBusItinerary[]> {
   const straightKm = haversineKm(originCoords, destinationCoords);
@@ -2613,6 +2727,7 @@ async function findOneTransferPmpmlItineraries(
 
   const maxResults = options.maxResults ?? 3;
   const isDaytime = options.isDaytime ?? true;
+  const nowMs = options.nowMs ?? Date.now();
   const exclude = options.excludeRouteNumbers ?? new Set<string>();
 
   const runPass = (oRadKm: number, dRadKm: number) => {
@@ -2633,6 +2748,7 @@ async function findOneTransferPmpmlItineraries(
     >();
 
     for (const route of index.routes) {
+      if (!route.routeId || route.stopIds.length < 2) continue;
       if (isDaytime && isRatraniNightRoute(route.routeNumber)) continue;
       if (exclude.has(route.routeNumber.trim().toUpperCase())) continue;
 
@@ -2666,7 +2782,7 @@ async function findOneTransferPmpmlItineraries(
             arr = [];
             destRoutesByStop.set(sid, arr);
           }
-          if (arr.length < 8) {
+          if (arr.length < 18) {
             arr.push({ route, tIdx: t, dIdx: bestDIdx, dWalkKm: bestDWalk });
           }
         }
@@ -2690,7 +2806,7 @@ async function findOneTransferPmpmlItineraries(
     }
 
     const bestTransferByPair = new Map<string, TransferCandidate>();
-    const maxAllowedBusKm = Math.max(4.5, straightKm * 2.25 + 1.5);
+    const maxAllowedBusKm = Math.max(4.5, straightKm * 2.1 + 1.5);
 
     for (const orItem of originRoutes.slice(0, 80)) {
       for (let t1 = orItem.oIdx + 1; t1 < orItem.route.stopIds.length; t1 += 1) {
@@ -2699,16 +2815,18 @@ async function findOneTransferPmpmlItineraries(
         if (!secondLegs) continue;
         const transferStop = index.stops[transferStopId];
         const originStop = index.stops[orItem.route.stopIds[orItem.oIdx]];
-        if (!transferStop || !originStop) continue;
+        if (!transferStop || !originStop || originStop.id === transferStop.id) continue;
 
         for (const sl of secondLegs) {
-          if (sl.route.routeNumber.toUpperCase() === orItem.route.routeNumber.toUpperCase()) continue;
+          if (sl.route.routeNumber.trim().toUpperCase() === orItem.route.routeNumber.trim().toUpperCase()) {
+            continue;
+          }
           const dropStop = index.stops[sl.route.stopIds[sl.dIdx]];
-          if (!dropStop) continue;
+          if (!dropStop || dropStop.id === transferStop.id || dropStop.id === originStop.id) continue;
 
           const leg1Km = haversineKm(originStop, transferStop) * 1.25;
           const leg2Km = haversineKm(transferStop, dropStop) * 1.25;
-          if (leg1Km < 0.35 || leg2Km < 0.35) continue;
+          if (leg1Km < 0.45 || leg2Km < 0.45) continue;
           const totalBusKm = leg1Km + leg2Km;
           if (totalBusKm > maxAllowedBusKm) continue;
 
@@ -2744,11 +2862,15 @@ async function findOneTransferPmpmlItineraries(
     topTransfers = runPass(0.75, 0.75);
   }
 
+  if (topTransfers.length > 0) {
+    await ensureFreshLiveFeedForPlanner(nowMs);
+  }
+
   const results: DirectBusItinerary[] = [];
   for (const tr of topTransfers) {
     const oStop = index.stops[tr.r1.stopIds[tr.oIdx]];
     const dStop = index.stops[tr.r2.stopIds[tr.dIdx]];
-    if (!oStop || !dStop) continue;
+    if (!oStop || !dStop || !tr.r1.routeId || !tr.r2.routeId) continue;
 
     const leg1Geom = extractBusLegGeometry(tr.r1, tr.oIdx, tr.t1Idx, index);
     const leg2Geom = extractBusLegGeometry(tr.r2, tr.t2Idx, tr.dIdx, index);
@@ -2775,6 +2897,55 @@ async function findOneTransferPmpmlItineraries(
       getRoutedDistance(dStop, destinationCoords, 'walking'),
     ]);
 
+    // Check genuine live GPS availability on both legs — never invent fake waits
+    const leg1Live = getLiveBusScheduleForCandidates({
+      candidates: [
+        {
+          routeId: tr.r1.routeId,
+          routeNumber: tr.r1.routeNumber,
+          boardingStopId: oStop.id,
+          dropStopId: tr.transferStop.id,
+        },
+      ],
+      allVerifiedRouteNumbers: [tr.r1.routeNumber],
+      nowMs,
+    });
+
+    const leg2LiveAll = getLiveBusScheduleForCandidates({
+      candidates: [
+        {
+          routeId: tr.r2.routeId,
+          routeNumber: tr.r2.routeNumber,
+          boardingStopId: tr.transferStop.id,
+          dropStopId: dStop.id,
+        },
+      ],
+      allVerifiedRouteNumbers: [tr.r2.routeNumber],
+      nowMs,
+    });
+
+    let liveTransferWaitMin: number | undefined;
+    if (leg1Live.nextBus) {
+      const arrivalAtTransferSec = leg1Live.nextBus.etaSec + leg1Min * 60;
+      const connectingLeg2 = leg2LiveAll.liveArrivals.find(
+        (b) => b.etaSec >= arrivalAtTransferSec + 60
+      );
+      if (connectingLeg2) {
+        liveTransferWaitMin = Math.max(
+          1,
+          Math.round((connectingLeg2.etaSec - arrivalAtTransferSec) / 60)
+        );
+      }
+    }
+
+    const totalDurationMin =
+      walkStart.durationMin +
+      (leg1Live.nextBus?.etaMin ?? 0) +
+      leg1Min +
+      (liveTransferWaitMin ?? 0) +
+      leg2Min +
+      walkEnd.durationMin;
+
     results.push({
       kind: 'one_transfer',
       headline: `Bus ${tr.r1.routeNumber} → ${tr.r2.routeNumber} via ${tr.transferStop.name} · ₹${totalFareInr}`,
@@ -2791,8 +2962,11 @@ async function findOneTransferPmpmlItineraries(
           busDistanceKm: leg1Km,
           estimatedRideMin: leg1Min,
           estimatedFareInr: leg1Fare,
-          frequencyText: tr.r1.frequencyText ?? 'Every 15–20 min',
+          frequencyText: leg1Live.nextBus
+            ? `Next Bus ${leg1Live.nextBus.routeNumber} in ${leg1Live.nextBus.etaMin} min`
+            : 'Live GPS unavailable',
           routeGeometry: leg1Geom,
+          liveSchedule: leg1Live,
         },
         {
           routeNumber: tr.r2.routeNumber,
@@ -2806,13 +2980,16 @@ async function findOneTransferPmpmlItineraries(
           busDistanceKm: leg2Km,
           estimatedRideMin: leg2Min,
           estimatedFareInr: leg2Fare,
-          frequencyText: tr.r2.frequencyText ?? 'Every 15–20 min',
+          frequencyText: leg2LiveAll.nextBus
+            ? `Next Bus ${leg2LiveAll.nextBus.routeNumber} in ${leg2LiveAll.nextBus.etaMin} min`
+            : 'Live GPS unavailable',
           routeGeometry: leg2Geom,
+          liveSchedule: leg2LiveAll,
         },
       ],
       transferStopName: tr.transferStop.name,
       transferStopCoords: { lat: tr.transferStop.lat, lng: tr.transferStop.lng },
-      transferWaitMin: 6,
+      transferWaitMin: liveTransferWaitMin,
       walkToFirstStopKm: walkStart.distanceKm,
       walkToFirstStopMin: walkStart.durationMin,
       walkToFirstStopGeometry: anchorPolylineEndpoints(walkStart.geometry, originCoords, oStop),
@@ -2820,8 +2997,9 @@ async function findOneTransferPmpmlItineraries(
       walkFromLastStopMin: walkEnd.durationMin,
       walkFromLastStopGeometry: anchorPolylineEndpoints(walkEnd.geometry, dStop, destinationCoords),
       totalFareInr,
-      totalDurationMin: walkStart.durationMin + 4 + leg1Min + 6 + leg2Min + walkEnd.durationMin,
+      totalDurationMin,
       totalDistanceKm: Math.round((walkStart.distanceKm + leg1Km + leg2Km + walkEnd.distanceKm) * 10) / 10,
+      liveSchedule: leg1Live,
       source: 'pmpml_gtfs',
     });
   }
@@ -2846,6 +3024,10 @@ async function findDirectAndTransferPmpmlBuses(
   const directItineraries: DirectBusItinerary[] = [];
   const { hour } = getISTParts(nowIST);
   const isDaytime = hour >= 6 && hour < 22;
+  const nowMs = nowIST.getTime();
+
+  // Sync genuine live GPS feed in parallel with initial spatial scan
+  await ensureFreshLiveFeedForPlanner(nowMs);
 
   // 1. Adaptive tiered direct single-bus GTFS spatial match (never mixes farther stops when closer buses exist)
   const tieredDirect = searchTieredDirectGtfsRoutes(originCoords, destinationCoords, index, {
@@ -2922,33 +3104,59 @@ async function findDirectAndTransferPmpmlBuses(
     for (let i = 0; i < topGroups.length; i += 1) {
       const g = topGroups[i];
       const m = enrichedReps[i];
-      const allRouteNumbers = sortPmpmlRouteNumbers(g.candidates.map((c) => c.route.routeNumber));
-      const primaryRouteNumber = allRouteNumbers[0] ?? m.routeNumber;
+      const fallbackSortedNumbers = sortPmpmlRouteNumbers(
+        g.candidates.map((c) => c.route.routeNumber)
+      );
+
+      const liveQueries: LiveBusCandidateQuery[] = g.candidates
+        .filter((c) => Boolean(c.route.routeId))
+        .map((c) => ({
+          routeId: c.route.routeId!,
+          routeNumber: c.route.routeNumber,
+          boardingStopId: c.originStop.id,
+          dropStopId: c.dropStop.id,
+        }));
+
+      const liveSchedule = getLiveBusScheduleForCandidates({
+        candidates: liveQueries,
+        allVerifiedRouteNumbers: fallbackSortedNumbers,
+        nowMs,
+      });
+
+      // Live approaching buses ALWAYS lead in chronological arrival sequence; remaining verified routes follow as Live GPS unavailable
+      const orderedRouteNumbers =
+        liveSchedule.liveRouteNumbers.length > 0
+          ? [...liveSchedule.liveRouteNumbers, ...liveSchedule.routesWithoutLiveGps]
+          : fallbackSortedNumbers;
+
+      const primaryRouteNumber =
+        liveSchedule.nextBus?.routeNumber ?? orderedRouteNumbers[0] ?? m.routeNumber;
       const busDistKm = m.busDistanceKm;
       const busFareInr = calculatePmpmlStageFare(busDistKm, false);
       const walkToKm = Math.round((m.boardingWalkMeters / 1000) * 100) / 100;
       const walkToMin = Math.max(1, Math.round((walkToKm / 4.8) * 60));
       const rideMin = m.estimatedRideMin ?? Math.max(5, Math.round((busDistKm / 18) * 60));
-      const totalMin = walkToMin + 4 + rideMin + m.walkToDestinationMin;
+      const realWaitMin = liveSchedule.nextBus?.etaMin ?? 0;
+      const totalMin = walkToMin + realWaitMin + rideMin + m.walkToDestinationMin;
       const totalKm = Math.round((walkToKm + busDistKm + m.walkToDestinationKm) * 10) / 10;
 
       const headline =
-        allRouteNumbers.length > 1
-          ? `Direct PMPML ${allRouteNumbers.slice(0, 3).join(', ')}${allRouteNumbers.length > 3 ? ` +${allRouteNumbers.length - 3} more` : ''} · ₹${busFareInr}`
+        orderedRouteNumbers.length > 1
+          ? `Direct PMPML ${orderedRouteNumbers.slice(0, 3).join(', ')}${orderedRouteNumbers.length > 3 ? ` +${orderedRouteNumbers.length - 3} more` : ''} · ₹${busFareInr}`
           : `Direct PMPML ${primaryRouteNumber} · ₹${busFareInr}`;
 
       directItineraries.push({
         kind: 'direct',
         directTier: tieredDirect.tier,
         headline,
-        allRouteNumbers,
-        busCount: allRouteNumbers.length,
+        allRouteNumbers: orderedRouteNumbers,
+        busCount: orderedRouteNumbers.length,
         legs: [
           {
             routeNumber: primaryRouteNumber,
-            allRouteNumbers,
+            allRouteNumbers: orderedRouteNumbers,
             routeName: m.routeName,
-            isAc: m.isAc,
+            isAc: liveSchedule.nextBus ? m.isAc : m.isAc,
             isMetroFeeder: isShuttleOrFeederRoute(primaryRouteNumber, m.isMetroFeeder),
             boardingStopName: m.boardingStopName,
             boardingStopCoords: m.boardingStopCoords ?? originCoords,
@@ -2958,13 +3166,11 @@ async function findDirectAndTransferPmpmlBuses(
             busDistanceKm: busDistKm,
             estimatedRideMin: rideMin,
             estimatedFareInr: busFareInr,
-            frequencyText:
-              allRouteNumbers.length >= 5
-                ? 'Every 3–6 min (high-frequency corridor)'
-                : allRouteNumbers.length >= 2
-                  ? 'Every 6–10 min (combined buses)'
-                  : m.frequencyText,
+            frequencyText: liveSchedule.nextBus
+              ? `Next Bus ${liveSchedule.nextBus.routeNumber} in ${liveSchedule.nextBus.etaMin} min`
+              : m.frequencyText || 'Live GPS unavailable',
             routeGeometry: m.busRouteGeometry,
+            liveSchedule,
           },
         ],
         walkToFirstStopKm: walkToKm,
@@ -2976,6 +3182,7 @@ async function findDirectAndTransferPmpmlBuses(
         totalFareInr: busFareInr,
         totalDurationMin: totalMin,
         totalDistanceKm: totalKm,
+        liveSchedule,
         source: 'pmpml_gtfs',
       });
     }
@@ -3002,11 +3209,23 @@ async function findDirectAndTransferPmpmlBuses(
       excludeRouteNumbers: uniqueDirectRouteNumbers,
       maxResults: 3,
       isDaytime,
+      nowMs,
     }
   );
 
-  directItineraries.sort((a, b) => a.totalDurationMin - b.totalDurationMin);
-  transferItineraries.sort((a, b) => a.totalDurationMin - b.totalDurationMin);
+  // Order Direct Bus itineraries so routes with approaching live GPS buses come first, then fastest total time
+  directItineraries.sort((a, b) => {
+    const aLive = a.liveSchedule?.nextBus ? 0 : 1;
+    const bLive = b.liveSchedule?.nextBus ? 0 : 1;
+    if (aLive !== bLive) return aLive - bLive;
+    return a.totalDurationMin - b.totalDurationMin;
+  });
+  transferItineraries.sort((a, b) => {
+    const aLive = a.liveSchedule?.nextBus ? 0 : 1;
+    const bLive = b.liveSchedule?.nextBus ? 0 : 1;
+    if (aLive !== bLive) return aLive - bLive;
+    return a.totalDurationMin - b.totalDurationMin;
+  });
 
   const trimmedDirect = directItineraries.slice(0, 4);
   const trimmedTransfer = transferItineraries.slice(0, 3);
@@ -3021,9 +3240,7 @@ async function findDirectAndTransferPmpmlBuses(
 /**
  * Strictly finds ONLY genuine direct single-bus PMPML routes connecting a starting point to a Metro station
  * (or a Metro station exit to a destination).
- * - Tier 1 (<= 450 m origin & drop) stops immediately when matched (e.g. Karve Nagar -> Vanaz = ONLY Bus 77).
- * - Tier 2 (<= 750 m) runs ONLY if Tier 1 returns 0 routes.
- * - Never returns unrelated corridor routes or unverified bundled feeder dumps.
+ * Enriches each match with genuine approaching live GPS arrival timing (no synthetic buses).
  */
 async function findConnectingPmpmlBuses(
   boardingPoint: LatLng,
@@ -3033,6 +3250,7 @@ async function findConnectingPmpmlBuses(
 ): Promise<PmpmlBusMatch[]> {
   const { hour } = getISTParts(nowIST);
   const isDaytime = hour >= 6 && hour < 22;
+  const nowMs = nowIST.getTime();
 
   const tiered = searchTieredDirectGtfsRoutes(boardingPoint, destinationCoords, index, {
     allowOuterCorridor: false,
@@ -3043,7 +3261,50 @@ async function findConnectingPmpmlBuses(
     return [];
   }
 
-  return enrichBusCandidates(tiered.candidates, boardingPoint, destinationCoords, index, 3);
+  await ensureFreshLiveFeedForPlanner(nowMs);
+  const enriched = await enrichBusCandidates(
+    tiered.candidates,
+    boardingPoint,
+    destinationCoords,
+    index,
+    3
+  );
+
+  const withLive = enriched.map((match, idx) => {
+    const cand = tiered.candidates[idx];
+    if (!cand?.route.routeId) return match;
+    const liveSchedule = getLiveBusScheduleForCandidates({
+      candidates: [
+        {
+          routeId: cand.route.routeId,
+          routeNumber: cand.route.routeNumber,
+          boardingStopId: cand.originStop.id,
+          dropStopId: cand.dropStop.id,
+        },
+      ],
+      allVerifiedRouteNumbers: [cand.route.routeNumber],
+      nowMs,
+    });
+    return {
+      ...match,
+      liveSchedule,
+      frequencyText: liveSchedule.nextBus
+        ? `Next Bus ${liveSchedule.nextBus.routeNumber} in ${liveSchedule.nextBus.etaMin} min`
+        : match.frequencyText || 'Live GPS unavailable',
+    };
+  });
+
+  return withLive.sort((a, b) => {
+    const aLive = a.liveSchedule?.nextBus?.etaSec ?? Infinity;
+    const bLive = b.liveSchedule?.nextBus?.etaSec ?? Infinity;
+    if ((aLive < Infinity) !== (bLive < Infinity)) {
+      return aLive < Infinity ? -1 : 1;
+    }
+    if (aLive < Infinity && bLive < Infinity && Math.abs(aLive - bLive) > 120) {
+      return aLive - bLive;
+    }
+    return a.walkToDestinationKm - b.walkToDestinationKm;
+  });
 }
 
 function buildRecommendationFromJourneys(params: {
@@ -3356,34 +3617,40 @@ export async function planDoorToDoorTrip(
       nowIST
     );
 
-    // Smart Trigger on short non-walk-only trips when local GTFS direct bus coverage looks weak
+    // Hard-Trip Gate on short non-walk-only trips: skip Google Transit unless total local walk > 1.5 km
+    // or 0 viable transit matches drop within 1.2 km, and accept ONLY if Google reduces walking.
     if (!directAutoWalkOption.preferWalk) {
-      const bestLocalDirectWalkKm =
-        directOnlyItineraries.length > 0
-          ? Math.min(...directOnlyItineraries.map((i) => i.walkFromLastStopKm))
-          : null;
-      if (
-        shouldTriggerGoogleTransit({
-          directCount: directOnlyItineraries.length,
-          bestFinalWalkKm: bestLocalDirectWalkKm,
-        })
-      ) {
+      const hardTripEval = evaluateHardTripForGoogleTransit({
+        skipMetro: true,
+        directWalkKm: directWalk.distanceKm,
+        busItineraries: [...directOnlyItineraries, ...transferOnlyItineraries],
+      });
+      if (hardTripEval.isHardTrip) {
         const googleDirect = await fetchGoogleTransitBusItinerary(originCoords, destCoords, {
           nowMs: nowIST.getTime(),
+          ...input.googleTransitOptions,
         });
         if (googleDirect) {
-          if (googleDirect.kind === 'direct') {
-            directOnlyItineraries.unshift(googleDirect);
-            const asMatch = convertDirectGoogleItineraryToPmpmlMatch(
-              googleDirect,
-              originCoords,
-              destCoords
-            );
-            if (asMatch) {
-              directBuses.unshift(asMatch);
+          const googleWalkKm = googleDirect.walkToFirstStopKm + googleDirect.walkFromLastStopKm;
+          if (
+            shouldAcceptGoogleTransitItinerary({
+              googleTotalWalkKm: googleWalkKm,
+              localBestTotalWalkKm: hardTripEval.localBestTotalWalkKm,
+            })
+          ) {
+            if (googleDirect.kind === 'direct') {
+              directOnlyItineraries.unshift(googleDirect);
+              const asMatch = convertDirectGoogleItineraryToPmpmlMatch(
+                googleDirect,
+                originCoords,
+                destCoords
+              );
+              if (asMatch) {
+                directBuses.unshift(asMatch);
+              }
+            } else {
+              transferOnlyItineraries.unshift(googleDirect);
             }
-          } else {
-            transferOnlyItineraries.unshift(googleDirect);
           }
         }
       }
@@ -3574,72 +3841,95 @@ export async function planDoorToDoorTrip(
       : Promise.resolve([] as DirectBusItinerary[]),
   ]);
 
-  // Smart Trigger (Option 2 — Max 1 Google Routes Essentials call per trip plan):
-  // 1) Check alighting Metro exit -> destination last-mile leg when not walk-only.
-  // 2) If not spent there, check end-to-end Direct Bus leg.
-  let googleTransitCallSpent = false;
+  // Hard-Trip-Only Google Transit Gate (Max 1 Google Routes Essentials call per trip plan):
+  // Trigger ONLY when total local walking across all legs exceeds 1.5 km OR local Metro + PMPML GTFS
+  // finds 0 viable transit matches within 1.2 km of destination.
+  // Accept and display Google Transit ONLY when it actually reduces total walking vs. the local route.
+  const metroFirstMileWalkKm = firstMileWalk.walkOnly
+    ? firstMileWalk.distanceKm
+    : firstMileBuses[0]
+      ? firstMileBuses[0].boardingWalkMeters / 1000
+      : firstMileWalk.distanceKm;
+  const metroLastMileDropWalkKm = lastMileWalk.walkOnly
+    ? lastMileWalk.distanceKm
+    : pmpmlMatches[0]
+      ? pmpmlMatches[0].walkToDestinationKm
+      : lastMileTransferBuses[0]
+        ? lastMileTransferBuses[0].walkFromLastStopKm
+        : lastMileWalk.distanceKm;
+  const metroLastMileTotalWalkKm = lastMileWalk.walkOnly
+    ? lastMileWalk.distanceKm
+    : pmpmlMatches[0]
+      ? pmpmlMatches[0].boardingWalkMeters / 1000 + pmpmlMatches[0].walkToDestinationKm
+      : lastMileTransferBuses[0]
+        ? lastMileTransferBuses[0].walkToFirstStopKm + lastMileTransferBuses[0].walkFromLastStopKm
+        : lastMileWalk.distanceKm;
+  const metroTotalWalkKm = Math.round((metroFirstMileWalkKm + metroLastMileTotalWalkKm) * 100) / 100;
 
-  if (!lastMileWalk.walkOnly) {
-    const bestLastMileWalkKm =
-      pmpmlMatches.length > 0
-        ? Math.min(...pmpmlMatches.map((m) => m.walkToDestinationKm))
-        : null;
-    if (
-      shouldTriggerGoogleTransit({
-        directCount: pmpmlMatches.length,
-        bestFinalWalkKm: bestLastMileWalkKm,
-      })
-    ) {
-      googleTransitCallSpent = true;
+  const hardTripEval = evaluateHardTripForGoogleTransit({
+    skipMetro: false,
+    directWalkKm: directWalk.distanceKm,
+    metroTotalWalkKm,
+    metroDropWalkKm: metroLastMileDropWalkKm,
+    busItineraries: [...directOnlyItineraries, ...transferOnlyItineraries],
+  });
+
+  if (hardTripEval.isHardTrip) {
+    const queryLastMileFromExit =
+      !lastMileWalk.walkOnly &&
+      metroFirstMileWalkKm <= 0.8 &&
+      metroLastMileDropWalkKm > VIABLE_LOCAL_TRANSIT_DROP_WALK_KM;
+
+    if (queryLastMileFromExit) {
       const googleLastMile = await fetchGoogleTransitBusItinerary(
         exitDecision.recommendedExit.coords,
         destCoords,
-        { nowMs: nowIST.getTime() }
+        { nowMs: nowIST.getTime(), ...input.googleTransitOptions }
       );
       if (googleLastMile) {
-        if (googleLastMile.kind === 'direct') {
-          const googleMatch = convertDirectGoogleItineraryToPmpmlMatch(
-            googleLastMile,
-            exitDecision.recommendedExit.coords,
-            destCoords
-          );
-          if (googleMatch) {
-            const alreadyMatchedCloser = pmpmlMatches.some(
-              (m) =>
-                m.routeNumber.toLowerCase() === googleMatch.routeNumber.toLowerCase() &&
-                m.walkToDestinationKm <= googleMatch.walkToDestinationKm
+        const googleCombinedWalkKm =
+          metroFirstMileWalkKm +
+          googleLastMile.walkToFirstStopKm +
+          googleLastMile.walkFromLastStopKm;
+        if (
+          shouldAcceptGoogleTransitItinerary({
+            googleTotalWalkKm: googleCombinedWalkKm,
+            localBestTotalWalkKm: hardTripEval.localBestTotalWalkKm,
+          })
+        ) {
+          if (googleLastMile.kind === 'direct') {
+            const googleMatch = convertDirectGoogleItineraryToPmpmlMatch(
+              googleLastMile,
+              exitDecision.recommendedExit.coords,
+              destCoords
             );
-            if (!alreadyMatchedCloser) {
+            if (googleMatch) {
               pmpmlMatches.unshift(googleMatch);
             }
+          } else {
+            lastMileTransferBuses.unshift(googleLastMile);
           }
-        } else {
-          lastMileTransferBuses.unshift(googleLastMile);
         }
       }
-    }
-  }
-
-  if (!googleTransitCallSpent) {
-    const bestDirectBusWalkKm =
-      directOnlyItineraries.length > 0
-        ? Math.min(...directOnlyItineraries.map((i) => i.walkFromLastStopKm))
-        : null;
-    if (
-      shouldTriggerGoogleTransit({
-        directCount: directOnlyItineraries.length,
-        bestFinalWalkKm: bestDirectBusWalkKm,
-      })
-    ) {
-      googleTransitCallSpent = true;
+    } else {
       const googleDirect = await fetchGoogleTransitBusItinerary(originCoords, destCoords, {
         nowMs: nowIST.getTime(),
+        ...input.googleTransitOptions,
       });
       if (googleDirect) {
-        if (googleDirect.kind === 'direct') {
-          directOnlyItineraries.unshift(googleDirect);
-        } else {
-          transferOnlyItineraries.unshift(googleDirect);
+        const googleTotalWalkKm =
+          googleDirect.walkToFirstStopKm + googleDirect.walkFromLastStopKm;
+        if (
+          shouldAcceptGoogleTransitItinerary({
+            googleTotalWalkKm,
+            localBestTotalWalkKm: hardTripEval.localBestTotalWalkKm,
+          })
+        ) {
+          if (googleDirect.kind === 'direct') {
+            directOnlyItineraries.unshift(googleDirect);
+          } else {
+            transferOnlyItineraries.unshift(googleDirect);
+          }
         }
       }
     }

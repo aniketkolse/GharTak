@@ -1669,6 +1669,33 @@ export const TripPlanResult: React.FC = () => {
                               <strong>{topBus.dropStopName}</strong> (₹{topBus.estimatedFareInr} ·{' '}
                               {formatDistance(topBus.walkToDestinationKm, { lang })} walk).
                             </div>
+                            <div className="text-[11px] font-bold text-[var(--green)] gt-num">
+                              {topBus.liveSchedule?.nextBus ? (
+                                <>
+                                  {t.nextBusLabel}: Bus {topBus.liveSchedule.nextBus.routeNumber} ·{' '}
+                                  {topBus.liveSchedule.nextBus.etaMin} min ·{' '}
+                                  {topBus.liveSchedule.nextBus.arrivalTimeText}
+                                  {topBus.liveSchedule.secondBus && (
+                                    <span className="text-[var(--muted)] font-semibold">
+                                      {' '}
+                                      · {t.secondBusLabel}: Bus{' '}
+                                      {topBus.liveSchedule.secondBus.arrival.routeNumber} (
+                                      {t.afterFirstMinTemplate.replace(
+                                        '{m}',
+                                        String(topBus.liveSchedule.secondBus.afterFirstMin)
+                                      )}
+                                      )
+                                    </span>
+                                  )}
+                                </>
+                              ) : (
+                                <span className="text-[var(--muted)] font-semibold">
+                                  {topBus.source === 'google_transit'
+                                    ? topBus.frequencyText || t.googleTransitBadge
+                                    : t.liveGpsUnavailable}
+                                </span>
+                              )}
+                            </div>
                           </div>
                         ) : resolvedLastMileChoice === 'switch_bus' && topLastTransfer && topLastTransfer.legs[1] ? (
                           <div className="space-y-1">
@@ -1693,6 +1720,14 @@ export const TripPlanResult: React.FC = () => {
                                 : lang === 'hi'
                                   ? `बस बदलें: ${topLastTransfer.transferStopName} → बस ${topLastTransfer.legs[1].routeNumber} → ${topLastTransfer.legs[1].dropStopName} (₹${topLastTransfer.totalFareInr})`
                                   : `Switch at ${topLastTransfer.transferStopName} → Bus ${topLastTransfer.legs[1].routeNumber} → ${topLastTransfer.legs[1].dropStopName} (₹${topLastTransfer.totalFareInr})`}
+                            </div>
+                            <div className="text-[11px] font-semibold text-[var(--muted)] gt-num">
+                              {typeof topLastTransfer.transferWaitMin === 'number'
+                                ? t.switchWaitTemplate.replace(
+                                    '{m}',
+                                    String(topLastTransfer.transferWaitMin)
+                                  )
+                                : t.waitUnknownLabel}
                             </div>
                           </div>
                         ) : resolvedLastMileChoice === 'auto' ? (
@@ -1860,10 +1895,10 @@ export const TripPlanResult: React.FC = () => {
                           ? 'सीधी PMPML बस नहीं मिली'
                           : 'No single direct PMPML bus matched nearby'
                       : lang === 'mr'
-                        ? 'या मार्गासाठी १-बदल बस मार्ग सापडला नाही'
+                        ? `${t.notAvailableLabel} · या मार्गासाठी १-बदल बस मार्ग सापडला नाही`
                         : lang === 'hi'
-                          ? 'इस रूट पर 1-बदलाव बस विकल्प नहीं मिला'
-                          : 'No 1-switch PMPML bus itinerary matched this trip'}
+                          ? `${t.notAvailableLabel} · इस रूट पर 1-बदलाव बस विकल्प नहीं मिला`
+                          : `${t.notAvailableLabel} · No 1-switch PMPML bus itinerary matched this trip`}
                   </div>
                   <p className="text-[11.5px] font-semibold text-[var(--muted)] m-0 leading-snug">
                     {selectedDirectBusSubTab === 'direct' && transferOnlyItineraries.length > 0
@@ -1941,6 +1976,9 @@ export const TripPlanResult: React.FC = () => {
                           : itinNums.length > 1
                             ? `${itin.legs[0].boardingStopName} (${itinNums.length} buses)`
                             : `Bus ${itinNums[0]}`;
+                      const nextEtaTag = itin.liveSchedule?.nextBus
+                        ? ` · ${itin.liveSchedule.nextBus.etaMin}m`
+                        : '';
                       return (
                         <button
                           key={`${itin.kind}-${itin.legs.map((l) => l.routeNumber).join('-')}-${localIdx}`}
@@ -1955,6 +1993,7 @@ export const TripPlanResult: React.FC = () => {
                           }`}
                         >
                           {label} · ₹{itin.totalFareInr}
+                          {nextEtaTag}
                         </button>
                       );
                     })}
@@ -2013,8 +2052,17 @@ export const TripPlanResult: React.FC = () => {
                               </span>
                             )}
                           </div>
-                          <span className="text-[10.5px] font-bold text-[var(--muted)] truncate">
-                            {activeDirectBus.legs[0].frequencyText}
+                          <span className="text-[10.5px] font-bold text-[var(--muted)] truncate gt-num">
+                            {(() => {
+                              const leg1Sched =
+                                activeDirectBus.legs[0].liveSchedule ?? activeDirectBus.liveSchedule;
+                              if (leg1Sched?.nextBus) {
+                                return `${t.nextBusLabel}: ${leg1Sched.nextBus.routeNumber} · ${leg1Sched.nextBus.etaMin} min`;
+                              }
+                              return activeDirectBus.source === 'google_transit'
+                                ? activeDirectBus.legs[0].frequencyText || t.googleTransitBadge
+                                : t.liveGpsUnavailable;
+                            })()}
                           </span>
                         </div>
                         <div className="text-[13px] font-extrabold text-[var(--ink)] leading-snug">
@@ -2050,26 +2098,110 @@ export const TripPlanResult: React.FC = () => {
                         </div>
                       </div>
 
-                      {/* All Matching PMPML Bus Numbers as Scannable Chips */}
-                      <div className="p-3 space-y-1.5">
-                        <div className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--green)]">
-                          {lang === 'mr'
-                            ? 'यापैकी कोणतीही बस पकडा'
-                            : lang === 'hi'
-                              ? 'इनमें से कोई भी बस पकड़ें'
-                              : 'Board any of these buses'}
-                        </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {activeDirectBusNumbers.map((num) => (
-                            <span
-                              key={num}
-                              className="px-2.5 py-0.5 rounded-md bg-[var(--white)] text-[var(--green)] border border-[var(--green)]/30 text-[11px] font-extrabold gt-num"
-                            >
-                              {num}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
+                      {/* Chronological Live GPS Arrivals + Verified Route Availability */}
+                      {(() => {
+                        const leg1Sched =
+                          activeDirectBus.legs[0].liveSchedule ?? activeDirectBus.liveSchedule;
+                        const liveArrivals = leg1Sched?.liveArrivals ?? [];
+                        const nextBus = leg1Sched?.nextBus;
+                        const secondBus = leg1Sched?.secondBus;
+                        const noGpsRoutes =
+                          leg1Sched && liveArrivals.length > 0
+                            ? leg1Sched.routesWithoutLiveGps
+                            : activeDirectBusNumbers;
+
+                        return (
+                          <div className="p-3 space-y-2.5">
+                            {nextBus ? (
+                              <>
+                                {/* Next Bus & 2nd Bus Timing Strip */}
+                                <div className="grid grid-cols-2 divide-x divide-[var(--green)]/20 rounded-[12px] bg-[var(--white)] border border-[var(--green)]/25 overflow-hidden">
+                                  <div className="px-2.5 py-2 space-y-0.5">
+                                    <div className="text-[9.5px] font-extrabold uppercase tracking-wider text-[var(--green)]">
+                                      {t.nextBusLabel}
+                                    </div>
+                                    <div className="text-xs font-extrabold text-[var(--ink)] gt-num">
+                                      Bus {nextBus.routeNumber} · {nextBus.etaMin} min
+                                    </div>
+                                    <div className="text-[11px] font-bold text-[var(--muted)] gt-num">
+                                      {nextBus.arrivalTimeText}
+                                    </div>
+                                  </div>
+                                  <div className="px-2.5 py-2 space-y-0.5">
+                                    <div className="text-[9.5px] font-extrabold uppercase tracking-wider text-[var(--muted)]">
+                                      {t.secondBusLabel}
+                                    </div>
+                                    {secondBus ? (
+                                      <>
+                                        <div className="text-xs font-extrabold text-[var(--ink)] gt-num">
+                                          Bus {secondBus.arrival.routeNumber} ·{' '}
+                                          {t.afterFirstMinTemplate.replace(
+                                            '{m}',
+                                            String(secondBus.afterFirstMin)
+                                          )}
+                                        </div>
+                                        <div className="text-[11px] font-bold text-[var(--muted)] gt-num">
+                                          {secondBus.arrival.arrivalTimeText}
+                                        </div>
+                                      </>
+                                    ) : (
+                                      <div className="text-xs font-bold text-[var(--muted)] pt-0.5">
+                                        {t.notAvailableLabel}
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {/* Exact Chronological Live Sequence (preserves repeats like 64 -> 144 -> 64) */}
+                                <div className="space-y-1">
+                                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--green)]">
+                                    {t.approachingOrderLabel}
+                                  </div>
+                                  <ol className="m-0 p-0 list-none rounded-[12px] bg-[var(--white)] border border-[var(--green)]/20 divide-y divide-[var(--line)]">
+                                    {liveArrivals.slice(0, 6).map((arr, idx) => (
+                                      <li
+                                        key={`${arr.vehicleId}-${idx}`}
+                                        className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs gt-num"
+                                      >
+                                        <span className="font-extrabold text-[var(--ink)] truncate">
+                                          #{idx + 1} · Bus {arr.routeNumber}
+                                          <span className="font-semibold text-[var(--muted)]">
+                                            {' '}
+                                            · {arr.etaMin} min
+                                            {idx > 0 && typeof arr.gapAfterPrevMin === 'number'
+                                              ? ` (+${arr.gapAfterPrevMin}m)`
+                                              : ''}
+                                          </span>
+                                        </span>
+                                        <span className="text-[11px] font-bold text-[var(--green)] shrink-0">
+                                          {arr.arrivalTimeText}
+                                        </span>
+                                      </li>
+                                    ))}
+                                  </ol>
+                                </div>
+                              </>
+                            ) : (
+                              <div className="rounded-[10px] bg-[var(--white)] border border-[var(--green)]/20 px-3 py-2 text-[11.5px] font-bold text-[var(--muted)]">
+                                {activeDirectBus.source === 'google_transit'
+                                  ? activeDirectBus.legs[0].frequencyText || t.googleTransitNote
+                                  : t.liveTimingUnavailable}
+                              </div>
+                            )}
+
+                            {noGpsRoutes.length > 0 && (
+                              <div className="text-[11px] font-semibold text-[var(--ink)] leading-relaxed pt-0.5 gt-num">
+                                <span className="font-extrabold text-[var(--muted)]">
+                                  {t.verifiedRoutesNoGps}:{' '}
+                                </span>
+                                <span className="font-extrabold text-[var(--green)]">
+                                  {noGpsRoutes.join(' · ')}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
 
@@ -2090,7 +2222,12 @@ export const TripPlanResult: React.FC = () => {
                                   : 'Switch to 2nd Bus'}
                             </span>
                             <span className="text-[11px] font-bold text-[var(--ink)] gt-num">
-                              ~5–8 min wait
+                              {typeof activeDirectBus.transferWaitMin === 'number'
+                                ? t.switchWaitTemplate.replace(
+                                    '{m}',
+                                    String(activeDirectBus.transferWaitMin)
+                                  )
+                                : t.waitUnknownLabel}
                             </span>
                           </div>
                           <div className="text-xs font-extrabold text-[var(--ink)] mt-0.5">
@@ -2109,8 +2246,10 @@ export const TripPlanResult: React.FC = () => {
                               <span className="px-2.5 py-0.5 rounded-md bg-[var(--green)] text-[var(--white)] text-[10.5px] font-extrabold gt-num uppercase">
                                 Leg 2 · PMPML {activeDirectBus.legs[1].routeNumber}
                               </span>
-                              <span className="text-[10.5px] font-bold text-[var(--muted)]">
-                                {activeDirectBus.legs[1].frequencyText}
+                              <span className="text-[10.5px] font-bold text-[var(--muted)] gt-num">
+                                {activeDirectBus.legs[1].liveSchedule?.nextBus
+                                  ? `${t.nextBusLabel}: ${activeDirectBus.legs[1].liveSchedule.nextBus.routeNumber} · ${activeDirectBus.legs[1].liveSchedule.nextBus.etaMin} min`
+                                  : t.liveGpsUnavailable}
                               </span>
                             </div>
                             <div className="text-[13px] font-extrabold text-[var(--ink)] leading-snug">
@@ -2142,6 +2281,29 @@ export const TripPlanResult: React.FC = () => {
                                 ₹{activeDirectBus.legs[1].estimatedFareInr}
                               </div>
                             </div>
+                          </div>
+                          <div className="px-3 py-2 border-t border-[var(--green)]/20 bg-[var(--white)]/75 text-[11px] font-semibold text-[var(--ink)] gt-num">
+                            {activeDirectBus.legs[1].liveSchedule?.nextBus ? (
+                              <>
+                                <span className="font-extrabold text-[var(--green)]">
+                                  {t.nextBusLabel}: Bus {activeDirectBus.legs[1].liveSchedule.nextBus.routeNumber}
+                                </span>{' '}
+                                · {activeDirectBus.legs[1].liveSchedule.nextBus.etaMin} min ·{' '}
+                                {activeDirectBus.legs[1].liveSchedule.nextBus.arrivalTimeText}
+                                {activeDirectBus.legs[1].liveSchedule.secondBus && (
+                                  <span className="text-[var(--muted)]">
+                                    {' '}
+                                    · {t.secondBusLabel}:{' '}
+                                    {t.afterFirstMinTemplate.replace(
+                                      '{m}',
+                                      String(activeDirectBus.legs[1].liveSchedule.secondBus.afterFirstMin)
+                                    )}
+                                  </span>
+                                )}
+                              </>
+                            ) : (
+                              <span className="text-[var(--muted)]">{t.liveTimingUnavailable}</span>
+                            )}
                           </div>
                         </div>
                       </div>
