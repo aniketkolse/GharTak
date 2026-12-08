@@ -178,11 +178,13 @@ function anchorEndpoints(
       [to.lat, to.lng],
     ];
   }
-  if (haversineMeters({ lat: pts[0][0], lng: pts[0][1] }, from) > 15) {
+  const startGapM = haversineMeters({ lat: pts[0][0], lng: pts[0][1] }, from);
+  if (startGapM > 4 && startGapM <= 28) {
     pts.unshift([from.lat, from.lng]);
   }
   const last = pts[pts.length - 1];
-  if (haversineMeters({ lat: last[0], lng: last[1] }, to) > 15) {
+  const endGapM = haversineMeters({ lat: last[0], lng: last[1] }, to);
+  if (endGapM > 4 && endGapM <= 28) {
     pts.push([to.lat, to.lng]);
   }
   return pts.length >= 2
@@ -354,50 +356,54 @@ export async function walkRoute(from: LatLng, to: LatLng): Promise<WalkLeg> {
   if (cached) return cached;
 
   if (isOsrmAvailable(nowMs) && acquireSlot()) {
+    const footServers = [
+      `${OSRM_FOOT_BASE}/route/v1/foot`,
+      'https://router.project-osrm.org/route/v1/foot',
+    ];
     try {
-      const url = `${OSRM_FOOT_BASE}/route/v1/foot/${from.lng},${from.lat};${to.lng},${to.lat}?overview=simplified&geometries=geojson`;
-      const response = await fetch(url, {
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-        headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
-      });
-      if (response.ok) {
-        const data = (await response.json()) as OsrmRouteResponse;
-        const route = data.routes?.[0];
-        const coords = route?.geometry?.coordinates;
-        if (
-          data.code === 'Ok' &&
-          route &&
-          typeof route.distance === 'number' &&
-          typeof route.duration === 'number' &&
-          Array.isArray(coords) &&
-          coords.length >= 2
-        ) {
-          recordOsrmSuccess();
-          const latLngPts: [number, number][] = coords.map(([lng, lat]) => [lat, lng]);
-          const anchored = anchorEndpoints(latLngPts, from, to);
-          const distanceKm = Math.round((route.distance / 1000) * 1000) / 1000;
-          const durationMin = Math.max(1, Math.round(route.duration / 60));
+      for (const baseUrl of footServers) {
+        try {
+          const url = `${baseUrl}/${from.lng},${from.lat};${to.lng},${to.lat}?overview=full&geometries=geojson`;
+          const response = await fetch(url, {
+            signal: AbortSignal.timeout(TIMEOUT_MS),
+            headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
+          });
+          if (!response.ok) continue;
+          const data = (await response.json()) as OsrmRouteResponse;
+          const route = data.routes?.[0];
+          const coords = route?.geometry?.coordinates;
+          if (
+            data.code === 'Ok' &&
+            route &&
+            typeof route.distance === 'number' &&
+            typeof route.duration === 'number' &&
+            Array.isArray(coords) &&
+            coords.length >= 2
+          ) {
+            recordOsrmSuccess();
+            const latLngPts: [number, number][] = coords.map(([lng, lat]) => [lat, lng]);
+            const anchored = anchorEndpoints(latLngPts, from, to);
+            const distanceKm = Math.round((route.distance / 1000) * 1000) / 1000;
+            const durationMin = Math.max(1, Math.round(route.duration / 60));
 
-          // Enforce §8.2 #6: never label a 2-point straight line as non-estimated when > 100 m
-          const source: WalkSource =
-            anchored.length <= 2 && straightMeters > 100 ? 'estimated' : 'osrm';
+            // Enforce §8.2 #6: never label a 2-point straight line as non-estimated when > 100 m
+            const source: WalkSource =
+              anchored.length <= 2 && straightMeters > 100 ? 'estimated' : 'osrm';
 
-          const leg: WalkLeg = {
-            distanceKm,
-            durationMin,
-            geometry: anchored,
-            source,
-          };
-          setCached(routeCache, key, leg, CACHE_TTL_TABLE_ROUTE_MS, nowMs);
-          return leg;
+            const leg: WalkLeg = {
+              distanceKm,
+              durationMin,
+              geometry: anchored,
+              source,
+            };
+            setCached(routeCache, key, leg, CACHE_TTL_TABLE_ROUTE_MS, nowMs);
+            return leg;
+          }
+        } catch {
+          // Try next OSRM foot mirror
         }
-        recordOsrmFailure(Date.now());
-      } else {
-        recordOsrmFailure(Date.now());
       }
-    } catch {
       recordOsrmFailure(Date.now());
-      // Fall back cleanly below
     } finally {
       releaseSlot();
     }

@@ -92,6 +92,11 @@ export interface BusLegLiveSchedule {
     arrival: LiveBusArrival;
     afterFirstMin: number;
   } | null;
+  thirdBus?: {
+    arrival: LiveBusArrival;
+    afterSecondMin: number;
+    afterFirstMin: number;
+  } | null;
   liveRouteNumbers: string[];
   routesWithoutLiveGps: string[];
 }
@@ -706,6 +711,7 @@ export function getLiveBusScheduleForCandidates(params: {
       liveArrivals: [],
       nextBus: null,
       secondBus: null,
+      thirdBus: null,
       liveRouteNumbers: [],
       routesWithoutLiveGps: uniqueVerified,
     };
@@ -817,12 +823,21 @@ export function getLiveBusScheduleForCandidates(params: {
           afterFirstMin: Math.max(0, sortedArrivals[1].etaMin - sortedArrivals[0].etaMin),
         }
       : null;
+  const thirdBus =
+    sortedArrivals.length >= 3
+      ? {
+          arrival: sortedArrivals[2],
+          afterSecondMin: Math.max(0, sortedArrivals[2].etaMin - sortedArrivals[1].etaMin),
+          afterFirstMin: Math.max(0, sortedArrivals[2].etaMin - sortedArrivals[0].etaMin),
+        }
+      : null;
 
   return {
     liveFeedAvailable: true,
     liveArrivals: sortedArrivals,
     nextBus,
     secondBus,
+    thirdBus,
     liveRouteNumbers,
     routesWithoutLiveGps,
   };
@@ -1565,61 +1580,260 @@ export interface PmpmlMapStop {
   name: string;
   lat: number;
   lng: number;
+  routeCount?: number;
 }
 
-let cachedAllMapStops: PmpmlMapStop[] | null = null;
+interface InternalMapStop extends PmpmlMapStop {
+  normName: string;
+  routeCount: number;
+  isTerminal: boolean;
+}
+
+const UPPERCASE_STOP_ACRONYMS = new Set([
+  'SNDT',
+  'HDFC',
+  'SBI',
+  'ITI',
+  'RTO',
+  'PMC',
+  'PMPML',
+  'PCMC',
+  'BRT',
+  'BRTS',
+  'MIT',
+  'COEP',
+  'IIT',
+  'BSNL',
+  'SP',
+  'FC',
+  'JM',
+  'MG',
+  'MSEB',
+  'MIDC',
+  'CIDCO',
+  'IT',
+  'BMCC',
+  'ILS',
+  'ICICI',
+  'LIC',
+  'DRDO',
+  'ISRO',
+  'BHEL',
+  'PWD',
+]);
+
+export function cleanOfficialPmpmlStopName(rawName: string): string {
+  let clean = rawName.replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+
+  // Slash-concatenated GTFS aliases ("Maruti Mandir Karve Road / Maruti Mandir Kothrud") -> primary official name
+  if (clean.includes('/')) {
+    const parts = clean
+      .split('/')
+      .map((p) => p.trim())
+      .filter((p) => p.length >= 3);
+    if (parts.length > 0) {
+      clean = parts[0];
+    }
+  }
+
+  // Strip noisy direction/platform suffixes
+  clean = clean
+    .replace(/\s*\((?:towards|toward|up|down|opp\.?)[^)]*\)\s*/gi, ' ')
+    .replace(/\s*[-–]\s*(?:up|down)\s*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // Fix common acronym capitalization while preserving official Pune stop names
+  clean = clean
+    .split(' ')
+    .map((word) => {
+      const upper = word.toUpperCase();
+      if (UPPERCASE_STOP_ACRONYMS.has(upper)) return upper;
+      return word;
+    })
+    .join(' ');
+
+  return clean;
+}
+
+function normalizeStopNameKey(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\b(?:bus\s*stop|stop|stand|chowk|corner)\b/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+let cachedOfficialMapStops: InternalMapStop[] | null = null;
+
+function buildOfficialMapStopsIndex(): InternalMapStop[] {
+  const gtfs = loadCompiledGtfs();
+  if (!gtfs) return [];
+
+  const routeNumbersByStopId = new Map<string, Set<string>>();
+  const terminalStopIds = new Set<string>();
+
+  for (const r of Object.values(gtfs.routesById)) {
+    if (!Array.isArray(r.stopIds) || r.stopIds.length === 0) continue;
+    terminalStopIds.add(r.stopIds[0]);
+    terminalStopIds.add(r.stopIds[r.stopIds.length - 1]);
+    const verified = normalizeVerifiedPmpmlRouteNumber(r.routeNumber);
+    const rKey = (verified?.displayNumber ?? r.routeNumber).trim().toUpperCase();
+    for (const sid of r.stopIds) {
+      let set = routeNumbersByStopId.get(sid);
+      if (!set) {
+        set = new Set<string>();
+        routeNumbersByStopId.set(sid, set);
+      }
+      set.add(rKey);
+    }
+  }
+
+  const rawCandidates: InternalMapStop[] = [];
+  for (const s of Object.values(gtfs.stops)) {
+    if (!s?.id || !Number.isFinite(s.lat) || !Number.isFinite(s.lng)) continue;
+    const routeCount = routeNumbersByStopId.get(s.id)?.size ?? 0;
+    if (routeCount === 0) continue;
+
+    const cleanName = cleanOfficialPmpmlStopName(s.name || '');
+    // Filter out invalid/code/placeholder names (e.g. "Ha", pure numbers, "Unknown")
+    if (cleanName.length < 3 || !/[a-z]/i.test(cleanName) || /^\d+$/.test(cleanName)) continue;
+    if (/^(?:unknown|unnamed|test|null|n\/a|bus\s*stop|stop)$/i.test(cleanName)) continue;
+    // Suppress internal non-passenger yard/workshop points unless served by >= 5 active routes
+    if (
+      routeCount < 5 &&
+      /\b(?:vehicle\s*depot|workshop|bus\s*yard|parking\s*yard|scrap\s*yard)\b/i.test(cleanName)
+    ) {
+      continue;
+    }
+
+    const normName = normalizeStopNameKey(cleanName) || cleanName.toLowerCase();
+    rawCandidates.push({
+      id: s.id,
+      name: cleanName,
+      lat: s.lat,
+      lng: s.lng,
+      normName,
+      routeCount,
+      isTerminal: terminalStopIds.has(s.id),
+    });
+  }
+
+  // Sort highest-service official stops first so major verified stops win spatial deduplication
+  rawCandidates.sort(
+    (a, b) =>
+      b.routeCount - a.routeCount ||
+      (b.isTerminal ? 1 : 0) - (a.isTerminal ? 1 : 0) ||
+      a.name.length - b.name.length
+  );
+
+  // Spatial grid deduplication (~220m cells) to eliminate excess/duplicate/ghost stops
+  const CELL_DEG = 0.002;
+  const grid = new Map<string, InternalMapStop[]>();
+  const accepted: InternalMapStop[] = [];
+
+  for (const cand of rawCandidates) {
+    const cx = Math.floor(cand.lat / CELL_DEG);
+    const cy = Math.floor(cand.lng / CELL_DEG);
+
+    let suppressed = false;
+    for (let dx = -1; dx <= 1 && !suppressed; dx += 1) {
+      for (let dy = -1; dy <= 1 && !suppressed; dy += 1) {
+        const bucket = grid.get(`${cx + dx}:${cy + dy}`);
+        if (!bucket) continue;
+        for (const existing of bucket) {
+          const distM = haversineKm(cand, existing) * 1000;
+          // 1. Same canonical stop name within 210m (opposing-roadside / junction duplicate) -> keep one clean marker
+          if (distM <= 210 && cand.normName === existing.normName) {
+            suppressed = true;
+            break;
+          }
+          // 2. Low-route ghost alias (<= 2 routes) stacked within 85m of a major official stop (>= 5 routes)
+          if (distM <= 85 && cand.routeCount <= 2 && existing.routeCount >= 5) {
+            suppressed = true;
+            break;
+          }
+          // 3. Obscure 1-route non-terminal stop within 185m of a multi-route official stop
+          if (distM <= 185 && cand.routeCount === 1 && !cand.isTerminal && existing.routeCount >= 2) {
+            suppressed = true;
+            break;
+          }
+          // 4. Exact coordinate overlap (< 25m) regardless of slightly different spelling
+          if (distM <= 25) {
+            suppressed = true;
+            break;
+          }
+        }
+      }
+    }
+
+    if (suppressed) continue;
+
+    accepted.push(cand);
+    const key = `${cx}:${cy}`;
+    const list = grid.get(key);
+    if (list) list.push(cand);
+    else grid.set(key, [cand]);
+  }
+
+  return accepted;
+}
 
 /**
- * Returns official PMPML GTFS bus stops (both outgoing & incoming road sides)
- * inside the active zoomed-in map viewport. Uses official PMPML stop names and exact coordinates.
+ * Returns clean, deduplicated, verified official PMPML bus stops
+ * inside the active zoomed-in map viewport — suppressing duplicate opposing-side
+ * pins, ghost aliases, and invalid/unserved stop entries.
  */
 export function getPmpmlStopsInBounds(
   bounds: MapViewportBounds,
-  limit = 220
+  limit = 110
 ): PmpmlMapStop[] {
-  if (!cachedAllMapStops) {
-    const gtfs = loadCompiledGtfs();
-    if (!gtfs) return [];
-    cachedAllMapStops = Object.values(gtfs.stops)
-      .filter(
-        (s) =>
-          Boolean(s?.id) &&
-          Boolean(s?.name?.trim()) &&
-          Number.isFinite(s.lat) &&
-          Number.isFinite(s.lng)
-      )
-      .map((s) => ({
-        id: s.id,
-        name: s.name.trim(),
-        lat: s.lat,
-        lng: s.lng,
-      }));
+  if (!cachedOfficialMapStops) {
+    cachedOfficialMapStops = buildOfficialMapStopsIndex();
   }
 
-  const pad = 0.002;
+  const pad = 0.0015;
   const south = bounds.south - pad;
   const north = bounds.north + pad;
   const west = bounds.west - pad;
   const east = bounds.east + pad;
 
-  const hits: PmpmlMapStop[] = [];
-  for (const s of cachedAllMapStops) {
+  const hits: InternalMapStop[] = [];
+  for (const s of cachedOfficialMapStops) {
     if (s.lat >= south && s.lat <= north && s.lng >= west && s.lng <= east) {
       hits.push(s);
     }
   }
 
-  const maxItems = Math.max(20, Math.min(350, limit));
-  if (hits.length <= maxItems) return hits;
+  const maxItems = Math.max(20, Math.min(200, limit));
+  const selected =
+    hits.length <= maxItems
+      ? hits
+      : (() => {
+          const centerLat = (bounds.south + bounds.north) / 2;
+          const centerLng = (bounds.west + bounds.east) / 2;
+          return hits
+            .sort((a, b) => {
+              // Prioritize high-frequency official stops (Google Maps / Apli PMPML visibility),
+              // tie-broken by closeness to viewport center.
+              const routeDiff = b.routeCount - a.routeCount;
+              if (Math.abs(routeDiff) >= 3) return routeDiff;
+              return (
+                (a.lat - centerLat) ** 2 +
+                (a.lng - centerLng) ** 2 -
+                ((b.lat - centerLat) ** 2 + (b.lng - centerLng) ** 2)
+              );
+            })
+            .slice(0, maxItems);
+        })();
 
-  const centerLat = (bounds.south + bounds.north) / 2;
-  const centerLng = (bounds.west + bounds.east) / 2;
-  return hits
-    .sort(
-      (a, b) =>
-        (a.lat - centerLat) ** 2 +
-        (a.lng - centerLng) ** 2 -
-        ((b.lat - centerLat) ** 2 + (b.lng - centerLng) ** 2)
-    )
-    .slice(0, maxItems);
+  return selected.map((s) => ({
+    id: s.id,
+    name: s.name,
+    lat: s.lat,
+    lng: s.lng,
+    routeCount: s.routeCount,
+  }));
 }

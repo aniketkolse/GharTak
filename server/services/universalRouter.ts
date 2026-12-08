@@ -20,8 +20,8 @@ const MAJOR_TRANSFER_HUB_MIN_ROUTES = 4;
 const MAX_TRANSFER_WALK_KM = 0.25;
 const METRO_INTERCHANGE_PENALTY_MIN = 6;
 const BUS_TRANSFER_PENALTY_MIN = 9;
-const MAX_BOARDING_CANDIDATES = 6;
-const MAX_ALIGHTING_CANDIDATES = 6;
+const MAX_BOARDING_CANDIDATES = 10;
+const MAX_ALIGHTING_CANDIDATES = 8;
 
 export interface StopRouteEntry {
   routeIdx: number;
@@ -668,8 +668,8 @@ function findDirectedBusCorridor(
       const route = pmpmlIndex.routes[e.routeIdx];
       const hops = e.stopIndexInRoute - orig.stopIdx;
       const segmentKm = computeRouteSegmentKm(route, orig.stopIdx, e.stopIndexInRoute, pmpmlIndex.stops);
-      // Hop-Based Ride Time: Math.max(hops * 1.8, segmentKm / 16 * 60)
-      const rideMin = Math.max(hops * 1.8, (segmentKm / 16) * 60);
+      // Hop-Based Ride Time tuned for Pune urban stop spacing (~300m/hop, ~16 km/h avg speed)
+      const rideMin = Math.max(hops * 1.25, (segmentKm / 16) * 60);
       const hit: DirectedRouteHit = {
         routeIdx: e.routeIdx,
         routeNumber: e.routeNumber,
@@ -719,9 +719,9 @@ function findDirectedBusCorridor(
   for (const anchor of anchors) {
     const siblings = hits.filter(
       (h) =>
-        haversineKmLocal(anchor.originStop, h.originStop) <= 0.4 &&
-        haversineKmLocal(anchor.dropStop, h.dropStop) <= 0.45 &&
-        h.rideMin <= anchor.rideMin + 12
+        haversineKmLocal(anchor.originStop, h.originStop) <= 0.45 &&
+        haversineKmLocal(anchor.dropStop, h.dropStop) <= 0.52 &&
+        h.rideMin <= anchor.rideMin + 18
     );
     const combinedDailyTrips = siblings.reduce((sum, s) => sum + s.dailyTrips, 0);
     const waitMin = computeWaitMinutesFromDailyTrips(combinedDailyTrips);
@@ -926,6 +926,7 @@ function findBestTwoBusCandidate(
 
 function selectReachableMetroCandidates(
   anchor: LatLng,
+  otherAnchor: LatLng,
   role: 'boarding' | 'alighting',
   anchorStops: Array<{ stop: PmpmlStop; distKm: number }>,
   indexes: UniversalTransitIndexes,
@@ -940,12 +941,16 @@ function selectReachableMetroCandidates(
 
   const chosen = new Map<string, { st: MetroStation; priority: number }>();
   for (const item of byDist.filter((x) => x.distKm <= 6.0).slice(0, 3)) {
-    chosen.set(item.st.id, { st: item.st, priority: item.distKm });
+    const cos = computeDirectionalCosine(anchor, otherAnchor, item.st);
+    const dirPenalty = cos < 0.5 ? (0.5 - Math.max(-0.6, cos)) * 2.4 : 0;
+    chosen.set(item.st.id, { st: item.st, priority: item.distKm + dirPenalty });
   }
 
-  // 2. Also include open stations within 8 km directly reachable by a directed PMPML bus
+  // 2. Also include open stations within 8 km directly reachable by a directed PMPML bus,
+  //    prioritizing forward-aligned stations served by high-frequency multi-route bus corridors
+  //    (Google Maps transit hub principle — works universally across all corridors).
   const anchorRoutePositions = new Map<number, number[]>();
-  for (const s of anchorStops.slice(0, 16)) {
+  for (const s of anchorStops.slice(0, 18)) {
     const entries = indexes.routesByStopId.get(s.stop.id);
     if (!entries) continue;
     for (const e of entries) {
@@ -958,6 +963,7 @@ function selectReachableMetroCandidates(
   for (const item of byDist) {
     const stationStops = indexes.stopsNearStation.get(item.st.id) ?? [];
     let bestHops = Infinity;
+    const distinctBusRoutes = new Set<string>();
     for (const ss of stationStops) {
       const entries = indexes.routesByStopId.get(ss.stopId);
       if (!entries) continue;
@@ -969,15 +975,20 @@ function selectReachableMetroCandidates(
             role === 'boarding' ? aIdx < e.stopIndexInRoute : e.stopIndexInRoute < aIdx;
           if (!valid) continue;
           const hops = Math.abs(e.stopIndexInRoute - aIdx);
-          if (hops <= 24 && hops < bestHops) {
-            bestHops = hops;
+          if (hops <= 24) {
+            distinctBusRoutes.add(e.routeNumber);
+            if (hops < bestHops) bestHops = hops;
           }
         }
       }
     }
 
     if (bestHops < Infinity) {
-      const busPriority = item.distKm * 0.7 + bestHops * 0.15;
+      const cos = computeDirectionalCosine(anchor, otherAnchor, item.st);
+      const forwardPenalty = (1 - Math.max(-0.5, cos)) * 2.2;
+      const corridorFreqBonus = Math.min(1.8, Math.log2(1 + distinctBusRoutes.size) * 0.6);
+      const busPriority =
+        item.distKm * 0.55 + bestHops * 0.12 + forwardPenalty - corridorFreqBonus;
       const existing = chosen.get(item.st.id);
       if (!existing || busPriority < existing.priority) {
         chosen.set(item.st.id, { st: item.st, priority: busPriority });
@@ -1132,10 +1143,12 @@ export function scoreUniversalMultimodalCandidates(params: {
   }
 
   // Family C — Multimodal Metro + Bus/Walk (Top-K Reachable Pairs)
-  let bestMetroPair: ScoredMetroPairCandidate | null = null;
+  let bestPureTransitMetroPair: ScoredMetroPairCandidate | null = null;
+  let bestAnyMetroPair: ScoredMetroPairCandidate | null = null;
   if (directKm > 1.2) {
     const boardingCandidates = selectReachableMetroCandidates(
       origin,
+      destination,
       'boarding',
       originStops,
       indexes,
@@ -1144,6 +1157,7 @@ export function scoreUniversalMultimodalCandidates(params: {
     );
     const alightingCandidates = selectReachableMetroCandidates(
       destination,
+      origin,
       'alighting',
       destStops,
       indexes,
@@ -1163,8 +1177,14 @@ export function scoreUniversalMultimodalCandidates(params: {
 
       const distOSb = haversineKmLocal(origin, sb);
       const cosOrigin = computeDirectionalCosine(origin, destination, sb);
+      // Penalize both strict backtracking (cos < -0.15) and off-axis lateral detours (cos < 0.55)
+      // so forward stations along the travel vector beat sideways/backward closer stations.
       const originBacktrackPenalty =
-        cosOrigin < -0.2 && distOSb > 1.2 ? 12 + distOSb * 3 : 0;
+        cosOrigin < -0.15 && distOSb > 0.45
+          ? 14 + distOSb * 7
+          : cosOrigin < 0.55 && distOSb > 0.65
+            ? (0.55 - cosOrigin) * distOSb * 7
+            : 0;
 
       for (const sa of alightingCandidates) {
         if (sb.id === sa.id) continue;
@@ -1214,7 +1234,7 @@ export function scoreUniversalMultimodalCandidates(params: {
           ? (((fmBus.walkToBoardKm + fmBus.walkFromDropKm) * 1.15) / walkSpeedKmh) * 60 * walkWeight +
             fmBus.waitMin * 1.6 +
             fmBus.rideMin +
-            7.0
+            3.5
           : Infinity;
 
         if (distOSb <= 0.35 || (distOSb <= maxWalkLegKm && fmWalkCost <= fmBusCost)) {
@@ -1233,7 +1253,7 @@ export function scoreUniversalMultimodalCandidates(params: {
           firstMileMode = 'auto_gap';
           firstMileWalkKm = Math.round(distOSb * 1.15 * 100) / 100;
           firstMileRideMin = Math.max(4, Math.round((distOSb * 1.25 / 20) * 60));
-          firstMileWaitMin = 4;
+          firstMileWaitMin = 6;
           firstMileFareInr = computeRtaAutoFareQuick(distOSb * 1.25, isNightWindow);
           unservedFirstMileGap = distOSb > 1.2;
         }
@@ -1271,7 +1291,7 @@ export function scoreUniversalMultimodalCandidates(params: {
           ? (((lmBus.walkToBoardKm + lmBus.walkFromDropKm) * 1.15) / walkSpeedKmh) * 60 * walkWeight +
             lmBus.waitMin * 1.6 +
             lmBus.rideMin +
-            7.0
+            3.5
           : Infinity;
 
         if (distSaD <= 0.35 || (distSaD <= maxWalkLegKm && lmWalkCost <= lmBusCost)) {
@@ -1290,32 +1310,62 @@ export function scoreUniversalMultimodalCandidates(params: {
           lastMileMode = 'auto_gap';
           lastMileWalkKm = Math.round(distSaD * 1.15 * 100) / 100;
           lastMileRideMin = Math.max(4, Math.round((distSaD * 1.25 / 20) * 60));
-          lastMileWaitMin = 4;
+          lastMileWaitMin = 6;
           lastMileFareInr = computeRtaAutoFareQuick(distSaD * 1.25, isNightWindow);
           unservedLastMileGap = distSaD > 1.2;
         }
 
-        // Detour & Backtracking Penalties
+        // Detour, Overshoot & Backtracking Penalties
         const detourRatio = (distOSb + distSbSa + distSaD) / Math.max(0.5, directKm);
-        const detourPenaltyMin = detourRatio > 1.4 ? (detourRatio - 1.4) * 25 : 0;
+        const detourPenaltyMin = detourRatio > 1.35 ? (detourRatio - 1.35) * 26 : 0;
+
+        // Universal Metro-direction alignment: the Metro leg (sb -> sa) must move forward along (origin -> destination).
+        // Prevents overshooting the destination by bus just to ride Metro backward 1+ stops.
+        const odLat = destination.lat - origin.lat;
+        const odLng =
+          (destination.lng - origin.lng) * Math.cos(((origin.lat + destination.lat) / 2) * (Math.PI / 180));
+        const msLat = sa.lat - sb.lat;
+        const msLng = (sa.lng - sb.lng) * Math.cos(((sb.lat + sa.lat) / 2) * (Math.PI / 180));
+        const odMag = Math.hypot(odLat, odLng);
+        const msMag = Math.hypot(msLat, msLng);
+        const metroForwardCos =
+          odMag > 1e-6 && msMag > 1e-6 ? (odLat * msLat + odLng * msLng) / (odMag * msMag) : 1;
+        const metroDirectionPenalty =
+          metroForwardCos < 0
+            ? 28 + Math.abs(metroForwardCos) * 24
+            : metroForwardCos < 0.25
+              ? (0.25 - metroForwardCos) * 22
+              : 0;
+        const boardingOvershootPenalty =
+          distOSb > directKm + 0.15 ? (distOSb - directKm) * 22 : 0;
 
         const cosDest = computeDirectionalCosine(destination, origin, sa);
-        const destBacktrackPenalty = cosDest < -0.2 && distSaD > 1.2 ? 12 + distSaD * 3 : 0;
-        const backtrackPenaltyMin = originBacktrackPenalty + destBacktrackPenalty;
+        const destBacktrackPenalty =
+          cosDest < -0.15 && distSaD > 0.45
+            ? 14 + distSaD * 7
+            : cosDest < 0.55 && distSaD > 0.65
+              ? (0.55 - cosDest) * distSaD * 7
+              : 0;
+        const backtrackPenaltyMin =
+          originBacktrackPenalty +
+          destBacktrackPenalty +
+          metroDirectionPenalty +
+          boardingOvershootPenalty;
 
         const liveAlertPenaltyMin =
           computeLiveAlertPenalty(activeAlerts, sb.id, firstMileMode, extraHelp) +
           computeLiveAlertPenalty(activeAlerts, sa.id, lastMileMode, extraHelp);
 
+        // Switching from Auto-Rickshaw to Metro is a real mode transfer too
         const transferCount =
-          (firstMileMode === 'bus' ? 1 : 0) +
-          (lastMileMode === 'bus' ? 1 : 0) +
+          (firstMileMode === 'bus' || firstMileMode === 'auto_gap' ? 1 : 0) +
+          (lastMileMode === 'bus' || lastMileMode === 'auto_gap' ? 1 : 0) +
           (metroPath.requiresInterchange ? 1 : 0);
 
         const totalWalkKm =
           Math.round(
-            ((firstMileMode === 'auto_gap' ? 0.1 : firstMileWalkKm) +
-              (lastMileMode === 'auto_gap' ? 0.1 : lastMileWalkKm)) *
+            ((firstMileMode === 'auto_gap' ? 0.15 : firstMileWalkKm) +
+              (lastMileMode === 'auto_gap' ? 0.15 : lastMileWalkKm)) *
               100
           ) / 100;
         const totalWalkMin = (totalWalkKm / walkSpeedKmh) * 60;
@@ -1327,8 +1377,13 @@ export function scoreUniversalMultimodalCandidates(params: {
         const autoLegRideMin =
           (firstMileMode === 'auto_gap' ? firstMileRideMin : 0) +
           (lastMileMode === 'auto_gap' ? lastMileRideMin : 0);
-        // Penalize unserved auto-gap lightly so pure transit corridors win over broken auto gaps
-        const autoGapPenalty = (unservedFirstMileGap ? 10 : 0) + (unservedLastMileGap ? 10 : 0);
+        // Strong realistic penalty on unserved auto-gap legs (extra fare + hailing + unserved corridor)
+        // so genuinely bus/walk-connected forward Metro stations always beat unserved closer stations.
+        const autoGapPenalty =
+          (firstMileMode === 'auto_gap' ? 16 + Math.round(firstMileFareInr / 8) : 0) +
+          (lastMileMode === 'auto_gap' ? 16 + Math.round(lastMileFareInr / 8) : 0) +
+          (unservedFirstMileGap ? 10 : 0) +
+          (unservedLastMileGap ? 10 : 0);
 
         const generalizedCostMin =
           totalWalkMin * walkWeight +
@@ -1347,41 +1402,60 @@ export function scoreUniversalMultimodalCandidates(params: {
           Math.round(totalWalkMin + totalWaitMin + totalBusRideMin + autoLegRideMin + metroPath.rideMin)
         );
 
-        if (!bestMetroPair || generalizedCostMin < bestMetroPair.generalizedCostMin) {
-          bestMetroPair = {
-            family: 'metro_multimodal',
-            boardingStation: sb,
-            alightingStation: sa,
-            metroPath,
-            firstMileMode,
-            firstMileBus: firstMileMode === 'bus' ? fmBus : null,
-            firstMileDistKm: Math.round(distOSb * 100) / 100,
-            firstMileWalkKm,
-            firstMileRideMin,
-            firstMileWaitMin,
-            lastMileMode,
-            lastMileBus: lastMileMode === 'bus' ? lmBus : null,
-            lastMileDistKm: Math.round(distSaD * 100) / 100,
-            lastMileWalkKm,
-            lastMileRideMin,
-            lastMileWaitMin,
-            totalWalkKm,
-            totalDurationMin,
-            totalFareInr: firstMileFareInr + metroFare + lastMileFareInr,
-            transferCount,
-            maxBusHops: Math.max(fmBus?.hops ?? 0, lmBus?.hops ?? 0),
-            detourRatio: Math.round(detourRatio * 100) / 100,
-            detourPenaltyMin: Math.round(detourPenaltyMin * 10) / 10,
-            backtrackPenaltyMin: Math.round(backtrackPenaltyMin * 10) / 10,
-            liveAlertPenaltyMin,
-            unservedFirstMileGap,
-            unservedLastMileGap,
-            generalizedCostMin: Math.round(generalizedCostMin * 10) / 10,
-          };
+        const candidate: ScoredMetroPairCandidate = {
+          family: 'metro_multimodal',
+          boardingStation: sb,
+          alightingStation: sa,
+          metroPath,
+          firstMileMode,
+          firstMileBus: firstMileMode === 'bus' ? fmBus : null,
+          firstMileDistKm: Math.round(distOSb * 100) / 100,
+          firstMileWalkKm,
+          firstMileRideMin,
+          firstMileWaitMin,
+          lastMileMode,
+          lastMileBus: lastMileMode === 'bus' ? lmBus : null,
+          lastMileDistKm: Math.round(distSaD * 100) / 100,
+          lastMileWalkKm,
+          lastMileRideMin,
+          lastMileWaitMin,
+          totalWalkKm,
+          totalDurationMin,
+          totalFareInr: firstMileFareInr + metroFare + lastMileFareInr,
+          transferCount,
+          maxBusHops: Math.max(fmBus?.hops ?? 0, lmBus?.hops ?? 0),
+          detourRatio: Math.round(detourRatio * 100) / 100,
+          detourPenaltyMin: Math.round(detourPenaltyMin * 10) / 10,
+          backtrackPenaltyMin: Math.round(backtrackPenaltyMin * 10) / 10,
+          liveAlertPenaltyMin,
+          unservedFirstMileGap,
+          unservedLastMileGap,
+          generalizedCostMin: Math.round(generalizedCostMin * 10) / 10,
+        };
+
+        if (!bestAnyMetroPair || candidate.generalizedCostMin < bestAnyMetroPair.generalizedCostMin) {
+          bestAnyMetroPair = candidate;
+        }
+        const isPureTransit = firstMileMode !== 'auto_gap' && lastMileMode !== 'auto_gap';
+        if (
+          isPureTransit &&
+          (!bestPureTransitMetroPair ||
+            candidate.generalizedCostMin < bestPureTransitMetroPair.generalizedCostMin)
+        ) {
+          bestPureTransitMetroPair = candidate;
         }
       }
     }
   }
+
+  // Google Maps Pure-Transit Priority: prefer a genuinely walk/bus-connected Metro pair
+  // over an unserved auto-gap pair unless the pure-transit option is an extreme detour (> +22 generalized min).
+  const bestMetroPair: ScoredMetroPairCandidate | null =
+    bestPureTransitMetroPair &&
+    (!bestAnyMetroPair ||
+      bestPureTransitMetroPair.generalizedCostMin <= bestAnyMetroPair.generalizedCostMin + 22)
+      ? bestPureTransitMetroPair
+      : bestAnyMetroPair;
 
   // Family D — 1-Transfer (2-Bus) Local GTFS Route
   const bestTwoBus = findBestTwoBusCandidate(

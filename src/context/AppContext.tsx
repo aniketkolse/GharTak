@@ -2418,11 +2418,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       replyText: string;
       query?: string;
     }) => {
+      const winningTopMode =
+        payload.structuredPlan.goalOptions?.find((o) => o.isWinner)?.mode ||
+        payload.structuredPlan.recommendedTopMode ||
+        (payload.structuredPlan.skipMetro ? 'auto_walk' : 'metro');
       setLatestTripResult({
         query: payload.query || payload.structuredPlan.destination.name,
         replyText: payload.replyText,
         plan: payload.plan,
         structuredPlan: payload.structuredPlan,
+        preferredTopMode: winningTopMode,
         updatedAtMs: Date.now(),
       });
       setActiveDoorToDoorPlan(payload.structuredPlan);

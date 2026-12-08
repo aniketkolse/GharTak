@@ -115,6 +115,7 @@ export const ActiveTripDrawer: React.FC = () => {
   const plan = activeDoorToDoorPlan;
   const selectedTopMode =
     latestTripResult?.preferredTopMode ||
+    plan?.goalOptions?.find((o) => o.isWinner)?.mode ||
     plan?.recommendedTopMode ||
     (plan?.skipMetro ? 'auto_walk' : 'metro');
   const selectedDirectBusIdx = latestTripResult?.selectedDirectBusIndex ?? 0;

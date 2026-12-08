@@ -2010,9 +2010,9 @@ interface EphemeralSnapEntry {
   expiresAtMs: number;
 }
 
-const MAX_ROAD_SNAP_CACHE_ENTRIES = 100;
+const MAX_ROAD_SNAP_CACHE_ENTRIES = 120;
 const ROAD_SNAP_TTL_MS = 15 * 60_000;
-const MAX_SESSION_ROUTE_SNAPS = 15;
+const MAX_SESSION_ROUTE_SNAPS = 30;
 
 const roadSnapCache = new Map<string, EphemeralSnapEntry>();
 const roadSnapInFlight = new Set<string>();
@@ -2040,17 +2040,34 @@ function roadSnapCacheKey(mode: 'WALKING' | 'DRIVING', start: LatLng, end: LatLn
   return `${mode}|${start.lat.toFixed(5)},${start.lng.toFixed(5)}|${end.lat.toFixed(5)},${end.lng.toFixed(5)}`;
 }
 
+function computePathLengthKm(pts: LatLng[]): number {
+  let sum = 0;
+  for (let i = 1; i < pts.length; i += 1) {
+    sum += haversineKmFast(pts[i - 1], pts[i]);
+  }
+  return sum;
+}
+
 function isStraightLineFallback(path: LatLng[] | null | undefined): path is LatLng[] {
-  return Boolean(path && path.length === 2 && haversineKmFast(path[0], path[1]) > 0.045);
+  if (!path || path.length < 2) return false;
+  const straightKm = haversineKmFast(path[0], path[path.length - 1]);
+  if (path.length === 2 && straightKm > 0.02) return true;
+  // Also catch anchored straight-line fallbacks (3-4 collinear points with virtually zero road curvature)
+  if (path.length <= 4 && straightKm > 0.06) {
+    const polyKm = computePathLengthKm(path);
+    if (polyKm / Math.max(0.001, straightKm) < 1.025) return true;
+  }
+  return false;
 }
 
 function anchorSnappedEndpoints(pts: LatLng[], start: LatLng, end: LatLng): LatLng[] {
   if (pts.length < 2) return [start, end];
   const out = [...pts];
+  // Strictly curb-snap (<= 25 m) so walking dots never draw a straight line cutting across buildings
   const dStart = haversineKmFast(start, out[0]);
-  if (dStart > 0.004 && dStart <= 0.25) out.unshift(start);
+  if (dStart > 0.004 && dStart <= 0.025) out.unshift(start);
   const dEnd = haversineKmFast(out[out.length - 1], end);
-  if (dEnd > 0.004 && dEnd <= 0.25) out.push(end);
+  if (dEnd > 0.004 && dEnd <= 0.025) out.push(end);
   return out;
 }
 
@@ -2069,7 +2086,7 @@ function resolveSnappedPath(
 ): LatLng[] | null {
   if (!path || path.length < 2) return null;
   if (!isStraightLineFallback(path)) return path;
-  const cached = getCachedRoadSnap(roadSnapCacheKey(mode, path[0], path[1]));
+  const cached = getCachedRoadSnap(roadSnapCacheKey(mode, path[0], path[path.length - 1]));
   return cached && cached.length >= 2 ? cached : path;
 }
 
@@ -2078,13 +2095,11 @@ function RoutePolylinesLayer({
   activeRoute,
   pathSpec,
   selectedBusRoute,
-  selectedJourneyIndex = 0,
 }: {
   lines: MapLinePayload[];
   activeRoute: DoorToDoorPlan | null;
   pathSpec: SinglePathOverlaySpec;
   selectedBusRoute: PmpmlRouteDetail | null;
-  selectedJourneyIndex?: number;
 }) {
   const map = useMap();
   const routesLib = useMapsLibrary('routes');
@@ -2121,10 +2136,12 @@ function RoutePolylinesLayer({
     const queueIfNeeded = (path: LatLng[] | null | undefined, mode: 'WALKING' | 'DRIVING') => {
       if (pending.length >= remainingBudget) return;
       if (!isStraightLineFallback(path)) return;
-      const key = roadSnapCacheKey(mode, path[0], path[1]);
+      const startPt = path[0];
+      const endPt = path[path.length - 1];
+      const key = roadSnapCacheKey(mode, startPt, endPt);
       if (getCachedRoadSnap(key) || roadSnapInFlight.has(key)) return;
       if (pending.some((item) => item.key === key)) return;
-      pending.push({ mode, start: path[0], end: path[1], key });
+      pending.push({ mode, start: startPt, end: endPt, key });
     };
 
     queueIfNeeded(pathSpec.firstMileWalk, 'WALKING');
@@ -2188,17 +2205,14 @@ function RoutePolylinesLayer({
     const created: google.maps.Polyline[] = [];
 
     const pinkColor = readTokenColor('--pink') || readTokenColor('--color-metro-pink');
-    const pinkActiveColor = readTokenColor('--pink-active') || pinkColor;
     const violetColor = readTokenColor('--violet') || pinkColor;
-    const violetActiveColor = readTokenColor('--violet-active') || violetColor;
     const aquaColor = readTokenColor('--aqua-line') || readTokenColor('--blue');
-    const aquaActiveColor = readTokenColor('--aqua-line-active') || aquaColor;
     const navBlueColor = readTokenColor('--nav-blue') || readTokenColor('--blue');
+    const navBlueCasingColor =
+      readTokenColor('--nav-blue-casing') || readTokenColor('--nav-blue-deep') || navBlueColor;
     const whiteColor = readTokenColor('--white') || 'rgb(255, 255, 255)';
 
-    const lineActiveColorFor = (lineId: 'pink' | 'purple' | 'aqua') =>
-      lineId === 'purple' ? violetActiveColor : lineId === 'aqua' ? aquaActiveColor : pinkActiveColor;
-
+    // Google Maps-style navigation blue road polyline with crisp dark-blue road casing
     const pushSolidRoad = (path: LatLng[], color: string, zIndex: number) => {
       if (path.length < 2) return;
       created.push(
@@ -2206,8 +2220,18 @@ function RoutePolylinesLayer({
           map,
           path,
           strokeColor: whiteColor,
-          strokeWeight: 9,
-          strokeOpacity: 0.94,
+          strokeWeight: 10.5,
+          strokeOpacity: 0.72,
+          zIndex: zIndex - 2,
+        })
+      );
+      created.push(
+        new google.maps.Polyline({
+          map,
+          path,
+          strokeColor: navBlueCasingColor,
+          strokeWeight: 8.2,
+          strokeOpacity: 0.96,
           zIndex: zIndex - 1,
         })
       );
@@ -2217,12 +2241,13 @@ function RoutePolylinesLayer({
           path,
           strokeColor: color,
           strokeWeight: 5.8,
-          strokeOpacity: 0.98,
+          strokeOpacity: 1,
           zIndex,
         })
       );
     };
 
+    // Google Maps-style blue dotted walking path along roads/footpaths
     const pushDottedWalk = (path: LatLng[], zIndex: number) => {
       if (path.length < 2) return;
       created.push(
@@ -2237,11 +2262,11 @@ function RoutePolylinesLayer({
                 fillColor: navBlueColor,
                 fillOpacity: 1,
                 strokeColor: whiteColor,
-                strokeWeight: 1.8,
-                scale: 4.3,
+                strokeWeight: 2,
+                scale: 4.5,
               },
               offset: '0',
-              repeat: '13px',
+              repeat: '12px',
             },
           ],
           zIndex,
@@ -2280,113 +2305,24 @@ function RoutePolylinesLayer({
       pushSolidRoad(selectedBusRoute.polyline, navBlueColor, 26);
     }
 
-    // 3. Render selected Phase-3/4 RAPTOR Journey geometry when available; otherwise fall back to legacy pathSpec
-    const selectedJourney =
-      activeRoute?.journeys && activeRoute.journeys.length > 0
-        ? activeRoute.journeys[
-            Math.max(0, Math.min(selectedJourneyIndex, activeRoute.journeys.length - 1))
-          ] ?? null
-        : null;
-    const journeyDrawableLegs =
-      selectedJourney?.legs.filter((leg) => Array.isArray(leg.geometry) && leg.geometry.length >= 2) ??
-      [];
-
-    if (activeRoute && journeyDrawableLegs.length > 0) {
-      const amberColor = readTokenColor('--orange') || readTokenColor('--yellow') || navBlueColor;
-      const walkDashColor = readTokenColor('--muted') || navBlueColor;
-      const busColor = pinkActiveColor || navBlueColor;
-
-      for (const leg of journeyDrawableLegs) {
-        const legPath: LatLng[] = leg.geometry.map(([lat, lng]) => ({ lat, lng }));
-        if (legPath.length < 2) continue;
-
-        if (leg.mode === 'walk') {
-          const snappedWalk = resolveSnappedPath(legPath, 'WALKING') ?? legPath;
-          created.push(
-            new google.maps.Polyline({
-              map,
-              path: snappedWalk,
-              strokeOpacity: 0,
-              icons: [
-                {
-                  icon: {
-                    path: google.maps.SymbolPath.CIRCLE,
-                    fillColor: walkDashColor,
-                    fillOpacity: 0.95,
-                    strokeColor: whiteColor,
-                    strokeWeight: 1.5,
-                    scale: 4,
-                  },
-                  offset: '0',
-                  repeat: '12px',
-                },
-              ],
-              zIndex: 33,
-            })
-          );
-        } else if (leg.mode === 'metro') {
-          const lineId: 'pink' | 'purple' | 'aqua' = leg.lineId ?? 'pink';
-          created.push(
-            new google.maps.Polyline({
-              map,
-              path: legPath,
-              strokeColor: whiteColor,
-              strokeWeight: 12,
-              strokeOpacity: 0.95,
-              zIndex: 31,
-            })
-          );
-          created.push(
-            new google.maps.Polyline({
-              map,
-              path: legPath,
-              strokeColor: lineActiveColorFor(lineId),
-              strokeWeight: 8,
-              strokeOpacity: 1,
-              zIndex: 32,
-            })
-          );
-        } else if (leg.mode === 'bus') {
-          pushSolidRoad(legPath, busColor, 31);
-        } else if (leg.mode === 'auto') {
-          pushSolidRoad(legPath, amberColor, 30);
-        }
-      }
-    } else if (activeRoute) {
+    // 3. Always render the user's selected mode from pathSpec (Metro / Direct Bus / Direct Auto)
+    //    using unified Google Maps blue road lines + blue dotted road-snapped walking paths.
+    if (activeRoute) {
       const resolvedFirstMileRoad = resolveSnappedPath(pathSpec.firstMileRoad, 'DRIVING');
       const resolvedFirstMileWalk = resolveSnappedPath(pathSpec.firstMileWalk, 'WALKING');
       if (resolvedFirstMileRoad) {
         pushSolidRoad(resolvedFirstMileRoad, navBlueColor, 30);
       } else if (resolvedFirstMileWalk) {
-        pushDottedWalk(resolvedFirstMileWalk, 30);
+        pushDottedWalk(resolvedFirstMileWalk, 33);
       }
       for (const wPath of pathSpec.firstMileWalkPaths ?? []) {
         const snapped = resolveSnappedPath(wPath, 'WALKING');
-        if (snapped) pushDottedWalk(snapped, 30);
+        if (snapped) pushDottedWalk(snapped, 33);
       }
 
       for (const seg of pathSpec.metroSegments) {
         if (seg.path.length < 2) continue;
-        created.push(
-          new google.maps.Polyline({
-            map,
-            path: seg.path,
-            strokeColor: whiteColor,
-            strokeWeight: 12,
-            strokeOpacity: 0.95,
-            zIndex: 31,
-          })
-        );
-        created.push(
-          new google.maps.Polyline({
-            map,
-            path: seg.path,
-            strokeColor: lineActiveColorFor(seg.lineId),
-            strokeWeight: 8,
-            strokeOpacity: 1,
-            zIndex: 32,
-          })
-        );
+        pushSolidRoad(seg.path, navBlueColor, 32);
       }
 
       for (const busPath of pathSpec.busCorridorPaths) {
@@ -2397,13 +2333,13 @@ function RoutePolylinesLayer({
       const resolvedFinalRoad = resolveSnappedPath(pathSpec.finalRoad, 'DRIVING');
       const resolvedFinalWalk = resolveSnappedPath(pathSpec.finalWalk, 'WALKING');
       if (resolvedFinalRoad) {
-        pushSolidRoad(resolvedFinalRoad, navBlueColor, 29);
+        pushSolidRoad(resolvedFinalRoad, navBlueColor, 30);
       } else if (resolvedFinalWalk) {
-        pushDottedWalk(resolvedFinalWalk, 33);
+        pushDottedWalk(resolvedFinalWalk, 34);
       }
       for (const wPath of pathSpec.finalWalkPaths ?? []) {
         const snapped = resolveSnappedPath(wPath, 'WALKING');
-        if (snapped) pushDottedWalk(snapped, 33);
+        if (snapped) pushDottedWalk(snapped, 34);
       }
     }
 
@@ -2415,7 +2351,7 @@ function RoutePolylinesLayer({
       }
       polylinesRef.current = [];
     };
-  }, [map, lines, activeRoute, pathSpec, selectedBusRoute, selectedJourneyIndex, snapVersion]);
+  }, [map, lines, activeRoute, pathSpec, selectedBusRoute, snapVersion]);
 
   return null;
 }
@@ -2423,6 +2359,8 @@ function RoutePolylinesLayer({
 function MapCameraController({
   lines,
   activeRoute,
+  effectiveTopMode,
+  pathSpec,
   selectedBusRoute,
   selectedLiveBus,
   selectedStationId,
@@ -2434,6 +2372,8 @@ function MapCameraController({
 }: {
   lines: MapLinePayload[];
   activeRoute: DoorToDoorPlan | null;
+  effectiveTopMode?: TopRouteMode;
+  pathSpec?: SinglePathOverlaySpec;
   selectedBusRoute: PmpmlRouteDetail | null;
   selectedLiveBus: LivePmpmlBus | null;
   selectedStationId?: string | null;
@@ -2450,7 +2390,7 @@ function MapCameraController({
   userLocationRef.current = userLocation;
 
   const routeKey = activeRoute
-    ? `${activeRoute.origin.coords.lat.toFixed(4)},${activeRoute.origin.coords.lng.toFixed(4)}->${activeRoute.destination.coords.lat.toFixed(4)},${activeRoute.destination.coords.lng.toFixed(4)}`
+    ? `${effectiveTopMode ?? 'metro'}|${activeRoute.origin.coords.lat.toFixed(4)},${activeRoute.origin.coords.lng.toFixed(4)}->${activeRoute.destination.coords.lat.toFixed(4)},${activeRoute.destination.coords.lng.toFixed(4)}|${pathSpec?.busCorridorPaths.length ?? 0}|${pathSpec?.metroSegments.length ?? 0}`
     : '';
   const busRouteKey = selectedBusRoute ? `${selectedBusRoute.routeNumber}:${selectedBusRoute.polyline.length}` : '';
   const busIdKey = selectedLiveBus ? selectedLiveBus.id : '';
@@ -2494,7 +2434,7 @@ function MapCameraController({
         const bounds = new google.maps.LatLngBounds();
         bounds.extend(activeRoute.origin.coords);
         bounds.extend(activeRoute.destination.coords);
-        if (activeRoute.metroLeg) {
+        if (effectiveTopMode === 'metro' && activeRoute.metroLeg) {
           bounds.extend({
             lat: activeRoute.metroLeg.boardingStation.lat,
             lng: activeRoute.metroLeg.boardingStation.lng,
@@ -2503,6 +2443,16 @@ function MapCameraController({
             lat: activeRoute.metroLeg.alightingStation.lat,
             lng: activeRoute.metroLeg.alightingStation.lng,
           });
+        }
+        if (pathSpec) {
+          for (const seg of pathSpec.metroSegments) {
+            for (const pt of seg.path) bounds.extend(pt);
+          }
+          for (const b of pathSpec.busCorridorPaths) {
+            for (const pt of b) bounds.extend(pt);
+          }
+          for (const pt of pathSpec.finalRoad ?? []) bounds.extend(pt);
+          for (const pt of pathSpec.firstMileRoad ?? []) bounds.extend(pt);
         }
         map.fitBounds(bounds, 44);
       }
@@ -2618,6 +2568,8 @@ export const TransitMap: React.FC<Props> = ({
       }
       return selectedTopMode;
     }
+    const winningGoalMode = activeRoute.goalOptions?.find((o) => o.isWinner)?.mode;
+    if (winningGoalMode) return winningGoalMode;
     if (activeRoute.recommendedTopMode) return activeRoute.recommendedTopMode;
     return activeRoute.skipMetro ? 'auto_walk' : 'metro';
   }, [activeRoute, selectedTopMode]);
@@ -2771,12 +2723,13 @@ export const TransitMap: React.FC<Props> = ({
   const anchorCurbs = (pts: LatLng[], start: LatLng, end: LatLng): LatLng[] => {
     if (pts.length < 2) return [start, end];
     const out = [...pts];
+    // Only curb-snap within 25 m so walking/road lines follow streets instead of cutting across buildings
     const dStart = haversineKmFast(start, out[0]);
-    if (dStart > 0.004 && dStart <= 0.18) {
+    if (dStart > 0.004 && dStart <= 0.025) {
       out.unshift(start);
     }
     const dEnd = haversineKmFast(out[out.length - 1], end);
-    if (dEnd > 0.004 && dEnd <= 0.18) {
+    if (dEnd > 0.004 && dEnd <= 0.025) {
       out.push(end);
     }
     return out;
@@ -2818,8 +2771,18 @@ export const TransitMap: React.FC<Props> = ({
           ? anchorCurbs(walkEndRaw, lastLeg.dropStopCoords, activeRoute.destination.coords)
           : walkEndRaw;
 
+      const transferWalks: LatLng[][] = [];
+      if (activeDirectBus.legs.length >= 2) {
+        const leg0 = activeDirectBus.legs[0];
+        const leg1 = activeDirectBus.legs[1];
+        if (haversineKmFast(leg0.dropStopCoords, leg1.boardingStopCoords) > 0.025) {
+          transferWalks.push([leg0.dropStopCoords, leg1.boardingStopCoords]);
+        }
+      }
+
       return {
         firstMileWalk: walkStart,
+        firstMileWalkPaths: transferWalks.length > 0 ? transferWalks : undefined,
         metroSegments: [],
         busCorridorPaths: busPaths,
         finalWalk: walkEnd,
@@ -2847,7 +2810,11 @@ export const TransitMap: React.FC<Props> = ({
         activeRoute.destination.coords
       );
 
-      if (effectiveLastMile === 'walk') {
+      const shouldRenderDirectWalk = Boolean(
+        activeRoute.directAutoWalkOption?.preferWalk &&
+          (activeRoute.directAutoWalkOption.walk.distanceKm ?? 99) <= 0.35
+      );
+      if (shouldRenderDirectWalk) {
         return {
           metroSegments: [],
           busCorridorPaths: [],
@@ -2978,8 +2945,14 @@ export const TransitMap: React.FC<Props> = ({
     if (effectiveLastMile === 'bus' && topBus) {
       const finalWalkPaths: LatLng[][] = [];
       const bStop = topBus.boardingStopCoords ?? exitPos;
-      if (topBus.boardingStopCoords && haversineKmFast(exitPos, bStop) > 0.025) {
-        finalWalkPaths.push([exitPos, bStop]);
+      if (topBus.boardingStopCoords && haversineKmFast(exitPos, bStop) > 0.02) {
+        finalWalkPaths.push(
+          anchorCurbs(
+            toLatLngPath(topBus.boardingWalkGeometry) ?? [exitPos, bStop],
+            exitPos,
+            bStop
+          )
+        );
       }
       const busPath = anchorCurbs(
         toLatLngPath(topBus.busRouteGeometry) ?? [bStop, topBus.dropStopCoords],
@@ -3210,12 +3183,13 @@ export const TransitMap: React.FC<Props> = ({
             activeRoute={activeRoute}
             pathSpec={pathSpec}
             selectedBusRoute={selectedBusRoute}
-            selectedJourneyIndex={selectedJourneyIndex}
           />
 
           <MapCameraController
             lines={lines}
             activeRoute={activeRoute}
+            effectiveTopMode={effectiveTopMode}
+            pathSpec={pathSpec}
             selectedBusRoute={selectedBusRoute}
             selectedLiveBus={selectedLiveBus}
             selectedStationId={selectedStationId}

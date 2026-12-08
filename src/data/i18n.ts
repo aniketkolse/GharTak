@@ -149,7 +149,14 @@ export interface I18nStrings {
   pmpmlWindowLabel: string;
   pmpmlVerifiedNote: string;
   nextBusLabel: string;
+  firstBusLabel: string;
   secondBusLabel: string;
+  thirdBusLabel: string;
+  upcomingBusesHeading: string;
+  inMinutesTemplate: string;
+  noMoreLiveBusesNote: string;
+  otherRoutesOnCorridor: string;
+  recommendedSpecBadge: string;
   afterFirstMinTemplate: string;
   approachingOrderLabel: string;
   liveGpsUnavailable: string;
@@ -464,7 +471,14 @@ export const TRANSLATIONS: Record<Lang, I18nStrings> = {
     pmpmlWindowLabel: 'Runs',
     pmpmlVerifiedNote: 'Live Reclaim GPS + GTFS timetable.',
     nextBusLabel: 'Next Bus',
+    firstBusLabel: '1st Bus',
     secondBusLabel: '2nd Bus',
+    thirdBusLabel: '3rd Bus',
+    upcomingBusesHeading: 'Upcoming Buses',
+    inMinutesTemplate: 'In {m} min',
+    noMoreLiveBusesNote: 'No other live GPS bus approaching right now',
+    otherRoutesOnCorridor: 'Other buses on this route',
+    recommendedSpecBadge: 'Recommended',
     afterFirstMinTemplate: '+{m} min later',
     approachingOrderLabel: 'Approaching in order (Live GPS)',
     liveGpsUnavailable: 'Live GPS unavailable',
@@ -473,9 +487,9 @@ export const TRANSLATIONS: Record<Lang, I18nStrings> = {
     waitUnknownLabel: 'Wait: Not available',
     switchWaitTemplate: '~{m} min wait',
     liveTimingUnavailable: 'Live bus arrival timing unavailable right now',
-    goalBestOverall: 'Best Overall',
-    goalZeroTransfers: '0 Transfers',
-    goalFastestMetro: 'Fastest Metro',
+    goalBestOverall: 'Recommended',
+    goalZeroTransfers: 'Direct Bus',
+    goalFastestMetro: 'Metro',
     goalLeastWalking: 'Least Walking',
     goalDirectAuto: 'Direct Auto',
     downstreamActiveAtTemplate: 'Active now at {stop} · refreshes on arrival',
@@ -777,7 +791,13 @@ export const TRANSLATIONS: Record<Lang, I18nStrings> = {
     pmpmlWindowLabel: 'वेळ',
     pmpmlVerifiedNote: 'थेट Reclaim GPS + GTFS वेळापत्रक.',
     nextBusLabel: 'पुढील बस',
+    firstBusLabel: 'पहिली बस',
     secondBusLabel: 'दुसरी बस',
+    thirdBusLabel: 'तिसरी बस',
+    upcomingBusesHeading: 'येणाऱ्या बस',
+    inMinutesTemplate: '{m} मि. मध्ये',
+    noMoreLiveBusesNote: 'सध्या आणखी लाइव्ह GPS बस येत नाही',
+    otherRoutesOnCorridor: 'या मार्गावरील इतर बस',
     afterFirstMinTemplate: '+{m} मि. नंतर',
     approachingOrderLabel: 'येणाऱ्या बसचा क्रम (लाइव्ह GPS)',
     liveGpsUnavailable: 'लाइव्ह GPS उपलब्ध नाही',
@@ -786,9 +806,10 @@ export const TRANSLATIONS: Record<Lang, I18nStrings> = {
     waitUnknownLabel: 'प्रतीक्षा: उपलब्ध नाही',
     switchWaitTemplate: '~{m} मि. प्रतीक्षा',
     liveTimingUnavailable: 'सध्या थेट बस येण्याची वेळ उपलब्ध नाही',
-    goalBestOverall: 'सर्वोत्तम पर्याय',
-    goalZeroTransfers: '० बदल',
-    goalFastestMetro: 'जलद मेट्रो',
+    recommendedSpecBadge: 'शिफारस केलेले',
+    goalBestOverall: 'शिफारस केलेले',
+    goalZeroTransfers: 'थेट बस',
+    goalFastestMetro: 'मेट्रो',
     goalLeastWalking: 'कमीत कमी चालणे',
     goalDirectAuto: 'थेट रिक्षा',
     downstreamActiveAtTemplate: '{stop} येथे सध्या सुरू · पोहोचल्यावर अपडेट होईल',
@@ -1090,7 +1111,14 @@ export const TRANSLATIONS: Record<Lang, I18nStrings> = {
     pmpmlWindowLabel: 'समय',
     pmpmlVerifiedNote: 'लाइव Reclaim GPS + GTFS समय-सारिणी।',
     nextBusLabel: 'अगली बस',
+    firstBusLabel: 'पहली बस',
     secondBusLabel: 'दूसरी बस',
+    thirdBusLabel: 'तीसरी बस',
+    upcomingBusesHeading: 'आने वाली बसें',
+    inMinutesTemplate: '{m} मि. में',
+    noMoreLiveBusesNote: 'अभी कोई और लाइव GPS बस नहीं आ रही है',
+    otherRoutesOnCorridor: 'इस रूट की अन्य बसें',
+    recommendedSpecBadge: 'सुझावित',
     afterFirstMinTemplate: '+{m} मि. बाद',
     approachingOrderLabel: 'आने वाली बसों का क्रम (लाइव GPS)',
     liveGpsUnavailable: 'लाइव GPS उपलब्ध नहीं',
@@ -1099,9 +1127,9 @@ export const TRANSLATIONS: Record<Lang, I18nStrings> = {
     waitUnknownLabel: 'इंतज़ार: उपलब्ध नहीं',
     switchWaitTemplate: '~{m} मि. इंतज़ार',
     liveTimingUnavailable: 'अभी लाइव बस आने का समय उपलब्ध नहीं है',
-    goalBestOverall: 'सबसे बेहतर',
-    goalZeroTransfers: '0 बदलाव',
-    goalFastestMetro: 'तेज़ मेट्रो',
+    goalBestOverall: 'सुझावित',
+    goalZeroTransfers: 'सीधी बस',
+    goalFastestMetro: 'मेट्रो',
     goalLeastWalking: 'सबसे कम पैदल',
     goalDirectAuto: 'सीधा ऑटो',
     downstreamActiveAtTemplate: '{stop} पर अभी सक्रिय · पहुँचने पर रिफ्रेश होगा',

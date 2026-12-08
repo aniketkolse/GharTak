@@ -626,7 +626,7 @@ export const LiveMap: React.FC = () => {
               if (bboxKey !== lastStopsViewportKeyRef.current) {
                 lastStopsViewportKeyRef.current = bboxKey;
                 const seq = ++stopsReqSeqRef.current;
-                void fetchPmpmlStopsInBounds(bounds, 220)
+                void fetchPmpmlStopsInBounds(bounds, 110)
                   .then((res) => {
                     if (seq === stopsReqSeqRef.current) {
                       setZoomedBusStops(res.stops);

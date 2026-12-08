@@ -200,11 +200,16 @@ export const PlanVoice: React.FC = () => {
         return;
       }
       setActiveDoorToDoorPlan(data.structuredPlan ?? null);
+      const winningTopMode =
+        data.structuredPlan?.goalOptions?.find((o: { isWinner?: boolean }) => o.isWinner)?.mode ||
+        data.structuredPlan?.recommendedTopMode ||
+        (data.structuredPlan?.skipMetro ? 'auto_walk' : 'metro');
       setLatestTripResult({
         query,
         replyText: data.replyText || '',
         plan: data.plan as never,
         structuredPlan: data.structuredPlan ?? null,
+        preferredTopMode: winningTopMode,
         updatedAtMs: Date.now(),
       });
       setPlanProgressPct(100);

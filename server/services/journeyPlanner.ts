@@ -126,12 +126,13 @@ export interface JourneyPlanResult {
 const MIN_BOARD_SEC = 60;
 const MIN_TRANSFER_SEC = 60;
 const FOOTPATH_RADIUS_M = 250;
+const BUS_METRO_FOOTPATH_RADIUS_M = 450;
 const GRID_CELL_DEG = 0.0025;
 const WALK_TRANSFER_SPEED_MPS = 1.2; // ~4.3 km/h including crossings/stairs
 const ACCESS_CANDIDATE_RADIUS_M = 2_500;
 const STRICT_EGRESS_RADIUS_M = 1_200;
 const FALLBACK_EGRESS_RADIUS_M = 2_500;
-const MAX_CANDIDATE_STOPS = 40;
+const MAX_CANDIDATE_STOPS = 24;
 const RATRANI_DAY_START_SEC = 6 * 3600;
 const RATRANI_DAY_END_SEC = 22 * 3600;
 const INF = 1e12;
@@ -599,20 +600,30 @@ function buildGraph(
     if (a.isClosedEverywhere) continue;
     const cx = Math.floor(a.lat / GRID_CELL_DEG);
     const cy = Math.floor(a.lng / GRID_CELL_DEG);
+    // Metro stations search ±2 cells (~550m) so feeder bus stops within 450m always connect in RAPTOR
+    const span = a.mode === 'metro' ? 2 : 1;
 
-    for (let dx = -1; dx <= 1; dx += 1) {
-      for (let dy = -1; dy <= 1; dy += 1) {
+    for (let dx = -span; dx <= span; dx += 1) {
+      for (let dy = -span; dy <= span; dy += 1) {
         const neighbors = grid.get(cellKey(cx + dx, cy + dy));
         if (!neighbors) continue;
         for (const j of neighbors) {
-          if (j <= i) continue;
+          if (j === i) continue;
           const b = stops[j];
           if (b.isClosedEverywhere) continue;
           // Metro <-> metro transfers come strictly from gtfs_metro.transfers
           if (a.mode === 'metro' && b.mode === 'metro') continue;
+          // Avoid duplicate symmetric work for bus<->bus pairs (both have span=1)
+          if (a.mode === 'bus' && b.mode === 'bus' && j <= i) continue;
+          // For bus<->metro pairs, only process from the metro side (span=2) to add both directions once
+          if (a.mode === 'bus' && b.mode === 'metro') continue;
 
+          const maxRadiusM =
+            a.mode === 'metro' || b.mode === 'metro'
+              ? BUS_METRO_FOOTPATH_RADIUS_M
+              : FOOTPATH_RADIUS_M;
           const distM = haversineMeters(a, b);
-          if (distM <= FOOTPATH_RADIUS_M) {
+          if (distM <= maxRadiusM) {
             const walkSec = Math.max(MIN_TRANSFER_SEC, Math.round(distM / WALK_TRANSFER_SPEED_MPS));
             const meters = Math.round(distM);
             footpaths[i].push({ to: j, sec: walkSec, meters, isMetroInterchange: false });
@@ -1508,11 +1519,11 @@ export async function planJourneys(
       );
     }
 
-    // §9.3 Ranking formula:
-    // totalMinutes already includes walking; the 0.4 multiplier applies a mild extra dislike
-    // for walking, mirroring Google Routes LESS_WALKING routing preference semantics.
+    // Generalized Google Maps-style transit cost:
+    // totalMinutes already includes walking; adding 1.1 * walkMinutes properly reflects real
+    // pedestrian effort vs riding a frequent bus/metro corridor, plus 5 min per transfer.
     const rankScore =
-      Math.round((totalMinutes + 5 * transfers + 0.4 * walkMinutes) * 10) / 10;
+      Math.round((totalMinutes + 5 * transfers + 1.1 * walkMinutes) * 10) / 10;
 
     const draft: DraftJourney = {
       signature,
@@ -1545,10 +1556,28 @@ export async function planJourneys(
     };
   }
 
-  // Compute Pareto frontier on (totalMinutes, transfers, walkMeters)
-  const pareto = allDrafts.filter(
+  // Deduplicate corridor variants (same sequence of modes/routeNumbers) so 3 alight-stop
+  // variations of the same bus route don't crowd out distinct multimodal (Bus + Metro) options.
+  const corridorKey = (d: DraftJourney): string =>
+    d.legs
+      .filter((l) => l.mode === 'bus' || l.mode === 'metro')
+      .map((l) => `${l.mode}:${l.routeNumber ?? l.lineId ?? ''}`)
+      .join('>');
+
+  const bestByCorridor = new Map<string, DraftJourney>();
+  for (const d of allDrafts) {
+    const ck = corridorKey(d);
+    const prev = bestByCorridor.get(ck);
+    if (!prev || d.rankScore < prev.rankScore) {
+      bestByCorridor.set(ck, d);
+    }
+  }
+  const diverseDrafts = Array.from(bestByCorridor.values());
+
+  // Compute Pareto frontier on (totalMinutes, transfers, walkMeters) over diverse corridors
+  const pareto = diverseDrafts.filter(
     (a) =>
-      !allDrafts.some(
+      !diverseDrafts.some(
         (b) =>
           b !== a &&
           b.totalMinutes <= a.totalMinutes &&
@@ -1559,7 +1588,7 @@ export async function planJourneys(
             b.walkMeters < a.walkMeters)
       )
   );
-  const pool = pareto.length > 0 ? pareto : allDrafts;
+  const pool = pareto.length > 0 ? pareto : diverseDrafts;
 
   // Pick named tags (§9.3)
   const pickFastest = [...pool].sort(
@@ -1600,9 +1629,27 @@ export async function planJourneys(
   registerPick(pickFewestTransfers, 'fewest-transfers');
   registerPick(pickLeastWalking, 'least-walking');
 
-  // Fill up to 3 journeys from next-best ranked alternatives if picks overlapped
+  // Multimodal diversity: if a viable Metro journey exists within 1.6x + 10 min of fastest
+  // and isn't already in selectedMap, surface it ahead of redundant bus variants.
+  const hasMetroSelected = Array.from(selectedMap.values()).some((e) =>
+    e.draft.legs.some((l) => l.mode === 'metro')
+  );
+  if (!hasMetroSelected && selectedMap.size < 3 && pickFastest) {
+    const bestMetroDraft = diverseDrafts
+      .filter(
+        (d) =>
+          d.legs.some((l) => l.mode === 'metro') &&
+          d.totalMinutes <= pickFastest.totalMinutes * 1.6 + 10
+      )
+      .sort((a, b) => a.rankScore - b.rankScore)[0];
+    if (bestMetroDraft && !selectedMap.has(bestMetroDraft.signature)) {
+      selectedMap.set(bestMetroDraft.signature, { draft: bestMetroDraft, tags: [] });
+    }
+  }
+
+  // Fill up to 3 journeys from next-best ranked diverse alternatives
   if (selectedMap.size < 3) {
-    const byRank = [...allDrafts].sort((a, b) => a.rankScore - b.rankScore);
+    const byRank = [...diverseDrafts].sort((a, b) => a.rankScore - b.rankScore);
     for (const d of byRank) {
       if (selectedMap.size >= 3) break;
       if (!selectedMap.has(d.signature)) {

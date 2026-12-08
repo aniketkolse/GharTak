@@ -1171,12 +1171,12 @@ function anchorPolylineEndpoints(
   const pts: [number, number][] = geometry.map(([lat, lng]) => [lat, lng]);
   const firstPt: LatLng = { lat: pts[0][0], lng: pts[0][1] };
   const startGapKm = haversineKm(start, firstPt);
-  if (startGapKm >= 0.005 && startGapKm <= 0.16) {
+  if (startGapKm >= 0.004 && startGapKm <= 0.028) {
     pts.unshift([start.lat, start.lng]);
   }
   const lastPt: LatLng = { lat: pts[pts.length - 1][0], lng: pts[pts.length - 1][1] };
   const endGapKm = haversineKm(lastPt, end);
-  if (endGapKm >= 0.005 && endGapKm <= 0.16) {
+  if (endGapKm >= 0.004 && endGapKm <= 0.028) {
     pts.push([end.lat, end.lng]);
   }
   return pts;
@@ -2058,10 +2058,10 @@ async function enrichBusCandidates(
       if (idx < routedLimit) {
         const [walkToDest, walkToBoard, busDriveRoad] = await Promise.all([
           getRoutedDistance(c.dropStop, destinationCoords, 'walking'),
-          c.originWalkMeters > 30
+          c.originWalkMeters > 20
             ? getRoutedDistance(boardingPoint, c.originStop, 'walking')
             : Promise.resolve(null),
-          !hasRoadShape && idx === 0 && haversineKm(c.originStop, c.dropStop) >= 0.3
+          !hasRoadShape && haversineKm(c.originStop, c.dropStop) >= 0.25
             ? getRoutedDistance(c.originStop, c.dropStop, 'driving')
             : Promise.resolve(null),
         ]);
@@ -2701,10 +2701,29 @@ async function findOneTransferPmpmlItineraries(
     const leg2Fare = calculatePmpmlStageFare(leg2Km, false);
     const totalFareInr = leg1Fare + leg2Fare;
 
-    const [walkStart, walkEnd] = await Promise.all([
+    const leg1HasRoadShape = Boolean(tr.r1.shape && tr.r1.shape.length >= 2 && leg1Geom.length >= 4);
+    const leg2HasRoadShape = Boolean(tr.r2.shape && tr.r2.shape.length >= 2 && leg2Geom.length >= 4);
+
+    const [walkStart, walkEnd, leg1Road, leg2Road] = await Promise.all([
       getRoutedDistance(originCoords, oStop, 'walking'),
       getRoutedDistance(dStop, destinationCoords, 'walking'),
+      !leg1HasRoadShape && haversineKm(oStop, tr.transferStop) >= 0.25
+        ? getRoutedDistance(oStop, tr.transferStop, 'driving')
+        : Promise.resolve(null),
+      !leg2HasRoadShape && haversineKm(tr.transferStop, dStop) >= 0.25
+        ? getRoutedDistance(tr.transferStop, dStop, 'driving')
+        : Promise.resolve(null),
     ]);
+    const finalLeg1Geom = leg1HasRoadShape
+      ? leg1Geom
+      : leg1Road?.geometry && leg1Road.geometry.length >= 2
+        ? anchorPolylineEndpoints(leg1Road.geometry, oStop, tr.transferStop)
+        : leg1Geom;
+    const finalLeg2Geom = leg2HasRoadShape
+      ? leg2Geom
+      : leg2Road?.geometry && leg2Road.geometry.length >= 2
+        ? anchorPolylineEndpoints(leg2Road.geometry, tr.transferStop, dStop)
+        : leg2Geom;
 
     // Check genuine live GPS availability on both legs — never invent fake waits
     const leg1Live = getLiveBusScheduleForCandidates({
@@ -2774,7 +2793,7 @@ async function findOneTransferPmpmlItineraries(
           frequencyText: leg1Live.nextBus
             ? `Next Bus ${leg1Live.nextBus.routeNumber} in ${leg1Live.nextBus.etaMin} min`
             : 'Live GPS unavailable',
-          routeGeometry: leg1Geom,
+          routeGeometry: finalLeg1Geom,
           liveSchedule: leg1Live,
         },
         {
@@ -2792,7 +2811,7 @@ async function findOneTransferPmpmlItineraries(
           frequencyText: leg2LiveAll.nextBus
             ? `Next Bus ${leg2LiveAll.nextBus.routeNumber} in ${leg2LiveAll.nextBus.etaMin} min`
             : 'Live GPS unavailable',
-          routeGeometry: leg2Geom,
+          routeGeometry: finalLeg2Geom,
           liveSchedule: leg2LiveAll,
         },
       ],

@@ -87,6 +87,11 @@ export interface BusLegLiveSchedule {
     arrival: LiveBusArrival;
     afterFirstMin: number;
   } | null;
+  thirdBus?: {
+    arrival: LiveBusArrival;
+    afterSecondMin: number;
+    afterFirstMin: number;
+  } | null;
   liveRouteNumbers: string[];
   routesWithoutLiveGps: string[];
 }

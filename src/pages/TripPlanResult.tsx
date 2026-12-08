@@ -26,7 +26,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { speakWithGeminiOrBrowser, stopActiveSpeech } from '../lib/audio';
 import { formatDistance } from '../lib/distance';
-import type { GoalRouteOption, TopRouteMode } from '../types/doorToDoor';
+import type { BusLegLiveSchedule, DoorToDoorPlan, GoalRouteOption, TopRouteMode } from '../types/doorToDoor';
 
 type DirectBusSubTab = 'direct' | 'switch';
 type FirstMileChoice = 'bus' | 'switch_bus' | 'auto';
@@ -83,10 +83,15 @@ export const TripPlanResult: React.FC = () => {
     showToast,
   } = useApp();
 
+  const getWinningTopMode = (
+    sp?: DoorToDoorPlan | null
+  ): TopRouteMode =>
+    sp?.goalOptions?.find((o) => o.isWinner)?.mode ||
+    sp?.recommendedTopMode ||
+    (sp?.skipMetro ? 'auto_walk' : 'metro');
+
   const initialTopMode: TopRouteMode =
-    latestTripResult?.preferredTopMode ||
-    latestTripResult?.structuredPlan?.recommendedTopMode ||
-    (latestTripResult?.structuredPlan?.skipMetro ? 'auto_walk' : 'metro');
+    latestTripResult?.preferredTopMode || getWinningTopMode(latestTripResult?.structuredPlan);
 
   const initialFirstMile: FirstMileChoice =
     latestTripResult?.preferredFirstMile ||
@@ -132,9 +137,7 @@ export const TripPlanResult: React.FC = () => {
   useEffect(() => {
     if (!latestTripResult) return;
     const nextTop: TopRouteMode =
-      latestTripResult.preferredTopMode ||
-      latestTripResult.structuredPlan?.recommendedTopMode ||
-      (latestTripResult.structuredPlan?.skipMetro ? 'auto_walk' : 'metro');
+      latestTripResult.preferredTopMode || getWinningTopMode(latestTripResult.structuredPlan);
     const nextFirst: FirstMileChoice =
       latestTripResult.preferredFirstMile ||
       ((latestTripResult.structuredPlan?.firstMile?.buses?.length ?? 0) > 0 ? 'bus' : 'auto');
@@ -841,20 +844,60 @@ export const TripPlanResult: React.FC = () => {
               ? structuredPlan.goalOptions
               : fallbackOptions;
 
-          const getGoalLabel = (opt: GoalRouteOption): string => {
-            if (opt.tag === 'best_overall') return t.goalBestOverall;
-            if (opt.tag === 'zero_transfers') return opt.transfers === 0 ? t.goalZeroTransfers : tabLabels.directBus;
-            if (opt.tag === 'fastest_metro') return t.goalFastestMetro;
-            if (opt.tag === 'least_walking') return t.goalLeastWalking;
+          const getModeTitle = (opt: GoalRouteOption): string => {
+            if (opt.mode === 'metro') return tabLabels.metro;
+            if (opt.mode === 'direct_bus') {
+              return opt.transfers > 0 || opt.subTab === 'switch'
+                ? lang === 'mr'
+                  ? 'बस बदल'
+                  : lang === 'hi'
+                    ? 'बस बदलें'
+                    : 'Bus Switch'
+                : lang === 'mr'
+                  ? 'थेट बस'
+                  : lang === 'hi'
+                    ? 'सीधी बस'
+                    : 'Direct Bus';
+            }
             return directPrefersWalk ? tabLabels.autoWalk : t.goalDirectAuto;
+          };
+
+          const renderClassicModeLogo = (opt: GoalRouteOption, sizeClass = 'w-5 h-5') => {
+            if (opt.mode === 'metro') {
+              return <TrainFront className={`${sizeClass} text-[var(--pink)]`} />;
+            }
+            if (opt.mode === 'direct_bus') {
+              return <BusFront className={`${sizeClass} text-[var(--green)]`} />;
+            }
+            if (opt.usesWalk) {
+              return <Footprints className={`${sizeClass} text-[var(--blue)]`} />;
+            }
+            return <CarFront className={`${sizeClass} text-[var(--ink)]`} />;
           };
 
           const handleSelectGoalOption = (opt: GoalRouteOption) => {
             // Layer 2 Frontend Guard: switches purely in-memory with 0 /api/plan re-fetches
-            handleSelectTopMode(opt.mode);
+            // and atomically persists mode + bus sub-tab so the Live Map switches immediately.
+            const nextSubTab: DirectBusSubTab =
+              opt.mode === 'direct_bus' && opt.subTab ? opt.subTab : selectedDirectBusSubTab;
+            const nextBusIdx =
+              opt.mode === 'direct_bus' && opt.subTab
+                ? opt.subTab === 'switch'
+                  ? directOnlyItineraries.length
+                  : 0
+                : safeBusIdx;
+            setSelectedTopMode(opt.mode);
             if (opt.mode === 'direct_bus' && opt.subTab) {
-              handleSelectDirectBusSubTab(opt.subTab);
+              setSelectedDirectBusSubTab(opt.subTab);
+              setSelectedDirectBusIdx(nextBusIdx);
             }
+            persistSelection(
+              opt.mode,
+              resolvedLastMileChoice,
+              nextBusIdx,
+              resolvedFirstMileChoice,
+              nextSubTab
+            );
           };
 
           if (isExtraHelpMode) {
@@ -865,8 +908,8 @@ export const TripPlanResult: React.FC = () => {
             const directAutoOpt =
               stripOptions.find((o) => o.mode === 'auto_walk') ?? stripOptions[stripOptions.length - 1];
             const extraHelpPair = [
-              { opt: leastWalkingOpt, label: t.goalLeastWalking, isLeastWalk: true },
-              { opt: directAutoOpt, label: directPrefersWalk ? tabLabels.autoWalk : t.goalDirectAuto, isLeastWalk: false },
+              { opt: leastWalkingOpt, label: getModeTitle(leastWalkingOpt), isRecommended: true },
+              { opt: directAutoOpt, label: getModeTitle(directAutoOpt), isRecommended: false },
             ].filter(
               (item, idx, arr) =>
                 Boolean(item.opt) && arr.findIndex((x) => x.opt?.id === item.opt?.id) === idx
@@ -882,10 +925,18 @@ export const TripPlanResult: React.FC = () => {
                       ? 'यात्रा विकल्प चुनें'
                       : 'Choose travel option'
                 }
-                className="grid grid-cols-2 gap-2.5"
+                className="grid grid-cols-2 gap-2.5 items-stretch"
               >
-                {extraHelpPair.map(({ opt, label, isLeastWalk }) => {
+                {extraHelpPair.map(({ opt, label, isRecommended }) => {
                   const isActive = selectedTopMode === opt.mode;
+                  const cardClasses = isRecommended
+                    ? isActive
+                      ? 'bg-[var(--pink-soft)] border-[var(--pink)] ring-2 ring-[var(--pink)] shadow-[var(--shadow-sm)]'
+                      : 'bg-[var(--pink-soft)] border-[var(--pink)] hover:bg-[var(--pink-soft)]'
+                    : isActive
+                      ? 'bg-[var(--blue-soft)] border-[var(--nav-blue)] ring-2 ring-[var(--nav-blue)] shadow-[var(--shadow-sm)]'
+                      : 'bg-[var(--white)] border-[var(--line)] hover:bg-[var(--cream)]';
+
                   return (
                     <button
                       key={opt.id}
@@ -893,37 +944,23 @@ export const TripPlanResult: React.FC = () => {
                       role="tab"
                       aria-selected={isActive}
                       onClick={() => handleSelectGoalOption(opt)}
-                      className={`min-h-[68px] rounded-[18px] border-2 px-3 py-2.5 flex flex-col items-center justify-center gap-1 text-center transition-all focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-[var(--ink)] active:scale-[0.98] ${
-                        isActive
-                          ? isLeastWalk
-                            ? 'bg-[var(--pink-soft)] border-[var(--pink)] shadow-[var(--shadow-sm)]'
-                            : 'bg-[var(--yellow-soft)] border-[var(--ink)] shadow-[var(--shadow-sm)]'
-                          : 'bg-[var(--white)] border-[var(--line)] hover:bg-[var(--cream)]'
-                      }`}
+                      className={`min-h-[84px] rounded-[18px] border-2 px-3 py-3 flex flex-col items-center justify-center gap-1.5 text-center transition-all focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-[var(--ink)] active:scale-[0.98] ${cardClasses}`}
                     >
-                      <div className="flex items-center gap-1.5">
-                        {opt.metroLines && opt.metroLines.length > 0 ? (
-                          opt.metroLines.map((ln) => (
-                            <span
-                              key={ln}
-                              className={`w-5 h-5 rounded-full inline-flex items-center justify-center text-[var(--white)] ${getCorridorAccent(ln).solid}`}
-                            >
-                              <TrainFront className="w-3 h-3" />
-                            </span>
-                          ))
-                        ) : opt.usesBus ? (
-                          <BusFront className="w-5 h-5 text-[var(--green)]" />
-                        ) : opt.usesWalk ? (
-                          <Footprints className="w-5 h-5 text-[var(--blue)]" />
-                        ) : (
-                          <CarFront className="w-5 h-5 text-[var(--ink)]" />
-                        )}
-                        <span className="text-sm font-extrabold text-[var(--ink)] leading-tight">
+                      <div className="flex items-center gap-2">
+                        {renderClassicModeLogo(opt, 'w-5 h-5')}
+                        <span className="text-sm font-extrabold text-[var(--ink)] leading-tight whitespace-nowrap">
                           {label}
                         </span>
                       </div>
-                      <span className="text-xs font-extrabold text-[var(--muted)] gt-num">
-                        ~{opt.totalDurationMin}m · {opt.totalFareInr === 0 ? (lang === 'mr' ? 'मोफत' : lang === 'hi' ? 'मुफ़्त' : 'Free') : `₹${opt.totalFareInr}`}
+                      <span className="text-xs font-extrabold text-[var(--muted)] gt-num whitespace-nowrap">
+                        ~{opt.totalDurationMin}m ·{' '}
+                        {opt.totalFareInr === 0
+                          ? lang === 'mr'
+                            ? 'मोफत'
+                            : lang === 'hi'
+                              ? 'मुफ़्त'
+                              : 'Free'
+                          : `₹${opt.totalFareInr}`}
                       </span>
                     </button>
                   );
@@ -942,18 +979,20 @@ export const TripPlanResult: React.FC = () => {
                     ? 'यात्रा विकल्प चुनें'
                     : 'Choose travel option'
               }
-              className={`grid gap-2 ${stripOptions.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}
+              className={`grid gap-2 items-stretch ${stripOptions.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}
             >
               {stripOptions.map((opt) => {
                 const isActive = selectedTopMode === opt.mode;
-                const activeClasses =
-                  opt.mode === 'metro'
-                    ? 'bg-[var(--pink-soft)] border-[var(--pink)] ring-1 ring-[var(--pink)] shadow-[var(--shadow-sm)]'
-                    : opt.mode === 'direct_bus'
-                      ? 'bg-[var(--green-soft)] border-[var(--green)] ring-1 ring-[var(--green)] shadow-[var(--shadow-sm)]'
-                      : directPrefersWalk
-                        ? 'bg-[var(--blue-soft)] border-[var(--blue)] ring-1 ring-[var(--blue)] shadow-[var(--shadow-sm)]'
-                        : 'bg-[var(--yellow-soft)] border-[var(--yellow)] ring-2 ring-[var(--yellow)] shadow-[var(--shadow-sm)]';
+                const isRecommended = opt.tag === 'best_overall' || opt.isWinner;
+                // Pink highlight box ALWAYS belongs exclusively to the top recommended option.
+                // Selecting another mode highlights it in Google Maps blue without moving the pink box.
+                const cardClasses = isRecommended
+                  ? isActive
+                    ? 'bg-[var(--pink-soft)] border-[var(--pink)] ring-2 ring-[var(--pink)] shadow-[var(--shadow-sm)]'
+                    : 'bg-[var(--pink-soft)] border-[var(--pink)] hover:bg-[var(--pink-soft)]'
+                  : isActive
+                    ? 'bg-[var(--blue-soft)] border-[var(--nav-blue)] ring-2 ring-[var(--nav-blue)] shadow-[var(--shadow-sm)]'
+                    : 'bg-[var(--white)] border-[var(--line)] hover:bg-[var(--cream)]';
 
                 return (
                   <button
@@ -962,65 +1001,53 @@ export const TripPlanResult: React.FC = () => {
                     role="tab"
                     aria-selected={isActive}
                     onClick={() => handleSelectGoalOption(opt)}
-                    className={`${tabHeightClass} min-h-[64px] relative rounded-[16px] border px-2 py-2 flex flex-col items-center justify-center gap-1 text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ink)] active:scale-[0.98] ${
-                      isActive
-                        ? activeClasses
-                        : 'bg-[var(--white)] border-[var(--line)] hover:bg-[var(--cream)]'
-                    }`}
+                    className={`min-h-[96px] relative rounded-[16px] border-2 px-2 py-2.5 flex flex-col items-center justify-between text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ink)] active:scale-[0.98] ${cardClasses}`}
                   >
-                    <span
-                      className={`text-[10px] font-extrabold uppercase tracking-wide leading-none truncate max-w-full ${
-                        opt.isWinner
-                          ? opt.mode === 'direct_bus'
-                            ? 'text-[var(--green)]'
-                            : 'text-[var(--pink)]'
-                          : 'text-[var(--muted)]'
-                      }`}
-                    >
-                      {getGoalLabel(opt)}
-                    </span>
+                    <div className="w-full flex flex-col items-center justify-between gap-1 h-full">
+                      {/* Symmetrical Top Slot: Recommended kicker on winner, clean mode title */}
+                      <span
+                        className={`text-[10px] font-extrabold leading-none truncate max-w-full min-h-[12px] ${
+                          isRecommended
+                            ? 'text-[var(--pink)]'
+                            : isActive
+                              ? 'text-[var(--nav-blue)]'
+                              : 'text-transparent select-none'
+                        }`}
+                      >
+                        {isRecommended ? `★ ${t.recommendedSpecBadge}` : isActive ? '●' : '·'}
+                      </span>
 
-                    {/* Real Metro line colors + Bus/Auto/Walk icons */}
-                    <div className="flex items-center justify-center gap-1" aria-hidden="true">
-                      {opt.metroLines && opt.metroLines.length > 0 && (
-                        <>
-                          {opt.metroLines.map((ln) => (
-                            <span
-                              key={ln}
-                              className={`w-4 h-4 rounded-full inline-flex items-center justify-center text-[var(--white)] ${getCorridorAccent(ln).solid}`}
-                            >
-                              <TrainFront className="w-2.5 h-2.5" />
-                            </span>
-                          ))}
-                        </>
-                      )}
-                      {opt.usesBus && (
-                        <BusFront
-                          className={`w-3.5 h-3.5 ${
-                            isActive || opt.mode === 'direct_bus'
-                              ? 'text-[var(--green)]'
-                              : 'text-[var(--muted)]'
-                          }`}
-                        />
-                      )}
-                      {!opt.metroLines?.length && !opt.usesBus && opt.usesWalk && (
-                        <Footprints className="w-3.5 h-3.5 text-[var(--blue)]" />
-                      )}
-                      {!opt.metroLines?.length && !opt.usesBus && opt.usesAuto && (
-                        <CarFront className="w-3.5 h-3.5 text-[var(--ink)]" />
-                      )}
+                      {/* Classic Uniform Mode Emblem */}
+                      <span
+                        className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
+                          isRecommended
+                            ? 'bg-[var(--white)] border border-[var(--pink)]/25'
+                            : isActive
+                              ? 'bg-[var(--white)] border border-[var(--nav-blue)]/25'
+                              : 'bg-[var(--cream)] border border-[var(--line)]'
+                        }`}
+                        aria-hidden="true"
+                      >
+                        {renderClassicModeLogo(opt, 'w-4.5 h-4.5')}
+                      </span>
+
+                      {/* Clean Mode Name: Metro / Direct Bus / Direct Auto */}
+                      <span className="text-xs font-extrabold text-[var(--ink)] leading-tight whitespace-nowrap truncate max-w-full">
+                        {getModeTitle(opt)}
+                      </span>
+
+                      {/* Symmetrical Duration · Fare */}
+                      <span className="text-[11px] font-bold text-[var(--muted)] gt-num leading-none whitespace-nowrap">
+                        ~{opt.totalDurationMin}m ·{' '}
+                        {opt.totalFareInr === 0
+                          ? lang === 'mr'
+                            ? 'मोफत'
+                            : lang === 'hi'
+                              ? 'मुफ़्त'
+                              : 'Free'
+                          : `₹${opt.totalFareInr}`}
+                      </span>
                     </div>
-
-                    <span className="text-[11px] font-extrabold text-[var(--ink)] gt-num leading-tight truncate max-w-full">
-                      ~{opt.totalDurationMin}m ·{' '}
-                      {opt.totalFareInr === 0
-                        ? lang === 'mr'
-                          ? 'मोफत'
-                          : lang === 'hi'
-                            ? 'मुफ़्त'
-                            : 'Free'
-                        : `₹${opt.totalFareInr}`}
-                    </span>
                   </button>
                 );
               })}
@@ -1446,35 +1473,72 @@ export const TripPlanResult: React.FC = () => {
                                   ? `${topFirstBus.boardingStopName} स्टॉप तक पैदल (${topFirstBus.boardingWalkMeters} मी) → ${topFirstBus.dropStopName}`
                                   : `Walk ${topFirstBus.boardingWalkMeters} m to ${topFirstBus.boardingStopName} → Bus to ${topFirstBus.dropStopName}`}
                             </div>
-                            {/* Rule (a) Immediate Boarding Leg: Live GPS-ordered Next & 2nd bus arrivals */}
-                            {topFirstBus.liveSchedule?.nextBus ? (
-                              <div className="rounded-[8px] bg-[var(--green-soft)]/70 border border-[var(--green)]/25 px-2 py-1.5 text-[11px] font-bold text-[var(--green)] gt-num">
-                                <span>
-                                  {t.nextBusLabel}: Bus {topFirstBus.liveSchedule.nextBus.routeNumber} ·{' '}
-                                  {topFirstBus.liveSchedule.nextBus.etaMin} min ·{' '}
-                                  {topFirstBus.liveSchedule.nextBus.arrivalTimeText}
-                                </span>
-                                {textScale !== 'lg' && topFirstBus.liveSchedule.secondBus && (
-                                  <span className="text-[var(--muted)] font-semibold">
-                                    {' '}
-                                    · {t.secondBusLabel}: Bus{' '}
-                                    {topFirstBus.liveSchedule.secondBus.arrival.routeNumber} (
-                                    {t.afterFirstMinTemplate.replace(
-                                      '{m}',
-                                      String(topFirstBus.liveSchedule.secondBus.afterFirstMin)
-                                    )}
-                                    )
-                                  </span>
-                                )}
-                              </div>
-                            ) : (
-                              <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-semibold text-[var(--muted)] gt-num">
-                                <span>{topFirstBus.frequencyText}</span>
-                                <span className="px-1.5 py-0.5 rounded bg-[var(--cream)] border border-[var(--line)] text-[10px] font-bold">
-                                  {t.scheduledLiveGpsUnavailable}
-                                </span>
-                              </div>
-                            )}
+                            {/* Immediate Boarding Leg: Clean 1st / 2nd / 3rd Upcoming Bus Board */}
+                            {(() => {
+                              const sched: BusLegLiveSchedule | undefined = topFirstBus.liveSchedule;
+                              const arrivals = sched?.liveArrivals?.slice(0, 3) ?? [];
+                              const rankLabels = [t.firstBusLabel, t.secondBusLabel, t.thirdBusLabel];
+                              const extraHelpOn = textScale === 'lg';
+                              const shownArrivals = extraHelpOn ? arrivals.slice(0, 1) : arrivals;
+                              const otherRoutes = firstMileBuses
+                                .map((b) => b.routeNumber)
+                                .filter((rn, i, arr) => arr.indexOf(rn) === i);
+
+                              return (
+                                <div className="space-y-1.5">
+                                  {shownArrivals.length > 0 ? (
+                                    <div className="rounded-[10px] border border-[var(--green)]/25 bg-[var(--white)] overflow-hidden divide-y divide-[var(--line)]">
+                                      {shownArrivals.map((arr, idx) => (
+                                        <div
+                                          key={`${arr.vehicleId}-${idx}`}
+                                          className={`px-2.5 py-2 flex items-center justify-between gap-2 gt-num ${
+                                            idx === 0 ? 'bg-[var(--green-soft)]/50' : ''
+                                          }`}
+                                        >
+                                          <div className="flex items-center gap-2 min-w-0">
+                                            <span
+                                              className={`text-[10.5px] font-extrabold whitespace-nowrap ${
+                                                idx === 0 ? 'text-[var(--green)]' : 'text-[var(--muted)]'
+                                              }`}
+                                            >
+                                              {rankLabels[idx] ?? `#${idx + 1}`}
+                                            </span>
+                                            <span className="px-2 py-0.5 rounded-[6px] bg-[var(--green)] text-[var(--white)] text-[11px] font-extrabold leading-none">
+                                              {arr.routeNumber}
+                                            </span>
+                                          </div>
+                                          <div className="text-right shrink-0">
+                                            <div className="text-xs font-extrabold text-[var(--ink)] leading-tight">
+                                              {t.inMinutesTemplate.replace('{m}', String(arr.etaMin))}
+                                            </div>
+                                            <div className="text-[10.5px] font-semibold text-[var(--muted)] leading-tight">
+                                              {arr.arrivalTimeText}
+                                              {idx > 0 && typeof arr.gapAfterPrevMin === 'number'
+                                                ? ` · ${t.afterFirstMinTemplate.replace('{m}', String(arr.gapAfterPrevMin))}`
+                                                : ''}
+                                            </div>
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  ) : (
+                                    <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] font-semibold text-[var(--muted)] gt-num">
+                                      <span>{topFirstBus.frequencyText}</span>
+                                      <span>{t.scheduledLiveGpsUnavailable}</span>
+                                    </div>
+                                  )}
+
+                                  {!extraHelpOn && otherRoutes.length > 0 && (
+                                    <div className="text-[11px] font-semibold text-[var(--muted)] gt-num">
+                                      <span>{t.otherRoutesOnCorridor}: </span>
+                                      <span className="font-extrabold text-[var(--ink)]">
+                                        {otherRoutes.slice(0, 8).join(' · ')}
+                                      </span>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
                             {liveReports.some(
                               (r) =>
                                 r.stationId === metro?.boardingStation?.id &&
@@ -1482,18 +1546,6 @@ export const TripPlanResult: React.FC = () => {
                             ) && (
                               <div className="rounded-[8px] bg-[var(--yellow-soft)] border border-[var(--orange)]/45 px-2 py-1 text-[10.5px] font-extrabold text-[var(--orange-ink)]">
                                 {t.busLateAlertFused}
-                              </div>
-                            )}
-                            {textScale !== 'lg' && (
-                              <div className="flex flex-wrap items-center gap-1">
-                                {firstMileBuses.map((b) => (
-                                  <span
-                                    key={b.routeNumber}
-                                    className="px-2 py-0.5 rounded bg-[var(--green-soft)] text-[var(--green)] border border-[var(--green)]/25 text-[10px] font-extrabold gt-num"
-                                  >
-                                    {b.routeNumber}
-                                  </span>
-                                ))}
                               </div>
                             )}
                           </div>
@@ -2308,107 +2360,94 @@ export const TripPlanResult: React.FC = () => {
                         </div>
                       </div>
 
-                      {/* Chronological Live GPS Arrivals + Verified Route Availability */}
+                      {/* Clean, Beginner-Friendly 1st / 2nd / 3rd Upcoming Bus Board */}
                       {(() => {
                         const leg1Sched =
                           activeDirectBus.legs[0].liveSchedule ?? activeDirectBus.liveSchedule;
                         const liveArrivals = leg1Sched?.liveArrivals ?? [];
-                        const nextBus = leg1Sched?.nextBus;
-                        const secondBus = leg1Sched?.secondBus;
+                        const topThree = liveArrivals.slice(0, 3);
                         const noGpsRoutes =
                           leg1Sched && liveArrivals.length > 0
                             ? leg1Sched.routesWithoutLiveGps
                             : activeDirectBusNumbers;
 
                         const isExtraHelpMode = textScale === 'lg';
+                        const shownRows = isExtraHelpMode ? topThree.slice(0, 1) : topThree;
+                        const rankLabels = [t.firstBusLabel, t.secondBusLabel, t.thirdBusLabel];
                         const hasBusLateAlert = liveReports.some((r) => r.problemType === 'BUS_LATE');
 
                         return (
                           <div className="p-3 space-y-2.5">
-                            {nextBus ? (
-                              <>
-                                {/* Next Bus (& 2nd Bus in standard mode; Extra Help shows ONLY the single clearest next bus) */}
-                                <div
-                                  className={`grid ${isExtraHelpMode ? 'grid-cols-1' : 'grid-cols-2 divide-x divide-[var(--green)]/20'} rounded-[12px] bg-[var(--white)] border border-[var(--green)]/25 overflow-hidden`}
-                                >
-                                  <div className="px-2.5 py-2 space-y-0.5">
-                                    <div className="text-[9.5px] font-extrabold uppercase tracking-wider text-[var(--green)]">
-                                      {t.nextBusLabel}
-                                    </div>
-                                    <div className="text-xs font-extrabold text-[var(--ink)] gt-num">
-                                      Bus {nextBus.routeNumber} · {nextBus.etaMin} min
-                                    </div>
-                                    <div className="text-[11px] font-bold text-[var(--muted)] gt-num">
-                                      {nextBus.arrivalTimeText}
-                                    </div>
-                                  </div>
-                                  {!isExtraHelpMode && (
-                                    <div className="px-2.5 py-2 space-y-0.5">
-                                      <div className="text-[9.5px] font-extrabold uppercase tracking-wider text-[var(--muted)]">
-                                        {t.secondBusLabel}
-                                      </div>
-                                      {secondBus ? (
-                                        <>
-                                          <div className="text-xs font-extrabold text-[var(--ink)] gt-num">
-                                            Bus {secondBus.arrival.routeNumber} ·{' '}
-                                            {t.afterFirstMinTemplate.replace(
-                                              '{m}',
-                                              String(secondBus.afterFirstMin)
-                                            )}
-                                          </div>
-                                          <div className="text-[11px] font-bold text-[var(--muted)] gt-num">
-                                            {secondBus.arrival.arrivalTimeText}
-                                          </div>
-                                        </>
-                                      ) : (
-                                        <div className="text-xs font-bold text-[var(--muted)] pt-0.5">
-                                          {t.notAvailableLabel}
-                                        </div>
-                                      )}
-                                    </div>
-                                  )}
+                            {shownRows.length > 0 ? (
+                              <div className="rounded-[12px] bg-[var(--white)] border border-[var(--green)]/25 overflow-hidden">
+                                {/* Clean Board Header (no nested pills) */}
+                                <div className="px-3 py-2 bg-[var(--cream)]/70 border-b border-[var(--line)] flex items-center justify-between gap-2">
+                                  <span className="text-xs font-extrabold text-[var(--ink)]">
+                                    {t.upcomingBusesHeading}
+                                  </span>
+                                  <span className="text-[11px] font-bold text-[var(--green)]">
+                                    Live GPS
+                                  </span>
                                 </div>
 
-                                {/* Exact Chronological Live Sequence (preserves repeats like 64 -> 144 -> 64; hidden in Extra Help for simplicity) */}
-                                {!isExtraHelpMode && (
-                                  <div className="space-y-1">
-                                    <div className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--green)]">
-                                      {t.approachingOrderLabel}
-                                    </div>
-                                    <ol className="m-0 p-0 list-none rounded-[12px] bg-[var(--white)] border border-[var(--green)]/20 divide-y divide-[var(--line)]">
-                                      {liveArrivals.slice(0, 6).map((arr, idx) => (
-                                        <li
-                                          key={`${arr.vehicleId}-${idx}`}
-                                          className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs gt-num"
+                                {/* 1st · 2nd · 3rd Coming Buses */}
+                                <ol className="m-0 p-0 list-none divide-y divide-[var(--line)]">
+                                  {shownRows.map((arr, idx) => (
+                                    <li
+                                      key={`${arr.vehicleId}-${idx}`}
+                                      className={`px-3 py-2.5 flex items-center justify-between gap-3 gt-num ${
+                                        idx === 0 ? 'bg-[var(--green-soft)]/45' : ''
+                                      }`}
+                                    >
+                                      <div className="flex items-center gap-2.5 min-w-0">
+                                        <span
+                                          className={`text-xs font-extrabold whitespace-nowrap w-[54px] shrink-0 ${
+                                            idx === 0 ? 'text-[var(--green)]' : 'text-[var(--muted)]'
+                                          }`}
                                         >
-                                          <span className="font-extrabold text-[var(--ink)] truncate">
-                                            #{idx + 1} · Bus {arr.routeNumber}
-                                            <span className="font-semibold text-[var(--muted)]">
-                                              {' '}
-                                              · {arr.etaMin} min
-                                              {idx > 0 && typeof arr.gapAfterPrevMin === 'number'
-                                                ? ` (+${arr.gapAfterPrevMin}m)`
-                                                : ''}
-                                            </span>
+                                          {rankLabels[idx] ?? `#${idx + 1}`}
+                                        </span>
+                                        <span className="px-2.5 py-1 rounded-[8px] bg-[var(--green)] text-[var(--white)] text-xs font-extrabold leading-none shrink-0">
+                                          {arr.routeNumber}
+                                        </span>
+                                      </div>
+
+                                      <div className="text-right shrink-0">
+                                        <div className="text-xs font-extrabold text-[var(--ink)] leading-tight">
+                                          {t.inMinutesTemplate.replace('{m}', String(arr.etaMin))}
+                                          <span className="font-bold text-[var(--green)]">
+                                            {' '}
+                                            · {arr.arrivalTimeText}
                                           </span>
-                                          <span className="text-[11px] font-bold text-[var(--green)] shrink-0">
-                                            {arr.arrivalTimeText}
-                                          </span>
-                                        </li>
-                                      ))}
-                                    </ol>
+                                        </div>
+                                        {idx > 0 && typeof arr.gapAfterPrevMin === 'number' && (
+                                          <div className="text-[11px] font-semibold text-[var(--muted)] leading-tight mt-0.5">
+                                            {t.afterFirstMinTemplate.replace(
+                                              '{m}',
+                                              String(arr.gapAfterPrevMin)
+                                            )}
+                                          </div>
+                                        )}
+                                      </div>
+                                    </li>
+                                  ))}
+                                </ol>
+
+                                {!isExtraHelpMode && topThree.length < 3 && (
+                                  <div className="px-3 py-1.5 bg-[var(--cream)]/40 border-t border-[var(--line)] text-[11px] font-semibold text-[var(--muted)]">
+                                    {t.noMoreLiveBusesNote}
                                   </div>
                                 )}
-                              </>
+                              </div>
                             ) : (
-                              <div className="rounded-[10px] bg-[var(--white)] border border-[var(--green)]/20 px-3 py-2 flex flex-wrap items-center justify-between gap-1.5 text-[11.5px] font-bold text-[var(--muted)]">
-                                <span>
+                              <div className="rounded-[12px] bg-[var(--white)] border border-[var(--green)]/20 px-3 py-2.5 flex flex-wrap items-center justify-between gap-1.5 text-xs font-semibold text-[var(--muted)]">
+                                <span className="font-bold text-[var(--ink)]">
                                   {activeDirectBus.source === 'google_transit'
                                     ? activeDirectBus.legs[0].frequencyText || t.googleTransitNote
                                     : activeDirectBus.legs[0].frequencyText || t.liveTimingUnavailable}
                                 </span>
                                 {activeDirectBus.source !== 'google_transit' && (
-                                  <span className="px-1.5 py-0.5 rounded bg-[var(--cream)] border border-[var(--line)] text-[10px] font-bold">
+                                  <span className="text-[11px] font-semibold text-[var(--muted)]">
                                     {t.scheduledLiveGpsUnavailable}
                                   </span>
                                 )}
@@ -2416,24 +2455,17 @@ export const TripPlanResult: React.FC = () => {
                             )}
 
                             {hasBusLateAlert && (
-                              <div className="rounded-[8px] bg-[var(--yellow-soft)] border border-[var(--orange)]/45 px-2.5 py-1.5 text-[10.5px] font-extrabold text-[var(--orange-ink)]">
+                              <div className="rounded-[8px] bg-[var(--yellow-soft)] border border-[var(--orange)]/45 px-2.5 py-1.5 text-[11px] font-extrabold text-[var(--orange-ink)]">
                                 {t.busLateAlertFused}
                               </div>
                             )}
 
                             {!isExtraHelpMode && noGpsRoutes.length > 0 && (
-                              <div className="flex flex-wrap items-center gap-1 pt-0.5 gt-num">
-                                <span className="text-[10.5px] font-extrabold text-[var(--muted)] mr-1">
-                                  {t.verifiedRoutesNoGps}:
+                              <div className="text-[11px] font-semibold text-[var(--muted)] gt-num leading-relaxed">
+                                <span>{t.otherRoutesOnCorridor}: </span>
+                                <span className="font-extrabold text-[var(--ink)]">
+                                  {noGpsRoutes.slice(0, 10).join(' · ')}
                                 </span>
-                                {noGpsRoutes.slice(0, 10).map((rn) => (
-                                  <span
-                                    key={rn}
-                                    className="px-1.5 py-0.5 rounded bg-[var(--white)] text-[var(--green)] border border-[var(--green)]/25 text-[10.5px] font-extrabold"
-                                  >
-                                    {rn}
-                                  </span>
-                                ))}
                               </div>
                             )}
                           </div>
