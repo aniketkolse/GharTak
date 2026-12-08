@@ -967,6 +967,12 @@ async function startServer() {
           ? rawPreference
           : undefined;
 
+      const clientKey =
+        (typeof req.body?.deviceId === 'string' && req.body.deviceId.trim()) ||
+        (typeof req.headers['x-forwarded-for'] === 'string'
+          ? req.headers['x-forwarded-for'].split(',')[0].trim()
+          : req.ip || 'anon');
+
       const { plan, replyText, structuredPlan } = await handleChatPlan({
         query,
         lang,
@@ -977,6 +983,7 @@ async function startServer() {
         extraHelp,
         nightMode,
         preference,
+        clientKey,
         activeAlerts: mergedAlerts,
       });
 
@@ -1071,6 +1078,12 @@ async function startServer() {
         }
       };
 
+      const clientKey =
+        (typeof req.body?.deviceId === 'string' && req.body.deviceId.trim()) ||
+        (typeof req.headers['x-forwarded-for'] === 'string'
+          ? req.headers['x-forwarded-for'].split(',')[0].trim()
+          : req.ip || 'anon');
+
       try {
         const { plan, replyText, structuredPlan } = await handleChatPlan({
           query,
@@ -1082,6 +1095,7 @@ async function startServer() {
           extraHelp,
           nightMode,
           preference,
+          clientKey,
           activeAlerts: mergedAlerts,
           onStage: ({ pct, step }) => {
             writeLine({ type: 'progress', pct, step });

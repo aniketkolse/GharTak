@@ -2666,26 +2666,33 @@ export const TransitMap: React.FC<Props> = ({
       0,
       Math.min(selectedDirectBusIndex, activeRoute.directBusOption.itineraries.length - 1)
     );
-    return activeRoute.directBusOption.itineraries[idx] ?? null;
+    const candidate = activeRoute.directBusOption.itineraries[idx] ?? null;
+    // GMP ToS §20.2: NEVER plot Google Transit coordinates/polylines onto Leaflet/OSM
+    if (candidate?.source === 'google_transit') {
+      return (
+        activeRoute.directBusOption.itineraries.find((it) => it.source !== 'google_transit') ?? null
+      );
+    }
+    return candidate;
   }, [activeRoute, effectiveTopMode, selectedDirectBusIndex]);
 
   const boardingId = effectiveTopMode === 'metro' ? activeRoute?.metroLeg?.boardingStation.id ?? null : null;
   const alightingId = effectiveTopMode === 'metro' ? activeRoute?.metroLeg?.alightingStation.id ?? null : null;
   const topBus =
     effectiveTopMode === 'metro' && effectiveLastMile === 'bus'
-      ? activeRoute?.pmpmlOption.matches[0] ?? null
+      ? activeRoute?.pmpmlOption.matches.find((m) => m.source !== 'google_transit') ?? null
       : null;
   const firstMileTopBus =
     effectiveTopMode === 'metro' && effectiveFirstMile === 'bus'
-      ? activeRoute?.firstMile?.buses?.[0] ?? null
+      ? activeRoute?.firstMile?.buses?.find((b) => b.source !== 'google_transit') ?? null
       : null;
   const firstMileSwitchBus =
     effectiveTopMode === 'metro' && effectiveFirstMile === 'switch_bus'
-      ? activeRoute?.firstMile?.transferBuses?.[0] ?? null
+      ? activeRoute?.firstMile?.transferBuses?.find((it) => it.source !== 'google_transit') ?? null
       : null;
   const lastMileSwitchBus =
     effectiveTopMode === 'metro' && effectiveLastMile === 'switch_bus'
-      ? activeRoute?.pmpmlOption.transferMatches?.[0] ?? null
+      ? activeRoute?.pmpmlOption.transferMatches?.find((it) => it.source !== 'google_transit') ?? null
       : null;
 
   const [advancedMarkersReady, setAdvancedMarkersReady] = useState<boolean>(false);

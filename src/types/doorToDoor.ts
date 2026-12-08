@@ -113,6 +113,7 @@ export interface DoorToDoorPmpmlMatch {
   walkGeometry?: [number, number][];
   frequencyText: string;
   liveSchedule?: BusLegLiveSchedule;
+  timingRole?: 'immediate' | 'downstream';
   source?: 'pmpml_gtfs' | 'google_transit';
 }
 
@@ -133,6 +134,7 @@ export interface DirectBusLeg {
   frequencyText: string;
   routeGeometry?: [number, number][];
   liveSchedule?: BusLegLiveSchedule;
+  timingRole?: 'immediate' | 'downstream';
 }
 
 export interface DirectBusItinerary {
@@ -279,6 +281,68 @@ export interface DoorToDoorPlan {
   journeys?: Journey[];
   /** Plan-level warnings: closed stations, modelled timings, separate operator tickets (§9.6). */
   planWarnings?: string[];
+  /** Goal-tagged route comparison cards for the unified trip strip. */
+  goalOptions?: GoalRouteOption[];
+  /** Whether the conditional Google Routes Transit fallback was called. */
+  googleTransitTriggered?: boolean;
+  /** Isolated text-only Google Transit fallback details + free deep link. */
+  googleTransitFallback?: GoogleTransitFallbackInfo;
+  /** Universal multimodal scorer summary telemetry. */
+  scoringSummary?: {
+    winnerFamily: string;
+    scoringElapsedMs: number;
+    detourRatio: number;
+  };
+}
+
+export type GoalRouteOptionTag =
+  | 'best_overall'
+  | 'zero_transfers'
+  | 'fastest_metro'
+  | 'least_walking'
+  | 'direct_auto';
+
+export interface GoalRouteOption {
+  id: string;
+  tag: GoalRouteOptionTag;
+  mode: TopRouteMode;
+  subTab?: 'direct' | 'switch';
+  metroLines?: MetroLineId[];
+  usesBus: boolean;
+  usesWalk: boolean;
+  usesAuto: boolean;
+  totalDurationMin: number;
+  totalFareInr: number;
+  totalWalkKm: number;
+  transfers: number;
+  isWinner: boolean;
+  isLeastWalking?: boolean;
+}
+
+export interface GoogleTransitFallbackStep {
+  routeNumber: string;
+  routeName: string;
+  boardingStopName: string;
+  dropStopName: string;
+  stopsCount: number;
+  estimatedRideMin: number;
+}
+
+export interface GoogleTransitFallbackInfo {
+  triggered: boolean;
+  accepted: boolean;
+  throttled?: boolean;
+  throttleReason?: 'daily_cap_reached' | 'circuit_open' | 'client_cooldown' | 'client_hourly_cap';
+  skipReason?: string;
+  qualityGateReasons?: string[];
+  googleMapsDeepLink: string;
+  card?: {
+    kind: 'direct' | 'one_transfer';
+    totalDurationMin: number;
+    walkToFirstStopKm: number;
+    walkFromLastStopKm: number;
+    steps: GoogleTransitFallbackStep[];
+  };
 }
 
 export interface TravelModeRecommendation {

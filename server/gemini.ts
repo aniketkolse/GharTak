@@ -2131,6 +2131,7 @@ export async function handleChatPlan(params: {
   extraHelp?: boolean;
   nightMode?: boolean;
   preference?: 'fastest' | 'fewest-transfers' | 'least-walking';
+  clientKey?: string;
   activeAlerts: LiveReportRecord[];
   onStage?: (stage: { pct: number; step: PlanProgressStep }) => void;
 }): Promise<{
@@ -2286,6 +2287,8 @@ If the user wants directions, invite them to share any Pune locality, shop, town
     userCoords: params.userCoords,
     luggageCount: extractedLuggage,
     preference: params.preference,
+    extraHelp: Boolean(params.extraHelp),
+    clientKey: params.clientKey,
     activeAlerts: exitAlerts,
   });
 

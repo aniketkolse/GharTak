@@ -158,6 +158,17 @@ export interface I18nStrings {
   waitUnknownLabel: string;
   switchWaitTemplate: string;
   liveTimingUnavailable: string;
+  goalBestOverall: string;
+  goalZeroTransfers: string;
+  goalFastestMetro: string;
+  goalLeastWalking: string;
+  goalDirectAuto: string;
+  downstreamActiveAtTemplate: string;
+  scheduledLiveGpsUnavailable: string;
+  busLateAlertFused: string;
+  openInGoogleMapsLabel: string;
+  googleTransitCardSubtitle: string;
+  googleTransitThrottledNote: string;
   autoFareHeading: string;
   autoFareModeDistance: string;
   autoFareModePoint: string;
@@ -462,6 +473,17 @@ export const TRANSLATIONS: Record<Lang, I18nStrings> = {
     waitUnknownLabel: 'Wait: Not available',
     switchWaitTemplate: '~{m} min wait',
     liveTimingUnavailable: 'Live bus arrival timing unavailable right now',
+    goalBestOverall: 'Best Overall',
+    goalZeroTransfers: '0 Transfers',
+    goalFastestMetro: 'Fastest Metro',
+    goalLeastWalking: 'Least Walking',
+    goalDirectAuto: 'Direct Auto',
+    downstreamActiveAtTemplate: 'Active now at {stop} · refreshes on arrival',
+    scheduledLiveGpsUnavailable: 'Scheduled · Live GPS unavailable',
+    busLateAlertFused: 'Riders reported Bus Late near this stop (last 30 min)',
+    openInGoogleMapsLabel: 'Open in',
+    googleTransitCardSubtitle: 'Transit steps via',
+    googleTransitThrottledNote: 'Showing GharTak local route. Need another transit view?',
     autoFareHeading: 'Fair auto fare',
     autoFareModeDistance: 'By distance',
     autoFareModePoint: 'From a station',
@@ -764,6 +786,17 @@ export const TRANSLATIONS: Record<Lang, I18nStrings> = {
     waitUnknownLabel: 'प्रतीक्षा: उपलब्ध नाही',
     switchWaitTemplate: '~{m} मि. प्रतीक्षा',
     liveTimingUnavailable: 'सध्या थेट बस येण्याची वेळ उपलब्ध नाही',
+    goalBestOverall: 'सर्वोत्तम पर्याय',
+    goalZeroTransfers: '० बदल',
+    goalFastestMetro: 'जलद मेट्रो',
+    goalLeastWalking: 'कमीत कमी चालणे',
+    goalDirectAuto: 'थेट रिक्षा',
+    downstreamActiveAtTemplate: '{stop} येथे सध्या सुरू · पोहोचल्यावर अपडेट होईल',
+    scheduledLiveGpsUnavailable: 'वेळापत्रकानुसार · लाइव्ह GPS उपलब्ध नाही',
+    busLateAlertFused: 'या थांब्याजवळ बस उशिरा असल्याची प्रवाशांची नोंद (३० मि.)',
+    openInGoogleMapsLabel: 'मध्ये उघडा:',
+    googleTransitCardSubtitle: 'प्रवास टप्पे:',
+    googleTransitThrottledNote: 'घरतक स्थानिक मार्ग दाखवला आहे. आणखी पर्याय पाहायचे?',
     autoFareHeading: 'योग्य रिक्षा भाडे',
     autoFareModeDistance: 'अंतरानुसार',
     autoFareModePoint: 'स्थानकावरून',
@@ -1066,6 +1099,17 @@ export const TRANSLATIONS: Record<Lang, I18nStrings> = {
     waitUnknownLabel: 'इंतज़ार: उपलब्ध नहीं',
     switchWaitTemplate: '~{m} मि. इंतज़ार',
     liveTimingUnavailable: 'अभी लाइव बस आने का समय उपलब्ध नहीं है',
+    goalBestOverall: 'सबसे बेहतर',
+    goalZeroTransfers: '0 बदलाव',
+    goalFastestMetro: 'तेज़ मेट्रो',
+    goalLeastWalking: 'सबसे कम पैदल',
+    goalDirectAuto: 'सीधा ऑटो',
+    downstreamActiveAtTemplate: '{stop} पर अभी सक्रिय · पहुँचने पर रिफ्रेश होगा',
+    scheduledLiveGpsUnavailable: 'समय-सारिणी · लाइव GPS उपलब्ध नहीं',
+    busLateAlertFused: 'इस स्टॉप के पास बस देरी की यात्री सूचना (30 मि.)',
+    openInGoogleMapsLabel: 'में खोलें:',
+    googleTransitCardSubtitle: 'ट्रांजिट चरण:',
+    googleTransitThrottledNote: 'घरतक स्थानीय मार्ग दिखाया गया है। दूसरा विकल्प देखना है?',
     autoFareHeading: 'उचित ऑटो किराया',
     autoFareModeDistance: 'दूरी से',
     autoFareModePoint: 'स्टेशन से',

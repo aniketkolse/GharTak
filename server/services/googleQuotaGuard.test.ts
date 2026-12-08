@@ -403,3 +403,52 @@ test('hard trip calls Google Transit once and hides result if Google walk exceed
   assert.equal(hasGoogle, false, 'Longer-walk Google Transit result must NOT be displayed');
 });
 
+test('Layer 3 per-client metadata rate limit enforces 45s same-pair cooldown and max 5 calls/hour with zero cached route content', async () => {
+  resetGoogleRoutesQuotaForTests({ persistPath: null });
+  const baseMs = Date.parse('2026-12-08T10:00:00Z');
+  let fetchCalls = 0;
+
+  const mockFetch: typeof fetch = async () => {
+    fetchCalls += 1;
+    return createMockGoogleTransitResponse();
+  };
+
+  // Call 1 succeeds
+  const first = await fetchGoogleTransitBusItinerary(
+    { lat: 18.4695, lng: 73.889 },
+    { lat: 18.5679, lng: 73.9143 },
+    { apiKey: 'test-client-limit', clientKey: 'client-A', nowMs: baseMs, fetchImpl: mockFetch }
+  );
+  assert.ok(first);
+  assert.equal(fetchCalls, 1);
+
+  // Repeat of identical origin+dest within 45s is blocked (0 extra API calls)
+  const cooldownBlocked = await fetchGoogleTransitBusItinerary(
+    { lat: 18.4695, lng: 73.889 },
+    { lat: 18.5679, lng: 73.9143 },
+    { apiKey: 'test-client-limit', clientKey: 'client-A', nowMs: baseMs + 10_000, fetchImpl: mockFetch }
+  );
+  assert.equal(cooldownBlocked, null);
+  assert.equal(fetchCalls, 1);
+
+  // 4 more distinct trips within same hour succeed (total 5/hour)
+  for (let i = 1; i <= 4; i += 1) {
+    const res = await fetchGoogleTransitBusItinerary(
+      { lat: 18.47 + i * 0.01, lng: 73.88 },
+      { lat: 18.56 + i * 0.01, lng: 73.91 },
+      { apiKey: 'test-client-limit', clientKey: 'client-A', nowMs: baseMs + i * 60_000, fetchImpl: mockFetch }
+    );
+    assert.ok(res);
+  }
+  assert.equal(fetchCalls, 5);
+
+  // 6th call within same rolling hour is blocked
+  const hourlyBlocked = await fetchGoogleTransitBusItinerary(
+    { lat: 18.52, lng: 73.81 },
+    { lat: 18.59, lng: 73.93 },
+    { apiKey: 'test-client-limit', clientKey: 'client-A', nowMs: baseMs + 300_000, fetchImpl: mockFetch }
+  );
+  assert.equal(hourlyBlocked, null);
+  assert.equal(fetchCalls, 5);
+});
+

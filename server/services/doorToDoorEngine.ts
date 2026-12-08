@@ -15,11 +15,18 @@ import {
 } from './freeTierGuard';
 import {
   GOOGLE_ROUTES_ESSENTIALS_FIELD_MASK,
+  buildGoogleMapsTransitDeepLink,
   buildGoogleTransitCoalesceKey,
   coalesceInFlightGoogleTransit,
   consumeGoogleRoutesTransitQuota,
   tripGoogleRoutesCircuitBreaker,
 } from './googleQuotaGuard';
+import {
+  evaluateUniversalRouteQualityGate,
+  scoreUniversalMultimodalCandidates,
+  shouldAcceptGoogleTransitVsLocal,
+  type UniversalScoringResult,
+} from './universalRouter';
 import {
   buildDistrictCourtInterchangeGuide,
   getStationArchitecture,
@@ -95,6 +102,7 @@ export interface PmpmlRouteRecord {
   routeName: string;
   isMetroFeeder?: boolean;
   frequencyText?: string;
+  dailyTrips?: number;
   stopIds: string[];
   shape?: [number, number][];
 }
@@ -179,6 +187,7 @@ export interface PmpmlBusMatch {
   walkGeometry?: [number, number][];
   frequencyText: string;
   liveSchedule?: BusLegLiveSchedule;
+  timingRole?: 'immediate' | 'downstream';
   source?: 'pmpml_gtfs' | 'google_transit';
 }
 
@@ -199,6 +208,7 @@ export interface DirectBusLeg {
   frequencyText: string;
   routeGeometry?: [number, number][];
   liveSchedule?: BusLegLiveSchedule;
+  timingRole?: 'immediate' | 'downstream';
 }
 
 export interface DirectBusItinerary {
@@ -224,6 +234,56 @@ export interface DirectBusItinerary {
   source: 'pmpml_gtfs' | 'google_transit';
 }
 
+export type GoalRouteOptionTag =
+  | 'best_overall'
+  | 'zero_transfers'
+  | 'fastest_metro'
+  | 'least_walking'
+  | 'direct_auto';
+
+export interface GoalRouteOption {
+  id: string;
+  tag: GoalRouteOptionTag;
+  mode: TopRouteMode;
+  subTab?: 'direct' | 'switch';
+  metroLines?: MetroLineId[];
+  usesBus: boolean;
+  usesWalk: boolean;
+  usesAuto: boolean;
+  totalDurationMin: number;
+  totalFareInr: number;
+  totalWalkKm: number;
+  transfers: number;
+  isWinner: boolean;
+  isLeastWalking?: boolean;
+}
+
+export interface GoogleTransitFallbackStep {
+  routeNumber: string;
+  routeName: string;
+  boardingStopName: string;
+  dropStopName: string;
+  stopsCount: number;
+  estimatedRideMin: number;
+}
+
+export interface GoogleTransitFallbackInfo {
+  triggered: boolean;
+  accepted: boolean;
+  throttled?: boolean;
+  throttleReason?: 'daily_cap_reached' | 'circuit_open' | 'client_cooldown' | 'client_hourly_cap';
+  skipReason?: string;
+  qualityGateReasons?: string[];
+  googleMapsDeepLink: string;
+  card?: {
+    kind: 'direct' | 'one_transfer';
+    totalDurationMin: number;
+    walkToFirstStopKm: number;
+    walkFromLastStopKm: number;
+    steps: GoogleTransitFallbackStep[];
+  };
+}
+
 export interface DoorToDoorInput {
   destinationQuery: string;
   destinationCoords?: LatLng | null;
@@ -233,6 +293,8 @@ export interface DoorToDoorInput {
   currentTimeIST?: Date;
   activeAlerts?: LiveExitAlert[];
   preference?: PlanPreferences['preference'];
+  extraHelp?: boolean;
+  clientKey?: string;
   googleTransitOptions?: FetchGoogleTransitOptions;
 }
 
@@ -333,6 +395,14 @@ export interface DoorToDoorPlan {
   };
   journeys?: Journey[];
   planWarnings?: string[];
+  goalOptions?: GoalRouteOption[];
+  googleTransitTriggered?: boolean;
+  googleTransitFallback?: GoogleTransitFallbackInfo;
+  scoringSummary?: {
+    winnerFamily: string;
+    scoringElapsedMs: number;
+    detourRatio: number;
+  };
 }
 
 // ============================================================================
@@ -346,338 +416,30 @@ const PUNE_BOUNDS = {
   maxLng: 74.22,
 };
 
-const PUNE_LANDMARK_CACHE: Record<string, { name: string; lat: number; lng: number }> = {
-  'savitribai phule udyan': {
-    name: 'Dnyanjyoti Savitribai Phule Udyan, Pimple Saudagar',
-    lat: 18.5948,
-    lng: 73.7924,
-  },
-  'dnyanjyoti savitribai phule udyan': {
-    name: 'Dnyanjyoti Savitribai Phule Udyan, Pimple Saudagar',
-    lat: 18.5948,
-    lng: 73.7924,
-  },
-  'pimple saudagar': {
-    name: 'Pimple Saudagar, Pune',
-    lat: 18.5987,
-    lng: 73.7978,
-  },
-  'wipro phase 2': {
-    name: 'Wipro Campus, Hinjawadi Phase 2',
-    lat: 18.5877,
-    lng: 73.7072,
-  },
-  'infosys phase 2': {
-    name: 'Infosys Campus, Hinjawadi Phase 2',
-    lat: 18.5936,
-    lng: 73.7026,
-  },
-  'balewadi high street': {
-    name: 'Balewadi High Street, Baner-Balewadi',
-    lat: 18.5768,
-    lng: 73.7764,
-  },
-  'mall of millennium': {
-    name: 'Phoenix Mall of the Millennium, Wakad',
-    lat: 18.6004,
-    lng: 73.7587,
-  },
-  'phoenix mall of millennium': {
-    name: 'Phoenix Mall of the Millennium, Wakad',
-    lat: 18.6004,
-    lng: 73.7587,
-  },
-  'phoenix mall of the millennium': {
-    name: 'Phoenix Mall of the Millennium, Wakad',
-    lat: 18.6004,
-    lng: 73.7587,
-  },
-  'millennium mall': {
-    name: 'Phoenix Mall of the Millennium, Wakad',
-    lat: 18.6004,
-    lng: 73.7587,
-  },
-  'phoenix mall wakad': {
-    name: 'Phoenix Mall of the Millennium, Wakad',
-    lat: 18.6004,
-    lng: 73.7587,
-  },
-  'karve nagar': {
-    name: 'Karve Nagar, Pune',
-    lat: 18.4904,
-    lng: 73.8168,
-  },
-  'hingne khurd': {
-    name: 'Hingne Khurd, Pune',
-    lat: 18.4818,
-    lng: 73.8245,
-  },
-  'paud phata': {
-    name: 'Paud Phata, Kothrud',
-    lat: 18.5086,
-    lng: 73.8241,
-  },
-  'sndt college': {
-    name: 'SNDT College, Karve Road',
-    lat: 18.5079,
-    lng: 73.8264,
-  },
-  'garware college': {
-    name: 'Abasaheb Garware College, Karve Road',
-    lat: 18.5122,
-    lng: 73.8376,
-  },
-  'abasaheb garware college': {
-    name: 'Abasaheb Garware College, Karve Road',
-    lat: 18.5122,
-    lng: 73.8376,
-  },
-  'phoenix marketcity': {
-    name: 'Phoenix Marketcity, Viman Nagar',
-    lat: 18.5621,
-    lng: 73.9167,
-  },
-  'viman nagar': {
-    name: 'Viman Nagar, Pune',
-    lat: 18.5679,
-    lng: 73.9143,
-  },
-  dagdusheth: {
-    name: 'Shreemant Dagdusheth Halwai Ganpati Temple',
-    lat: 18.5164,
-    lng: 73.8561,
-  },
-  'shaniwar wada': {
-    name: 'Shaniwar Wada, Pune',
-    lat: 18.5195,
-    lng: 73.8553,
-  },
-  'pune railway station': {
-    name: 'Pune Junction Railway Station',
-    lat: 18.5289,
-    lng: 73.8744,
-  },
-  'pune station': {
-    name: 'Pune Junction Railway Station',
-    lat: 18.5289,
-    lng: 73.8744,
-  },
-  'hinjawadi phase 1': {
-    name: 'Hinjawadi Phase 1, Pune',
-    lat: 18.5913,
-    lng: 73.7389,
-  },
-  'hinjawadi phase i': {
-    name: 'Hinjawadi Phase 1, Pune',
-    lat: 18.5913,
-    lng: 73.7389,
-  },
-  'wakad chowk': {
-    name: 'Wakad Chowk, Pune',
-    lat: 18.5967,
-    lng: 73.7604,
-  },
-  wakad: {
-    name: 'Wakad, Pune',
-    lat: 18.5988,
-    lng: 73.7625,
-  },
-  baner: {
-    name: 'Baner Road, Pune',
-    lat: 18.559,
-    lng: 73.7868,
-  },
-  kothrud: {
-    name: 'Kothrud, Pune',
-    lat: 18.5074,
-    lng: 73.8077,
-  },
-  shivajinagar: {
-    name: 'Shivajinagar, Pune',
-    lat: 18.5308,
-    lng: 73.8475,
-  },
-  aundh: {
-    name: 'Aundh, Pune',
-    lat: 18.558,
-    lng: 73.8075,
-  },
-  'pune university': {
-    name: 'Savitribai Phule Pune University',
-    lat: 18.5529,
-    lng: 73.8246,
-  },
-  'fc road': {
-    name: 'Fergusson College Road, Pune',
-    lat: 18.5229,
-    lng: 73.8414,
-  },
-  'koregaon park': {
-    name: 'Koregaon Park, Pune',
-    lat: 18.5362,
-    lng: 73.894,
-  },
-  swargate: {
-    name: 'Swargate, Pune',
-    lat: 18.5018,
-    lng: 73.8636,
-  },
-  'xion mall': {
-    name: 'Xion Mall, Hinjawadi Phase 1',
-    lat: 18.5915,
-    lng: 73.7419,
-  },
-  'westend mall': {
-    name: 'Westend Mall, Aundh',
-    lat: 18.5621,
-    lng: 73.8072,
-  },
-  'amanora mall': {
-    name: 'Amanora Mall, Hadapsar',
-    lat: 18.5186,
-    lng: 73.9349,
-  },
-  'seasons mall': {
-    name: 'Seasons Mall, Magarpatta',
-    lat: 18.5197,
-    lng: 73.9317,
-  },
-  'pavillion mall': {
-    name: 'The Pavillion Mall, Senapati Bapat Road',
-    lat: 18.5345,
-    lng: 73.8301,
-  },
-  chakan: {
-    name: 'Chakan, Pune',
-    lat: 18.7606,
-    lng: 73.8636,
-  },
-  talegaon: {
-    name: 'Talegaon Dabhade, Pune',
-    lat: 18.7376,
-    lng: 73.6756,
-  },
-  alandi: {
-    name: 'Alandi, Pune',
-    lat: 18.6774,
-    lng: 73.8981,
-  },
-  wagholi: {
-    name: 'Wagholi, Pune',
-    lat: 18.5793,
-    lng: 73.9787,
-  },
-  pirangut: {
-    name: 'Pirangut, Pune',
-    lat: 18.5091,
-    lng: 73.6815,
-  },
-  saswad: {
-    name: 'Saswad, Pune',
-    lat: 18.3472,
-    lng: 74.0315,
-  },
-  'uruli kanchan': {
-    name: 'Uruli Kanchan, Pune',
-    lat: 18.4932,
-    lng: 74.1328,
-  },
-  'loni kalbhor': {
-    name: 'Loni Kalbhor, Pune',
-    lat: 18.4812,
-    lng: 74.0205,
-  },
-  'dehu road': {
-    name: 'Dehu Road, Pune',
-    lat: 18.6772,
-    lng: 73.7379,
-  },
-  moshi: {
-    name: 'Moshi, Pimpri-Chinchwad',
-    lat: 18.6775,
-    lng: 73.8479,
-  },
-  katraj: {
-    name: 'Katraj, Pune',
-    lat: 18.4488,
-    lng: 73.8582,
-  },
-  hadapsar: {
-    name: 'Hadapsar, Pune',
-    lat: 18.508,
-    lng: 73.926,
-  },
-  kharadi: {
-    name: 'Kharadi IT Park, Pune',
-    lat: 18.551,
-    lng: 73.941,
-  },
-  kondhwa: {
-    name: 'Kondhwa, Pune',
-    lat: 18.464,
-    lng: 73.892,
-  },
-  undri: {
-    name: 'Undri, Pune',
-    lat: 18.454,
-    lng: 73.916,
-  },
-  warje: {
-    name: 'Warje Malwadi, Pune',
-    lat: 18.4852,
-    lng: 73.8021,
-  },
-  'sinhagad road': {
-    name: 'Sinhagad Road, Pune',
-    lat: 18.4728,
-    lng: 73.8185,
-  },
-  bhosari: {
-    name: 'Bhosari MIDC, Pimpri-Chinchwad',
-    lat: 18.6245,
-    lng: 73.8482,
-  },
-  pimpri: {
-    name: 'Pimpri, Pimpri-Chinchwad',
-    lat: 18.625,
-    lng: 73.8,
-  },
-  chinchwad: {
-    name: 'Chinchwad, Pimpri-Chinchwad',
-    lat: 18.627,
-    lng: 73.799,
-  },
-  'pune airport': {
-    name: 'Pune International Airport, Lohegaon',
-    lat: 18.5821,
-    lng: 73.9197,
-  },
-  'jm road': {
-    name: 'Jangli Maharaj Road (JM Road), Pune',
-    lat: 18.5222,
-    lng: 73.8474,
-  },
-  'mg road': {
-    name: 'MG Road, Camp, Pune',
-    lat: 18.5152,
-    lng: 73.8789,
-  },
-  camp: {
-    name: 'Camp, Pune',
-    lat: 18.5126,
-    lng: 73.8819,
-  },
-  yerawada: {
-    name: 'Yerawada, Pune',
-    lat: 18.5542,
-    lng: 73.8891,
-  },
-  'kalyani nagar': {
-    name: 'Kalyani Nagar, Pune',
-    lat: 18.5463,
-    lng: 73.9033,
-  },
-};
+type PuneLandmarkMap = Record<string, { name: string; lat: number; lng: number }>;
+
+let cachedLandmarks: PuneLandmarkMap | null = null;
+let cachedSortedLandmarkKeys: string[] | null = null;
+
+function loadPuneLandmarks(): { map: PuneLandmarkMap; sortedKeys: string[] } {
+  if (cachedLandmarks && cachedSortedLandmarkKeys) {
+    return { map: cachedLandmarks, sortedKeys: cachedSortedLandmarkKeys };
+  }
+  const filePath = resolveDataPath('pune_landmarks.json');
+  if (fs.existsSync(filePath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as PuneLandmarkMap;
+      cachedLandmarks = parsed;
+      cachedSortedLandmarkKeys = Object.keys(parsed).sort((a, b) => b.length - a.length);
+      return { map: cachedLandmarks, sortedKeys: cachedSortedLandmarkKeys };
+    } catch {
+      // Non-fatal fallback to empty map if JSON cannot be read
+    }
+  }
+  cachedLandmarks = {};
+  cachedSortedLandmarkKeys = [];
+  return { map: cachedLandmarks, sortedKeys: cachedSortedLandmarkKeys };
+}
 
 const dynamicGeocodeCache = new BoundedTtlCache<{ name: string; lat: number; lng: number }>(
   200,
@@ -913,12 +675,19 @@ export function loadPmpmlIndex(): PmpmlGtfsIndex {
       Number.isFinite(r.frequencyMin) && Number(r.frequencyMin) > 0
         ? `Timetable ~${Number(r.frequencyMin)} min`
         : undefined;
+    const dailyTrips =
+      Array.isArray(r.departuresMin) && r.departuresMin.length > 0
+        ? r.departuresMin.length
+        : Number.isFinite(r.frequencyMin) && Number(r.frequencyMin) > 0
+          ? Math.max(6, Math.round(960 / Number(r.frequencyMin)))
+          : 20;
     routes.push({
       routeId: r.routeId,
       routeNumber: r.routeNumber,
       routeName: r.longName || r.routeNumber,
       isMetroFeeder: Boolean(r.isMetroFeeder),
       frequencyText: freqText,
+      dailyTrips,
       stopIds: r.stopIds,
       shape: Array.isArray(r.shape) && r.shape.length >= 2 ? r.shape : undefined,
     });
@@ -1023,15 +792,29 @@ export async function geocodePunePlace(
   const clean = query.trim().toLowerCase();
   if (!clean) return null;
 
-  // 1. Check verified Metro station names & aliases (exact dataset match)
+  // 1. Check verified Metro station names & aliases (exact match first, then longest substring match)
   const stations = loadMetroStations();
   for (const st of stations) {
     const stLower = st.name.toLowerCase();
     if (
       clean === stLower ||
       clean === st.id ||
+      (st.aliases ?? []).some((alias) => clean === alias.toLowerCase())
+    ) {
+      return {
+        name: `${st.name} Metro Station`,
+        lat: st.lat,
+        lng: st.lng,
+        source: 'local_cache',
+      };
+    }
+  }
+  const stationsByNameLen = [...stations].sort((a, b) => b.name.length - a.name.length);
+  for (const st of stationsByNameLen) {
+    const stLower = st.name.toLowerCase();
+    if (
       clean.includes(stLower) ||
-      (st.aliases ?? []).some((alias) => clean === alias.toLowerCase() || clean.includes(alias.toLowerCase()))
+      (st.aliases ?? []).some((alias) => clean.includes(alias.toLowerCase()))
     ) {
       return {
         name: `${st.name} Metro Station`,
@@ -1048,11 +831,11 @@ export async function geocodePunePlace(
     return { ...cachedHit, source: 'local_cache' };
   }
 
-  // 2b. Verified Pune landmarks & aliases (ensures voice commands match typed search accuracy)
-  const sortedLandmarkKeys = Object.keys(PUNE_LANDMARK_CACHE).sort((a, b) => b.length - a.length);
+  // 2b. Verified Pune landmarks & aliases loaded from data JSON
+  const { map: landmarkMap, sortedKeys: sortedLandmarkKeys } = loadPuneLandmarks();
   for (const key of sortedLandmarkKeys) {
     if (clean === key || clean.includes(key)) {
-      return { ...PUNE_LANDMARK_CACHE[key], source: 'local_cache' };
+      return { ...landmarkMap[key], source: 'local_cache' };
     }
   }
   const aliasHit = findAlias(query);
@@ -1177,10 +960,10 @@ export async function geocodePunePlace(
   }
 
   // 6. Offline fallback locality cache (only used if external geocoders fail or return empty)
-  const sortedKeys = Object.keys(PUNE_LANDMARK_CACHE).sort((a, b) => b.length - a.length);
+  const { map: fallbackMap, sortedKeys } = loadPuneLandmarks();
   for (const key of sortedKeys) {
     if (clean === key || clean.includes(key)) {
-      return { ...PUNE_LANDMARK_CACHE[key], source: 'local_cache' };
+      return { ...fallbackMap[key], source: 'local_cache' };
     }
   }
 
@@ -2425,14 +2208,17 @@ export function evaluateHardTripForGoogleTransit(params: {
 }
 
 /**
- * Only accept & display a Google Transit-badged leg when it actually reduces total walking
- * compared to the best local route (prevents pointless or longer-walk Google replacements).
+ * Strict "Must Beat Local" Comparison:
+ * Only accept & display a Google Transit-badged leg when it reduces total walking by >= 0.3 km
+ * OR cuts total travel time by >= 15% compared to GharTak's winning local plan.
  */
 export function shouldAcceptGoogleTransitItinerary(params: {
   googleTotalWalkKm: number;
   localBestTotalWalkKm: number;
+  googleDurationMin?: number;
+  localBestDurationMin?: number;
 }): boolean {
-  return params.googleTotalWalkKm < params.localBestTotalWalkKm - 0.05;
+  return shouldAcceptGoogleTransitVsLocal(params);
 }
 
 /**
@@ -2479,7 +2265,14 @@ interface GoogleTransitRoutesResponse {
 export interface FetchGoogleTransitOptions {
   apiKey?: string;
   nowMs?: number;
+  clientKey?: string;
   fetchImpl?: typeof fetch;
+}
+
+export interface GoogleTransitFetchMetaResult {
+  itinerary: DirectBusItinerary | null;
+  quotaDeniedReason?: 'daily_cap_reached' | 'circuit_open' | 'client_cooldown' | 'client_hourly_cap';
+  missingApiKey?: boolean;
 }
 
 function parseStepRideMinutes(step: GoogleTransitStep, distKm: number): number {
@@ -2538,20 +2331,21 @@ function convertDirectGoogleItineraryToPmpmlMatch(
 
 /**
  * Fetches a verified transit bus route from Google Routes API v2 locked strictly
- * to the Essentials SKU (10,000 free calls/month) and guarded by the 275/day
- * America/Los_Angeles quota cap + circuit breaker + in-flight deduplication.
+ * to the Essentials SKU (10,000 free calls/month) and guarded by the 4-layer
+ * zero-caching budget guard (in-flight dedup, per-client 45s/5hr limits,
+ * 275/day America/Los_Angeles cap, circuit breaker).
  */
-export async function fetchGoogleTransitBusItinerary(
+export async function fetchGoogleTransitBusItineraryWithMeta(
   origin: LatLng,
   destination: LatLng,
   options: FetchGoogleTransitOptions = {}
-): Promise<DirectBusItinerary | null> {
+): Promise<GoogleTransitFetchMetaResult> {
   const googleKey =
     options.apiKey !== undefined
       ? options.apiKey.trim()
       : (process.env.GOOGLE_MAPS_API_KEY || process.env.VITE_GOOGLE_MAPS_API_KEY || '').trim();
   if (!googleKey) {
-    return null;
+    return { itinerary: null, missingApiKey: true };
   }
 
   const nowMs = options.nowMs ?? Date.now();
@@ -2559,9 +2353,12 @@ export async function fetchGoogleTransitBusItinerary(
   const coalesceKey = buildGoogleTransitCoalesceKey(origin, destination, nowMs);
 
   return coalesceInFlightGoogleTransit(coalesceKey, async () => {
-    const quota = consumeGoogleRoutesTransitQuota(nowMs);
+    const quota = consumeGoogleRoutesTransitQuota(nowMs, {
+      clientKey: options.clientKey,
+      pairKey: coalesceKey,
+    });
     if (!quota.allowed) {
-      return null;
+      return { itinerary: null, quotaDeniedReason: quota.reason };
     }
 
     try {
@@ -2588,9 +2385,9 @@ export async function fetchGoogleTransitBusItinerary(
 
       if (res.status === 429 || res.status === 403 || res.status === 400) {
         tripGoogleRoutesCircuitBreaker(undefined, nowMs);
-        return null;
+        return { itinerary: null, quotaDeniedReason: 'circuit_open' };
       }
-      if (!res.ok) return null;
+      if (!res.ok) return { itinerary: null };
 
       const data = (await res.json()) as GoogleTransitRoutesResponse;
       const route = data.routes?.[0];
@@ -2601,7 +2398,7 @@ export async function fetchGoogleTransitBusItinerary(
           transitStepIndices.push(i);
         }
       }
-      if (transitStepIndices.length === 0 || transitStepIndices.length > 2) return null;
+      if (transitStepIndices.length === 0 || transitStepIndices.length > 2) return { itinerary: null };
 
       const legs: DirectBusLeg[] = [];
       for (const idx of transitStepIndices) {
@@ -2636,10 +2433,11 @@ export async function fetchGoogleTransitBusItinerary(
           estimatedRideMin: parseStepRideMinutes(step, distKm),
           estimatedFareInr: calculatePmpmlStageFare(distKm, false),
           frequencyText: 'Google Transit schedule',
+          timingRole: legs.length === 0 ? 'immediate' : 'downstream',
         });
       }
 
-      if (legs.length === 0) return null;
+      if (legs.length === 0) return { itinerary: null };
 
       const firstTransitIdx = transitStepIndices[0];
       const lastTransitIdx = transitStepIndices[transitStepIndices.length - 1];
@@ -2679,28 +2477,39 @@ export async function fetchGoogleTransitBusItinerary(
       }
 
       return {
-        kind,
-        headline:
-          kind === 'direct'
-            ? `Direct PMPML ${legs[0].routeNumber} · ₹${totalFareInr}`
-            : `PMPML ${legs[0].routeNumber} → ${legs[1].routeNumber} · ₹${totalFareInr}`,
-        legs,
-        transferStopName: kind === 'one_transfer' ? legs[0].dropStopName : undefined,
-        transferStopCoords: kind === 'one_transfer' ? legs[0].dropStopCoords : undefined,
-        transferWaitMin: realTransferWaitMin,
-        walkToFirstStopKm: walkToKm,
-        walkToFirstStopMin: Math.max(1, Math.round((walkToKm / 4.8) * 60)),
-        walkFromLastStopKm: walkFromKm,
-        walkFromLastStopMin: Math.max(1, Math.round((walkFromKm / 4.8) * 60)),
-        totalFareInr,
-        totalDurationMin: Math.max(6, Math.round(totalSec / 60)),
-        totalDistanceKm: Math.round(((route?.distanceMeters ?? 3000) / 1000) * 10) / 10,
-        source: 'google_transit',
+        itinerary: {
+          kind,
+          headline:
+            kind === 'direct'
+              ? `Direct PMPML ${legs[0].routeNumber} · ₹${totalFareInr}`
+              : `PMPML ${legs[0].routeNumber} → ${legs[1].routeNumber} · ₹${totalFareInr}`,
+          legs,
+          transferStopName: kind === 'one_transfer' ? legs[0].dropStopName : undefined,
+          transferStopCoords: kind === 'one_transfer' ? legs[0].dropStopCoords : undefined,
+          transferWaitMin: realTransferWaitMin,
+          walkToFirstStopKm: walkToKm,
+          walkToFirstStopMin: Math.max(1, Math.round((walkToKm / 4.8) * 60)),
+          walkFromLastStopKm: walkFromKm,
+          walkFromLastStopMin: Math.max(1, Math.round((walkFromKm / 4.8) * 60)),
+          totalFareInr,
+          totalDurationMin: Math.max(6, Math.round(totalSec / 60)),
+          totalDistanceKm: Math.round(((route?.distanceMeters ?? 3000) / 1000) * 10) / 10,
+          source: 'google_transit',
+        },
       };
     } catch {
-      return null;
+      return { itinerary: null };
     }
   });
+}
+
+export async function fetchGoogleTransitBusItinerary(
+  origin: LatLng,
+  destination: LatLng,
+  options: FetchGoogleTransitOptions = {}
+): Promise<DirectBusItinerary | null> {
+  const res = await fetchGoogleTransitBusItineraryWithMeta(origin, destination, options);
+  return res.itinerary;
 }
 
 /**
@@ -3558,10 +3367,23 @@ export async function planDoorToDoorTrip(
 
   const destCoords: LatLng = { lat: destGeo.lat, lng: destGeo.lng };
 
-  // 3. Nearest Open Metro Stations (Origin & Destination) + Parallel Direct Bus / Direct Walk & Auto
+  // 3. Universal Startup-Indexed End-to-End Multimodal Scoring (< 15ms before OSRM)
   const originMetro = findNearestStations(originCoords, stations);
   const destMetro = findNearestStations(destCoords, stations);
   const directStraightKm = haversineKm(originCoords, destCoords);
+  const isNightHour = getISTParts(nowIST).hour < 5;
+  const extraHelp = Boolean(input.extraHelp);
+  const googleMapsDeepLink = buildGoogleMapsTransitDeepLink(originCoords, destCoords);
+
+  const universalScoring: UniversalScoringResult = scoreUniversalMultimodalCandidates({
+    origin: originCoords,
+    destination: destCoords,
+    stations,
+    pmpmlIndex,
+    activeAlerts: input.activeAlerts ?? [],
+    extraHelp,
+    isNightWindow: isNightHour,
+  });
 
   const [directWalk, directDrive, directBusResult, raptorResult] = await Promise.all([
     getPedestrianWalkLeg(originCoords, destCoords),
@@ -3571,8 +3393,24 @@ export async function planDoorToDoorTrip(
       preference: input.preference,
     }),
   ]);
-  const directOnlyItineraries = [...directBusResult.directItineraries];
-  const transferOnlyItineraries = [...directBusResult.transferItineraries];
+
+  const tagItineraryTimingRoles = (
+    it: DirectBusItinerary,
+    firstLegRole: 'immediate' | 'downstream'
+  ): DirectBusItinerary => ({
+    ...it,
+    legs: it.legs.map((leg, idx) => ({
+      ...leg,
+      timingRole: idx === 0 ? firstLegRole : 'downstream',
+    })),
+  });
+
+  const directOnlyItineraries = directBusResult.directItineraries.map((it) =>
+    tagItineraryTimingRoles(it, 'immediate')
+  );
+  const transferOnlyItineraries = directBusResult.transferItineraries.map((it) =>
+    tagItineraryTimingRoles(it, 'immediate')
+  );
 
   const buildDirectBusOption = () => {
     const combinedItineraries = [...directOnlyItineraries, ...transferOnlyItineraries];
@@ -3590,6 +3428,111 @@ export async function planDoorToDoorTrip(
     };
   };
 
+  const buildGoogleFallbackCard = (it: DirectBusItinerary): GoogleTransitFallbackInfo['card'] => ({
+    kind: it.kind,
+    totalDurationMin: it.totalDurationMin,
+    walkToFirstStopKm: it.walkToFirstStopKm,
+    walkFromLastStopKm: it.walkFromLastStopKm,
+    steps: it.legs.map((l) => ({
+      routeNumber: l.routeNumber,
+      routeName: l.routeName,
+      boardingStopName: l.boardingStopName,
+      dropStopName: l.dropStopName,
+      stopsCount: l.stopsCount,
+      estimatedRideMin: l.estimatedRideMin,
+    })),
+  });
+
+  const buildGoalRouteOptions = (params: {
+    skipMetro: boolean;
+    recommendedTopMode: TopRouteMode;
+    metroMeta?: {
+      linesUsed: MetroLineId[];
+      usesBus: boolean;
+      usesWalk: boolean;
+      usesAuto: boolean;
+      totalDurationMin: number;
+      totalFareInr: number;
+      totalWalkKm: number;
+      transfers: number;
+    } | null;
+    directBusMeta?: {
+      subTab: 'direct' | 'switch';
+      totalDurationMin: number;
+      totalFareInr: number;
+      totalWalkKm: number;
+      transfers: number;
+    } | null;
+    autoWalkMeta: {
+      preferWalk: boolean;
+      totalDurationMin: number;
+      totalFareInr: number;
+      totalWalkKm: number;
+    };
+  }): GoalRouteOption[] => {
+    const raw: GoalRouteOption[] = [];
+
+    if (!params.skipMetro && params.metroMeta) {
+      raw.push({
+        id: 'metro',
+        tag: params.recommendedTopMode === 'metro' ? 'best_overall' : 'fastest_metro',
+        mode: 'metro',
+        metroLines: params.metroMeta.linesUsed,
+        usesBus: params.metroMeta.usesBus,
+        usesWalk: params.metroMeta.usesWalk,
+        usesAuto: params.metroMeta.usesAuto,
+        totalDurationMin: params.metroMeta.totalDurationMin,
+        totalFareInr: params.metroMeta.totalFareInr,
+        totalWalkKm: Math.round(params.metroMeta.totalWalkKm * 100) / 100,
+        transfers: params.metroMeta.transfers,
+        isWinner: params.recommendedTopMode === 'metro',
+      });
+    }
+
+    if (params.directBusMeta) {
+      raw.push({
+        id: 'direct_bus',
+        tag: params.recommendedTopMode === 'direct_bus' ? 'best_overall' : 'zero_transfers',
+        mode: 'direct_bus',
+        subTab: params.directBusMeta.subTab,
+        usesBus: true,
+        usesWalk: params.directBusMeta.totalWalkKm > 0.05,
+        usesAuto: false,
+        totalDurationMin: params.directBusMeta.totalDurationMin,
+        totalFareInr: params.directBusMeta.totalFareInr,
+        totalWalkKm: Math.round(params.directBusMeta.totalWalkKm * 100) / 100,
+        transfers: params.directBusMeta.transfers,
+        isWinner: params.recommendedTopMode === 'direct_bus',
+      });
+    }
+
+    raw.push({
+      id: 'auto_walk',
+      tag: params.recommendedTopMode === 'auto_walk' ? 'best_overall' : 'direct_auto',
+      mode: 'auto_walk',
+      usesBus: false,
+      usesWalk: params.autoWalkMeta.preferWalk,
+      usesAuto: !params.autoWalkMeta.preferWalk,
+      totalDurationMin: params.autoWalkMeta.totalDurationMin,
+      totalFareInr: params.autoWalkMeta.totalFareInr,
+      totalWalkKm: Math.round(params.autoWalkMeta.totalWalkKm * 100) / 100,
+      transfers: 0,
+      isWinner: params.recommendedTopMode === 'auto_walk',
+    });
+
+    // Sort winning option first, keep remaining in logical order
+    raw.sort((a, b) => Number(b.isWinner) - Number(a.isWinner));
+
+    // Tag the lowest-walking transit option for Extra Help 2-pill mode
+    const transitOpts = raw.filter((o) => o.mode !== 'auto_walk');
+    if (transitOpts.length > 0) {
+      const leastWalkOpt = [...transitOpts].sort((a, b) => a.totalWalkKm - b.totalWalkKm)[0];
+      leastWalkOpt.isLeastWalking = true;
+    }
+
+    return raw.slice(0, 3);
+  };
+
   const directAutoOption = calculatePuneAutoFare(directDrive.distanceKm, {
     durationMin: directDrive.durationMin,
     currentTimeIST: nowIST,
@@ -3604,53 +3547,75 @@ export async function planDoorToDoorTrip(
     preferWalk: directWalk.distanceMeters <= 350 && !directAutoOption.isNightWindow,
   };
 
-  // 4. Short-Trip Guard (Confirmed Rule): skip Metro under 1.5 km OR same nearest station
-  if (
-    directStraightKm <= 1.5 ||
-    directWalk.distanceKm <= 1.5 ||
-    originMetro.openStation.id === destMetro.openStation.id
-  ) {
-    const directBuses = await findConnectingPmpmlBuses(
-      originCoords,
-      destCoords,
-      pmpmlIndex,
-      nowIST
-    );
+  // 4. Short-Trip Guard: skip Metro under 1.5 km OR same nearest station (unless universal scorer found a better Metro pair)
+  const sameNearestStation =
+    originMetro.openStation.id === destMetro.openStation.id && !universalScoring.bestMetroPair;
+  if (directStraightKm <= 1.5 || directWalk.distanceKm <= 1.5 || sameNearestStation) {
+    const directBuses = (
+      await findConnectingPmpmlBuses(originCoords, destCoords, pmpmlIndex, nowIST)
+    ).map((m) => ({ ...m, timingRole: 'immediate' as const }));
 
-    // Hard-Trip Gate on short non-walk-only trips: skip Google Transit unless total local walk > 1.5 km
-    // or 0 viable transit matches drop within 1.2 km, and accept ONLY if Google reduces walking.
+    let googleTransitFallback: GoogleTransitFallbackInfo = {
+      triggered: false,
+      accepted: false,
+      skipReason: 'easy_local_route',
+      googleMapsDeepLink,
+    };
+
     if (!directAutoWalkOption.preferWalk) {
-      const hardTripEval = evaluateHardTripForGoogleTransit({
-        skipMetro: true,
+      const shortGate = evaluateUniversalRouteQualityGate({
+        scoring: universalScoring,
+        extraHelp,
         directWalkKm: directWalk.distanceKm,
-        busItineraries: [...directOnlyItineraries, ...transferOnlyItineraries],
+        actualHasViableTransitWithin1_2Km:
+          directOnlyItineraries.some((it) => it.walkFromLastStopKm <= 1.2) ||
+          transferOnlyItineraries.some((it) => it.walkFromLastStopKm <= 1.2) ||
+          directBuses.some((b) => b.walkToDestinationKm <= 1.2),
       });
-      if (hardTripEval.isHardTrip) {
-        const googleDirect = await fetchGoogleTransitBusItinerary(originCoords, destCoords, {
+
+      if (shortGate.shouldTriggerGoogleTransit) {
+        const fetched = await fetchGoogleTransitBusItineraryWithMeta(originCoords, destCoords, {
           nowMs: nowIST.getTime(),
+          clientKey: input.clientKey,
           ...input.googleTransitOptions,
         });
-        if (googleDirect) {
-          const googleWalkKm = googleDirect.walkToFirstStopKm + googleDirect.walkFromLastStopKm;
+        googleTransitFallback = {
+          triggered: !fetched.missingApiKey && !fetched.quotaDeniedReason,
+          accepted: false,
+          throttled: Boolean(fetched.quotaDeniedReason),
+          throttleReason: fetched.quotaDeniedReason,
+          skipReason: fetched.missingApiKey ? 'missing_api_key' : fetched.quotaDeniedReason,
+          qualityGateReasons: shortGate.reasons,
+          googleMapsDeepLink,
+        };
+        if (fetched.itinerary) {
+          const googleWalkKm =
+            fetched.itinerary.walkToFirstStopKm + fetched.itinerary.walkFromLastStopKm;
           if (
             shouldAcceptGoogleTransitItinerary({
               googleTotalWalkKm: googleWalkKm,
-              localBestTotalWalkKm: hardTripEval.localBestTotalWalkKm,
+              googleDurationMin: fetched.itinerary.totalDurationMin,
+              localBestTotalWalkKm: shortGate.localBestTotalWalkKm,
+              localBestDurationMin: shortGate.localBestDurationMin,
             })
           ) {
-            if (googleDirect.kind === 'direct') {
-              directOnlyItineraries.unshift(googleDirect);
+            googleTransitFallback.accepted = true;
+            googleTransitFallback.card = buildGoogleFallbackCard(fetched.itinerary);
+            if (fetched.itinerary.kind === 'direct') {
+              directOnlyItineraries.unshift(fetched.itinerary);
               const asMatch = convertDirectGoogleItineraryToPmpmlMatch(
-                googleDirect,
+                fetched.itinerary,
                 originCoords,
                 destCoords
               );
               if (asMatch) {
-                directBuses.unshift(asMatch);
+                directBuses.unshift({ ...asMatch, timingRole: 'immediate' });
               }
             } else {
-              transferOnlyItineraries.unshift(googleDirect);
+              transferOnlyItineraries.unshift(fetched.itinerary);
             }
+          } else {
+            googleTransitFallback.skipReason = 'did_not_beat_local';
           }
         }
       }
@@ -3668,7 +3633,7 @@ export async function planDoorToDoorTrip(
       isNightWindow: directAutoOption.isNightWindow,
     });
 
-    const topDirectBus = directOnlyItineraries[0] ?? null;
+    const topDirectBus = directOnlyItineraries[0] ?? transferOnlyItineraries[0] ?? null;
     const recommendedTopMode: TopRouteMode = directAutoWalkOption.preferWalk
       ? 'auto_walk'
       : topDirectBus &&
@@ -3676,6 +3641,28 @@ export async function planDoorToDoorTrip(
           topDirectBus.walkToFirstStopKm + topDirectBus.walkFromLastStopKm <= 1.0
         ? 'direct_bus'
         : 'auto_walk';
+
+    const goalOptions = buildGoalRouteOptions({
+      skipMetro: true,
+      recommendedTopMode,
+      directBusMeta: topDirectBus
+        ? {
+            subTab: topDirectBus.kind === 'one_transfer' ? 'switch' : 'direct',
+            totalDurationMin: topDirectBus.totalDurationMin,
+            totalFareInr: topDirectBus.totalFareInr,
+            totalWalkKm: topDirectBus.walkToFirstStopKm + topDirectBus.walkFromLastStopKm,
+            transfers: topDirectBus.kind === 'one_transfer' ? 1 : 0,
+          }
+        : null,
+      autoWalkMeta: {
+        preferWalk: directAutoWalkOption.preferWalk,
+        totalDurationMin: directAutoWalkOption.preferWalk
+          ? directWalk.durationMin
+          : directAutoOption.durationMin,
+        totalFareInr: directAutoWalkOption.preferWalk ? 0 : directAutoOption.finalFareInr,
+        totalWalkKm: directAutoWalkOption.preferWalk ? directWalk.distanceKm : 0,
+      },
+    });
 
     return {
       status: 'ok',
@@ -3707,20 +3694,27 @@ export async function planDoorToDoorTrip(
       modeRecommendation: directModeRec,
       journeys: raptorResult.journeys,
       planWarnings: raptorResult.warnings,
+      goalOptions,
+      googleTransitTriggered: googleTransitFallback.triggered,
+      googleTransitFallback,
+      scoringSummary: {
+        winnerFamily: universalScoring.winner.family,
+        scoringElapsedMs: universalScoring.scoringElapsedMs,
+        detourRatio: universalScoring.bestLocalTransit?.detourRatio ?? 1,
+      },
     };
   }
 
-  // 5. Full Multimodal Trip: First Mile + Metro Leg + Best Exit + True Pedestrian Last Mile
-  let chosenDestStation = destMetro.openStation;
-  let exitDecision = selectBestExit(
-    chosenDestStation,
-    destCoords,
-    input.activeAlerts ?? []
-  );
+  // 5. Full Multimodal Trip: Choose optimal non-backtracking Metro Pair from Universal Scorer
+  //    (eliminates Greedy Nearest-Station Trap while preserving closed-station redirect warnings)
+  const bestMetroPair = universalScoring.bestMetroPair;
+  const chosenOriginStation = bestMetroPair?.boardingStation ?? originMetro.openStation;
+  let chosenDestStation = bestMetroPair?.alightingStation ?? destMetro.openStation;
+  let exitDecision = selectBestExit(chosenDestStation, destCoords, input.activeAlerts ?? []);
 
-  // Only consider switching to 2nd-nearest station if destination is NOT right beside the 1st-nearest station (> 350 m)
+  // Preserve fallback 2nd-nearest station check only if universal scorer had no Metro pair
   const nearFirstDestStation = haversineKm(chosenDestStation, destCoords) <= 0.35;
-  if (!nearFirstDestStation) {
+  if (!bestMetroPair && !nearFirstDestStation) {
     const primaryDirectCheck = searchDirectGtfsRoutes(
       exitDecision.recommendedExit.coords,
       destCoords,
@@ -3731,7 +3725,7 @@ export async function planDoorToDoorTrip(
     if (primaryDirectCheck.length === 0 && destMetro.openCandidates.length > 1) {
       const altCandidate = destMetro.openCandidates[1];
       if (
-        altCandidate.station.id !== originMetro.openStation.id &&
+        altCandidate.station.id !== chosenOriginStation.id &&
         altCandidate.distKm - destMetro.openDistKm <= 2.5
       ) {
         const altExitDecision = selectBestExit(
@@ -3760,16 +3754,16 @@ export async function planDoorToDoorTrip(
   ].filter((w): w is string => Boolean(w));
 
   const metroDetails = estimateMetroLeg(
-    originMetro.openStation,
+    chosenOriginStation,
     chosenDestStation,
     stations,
     nowIST
   );
 
-  // Compute TRUE pedestrian walking legs first (fixes Garware College 700m car loop -> ~50m stairs walk!)
+  // Compute true pedestrian walking legs concurrently for the winning Metro pair
   const [firstMileWalk, lastMileWalk] = await Promise.all([
-    getPedestrianWalkLeg(originCoords, originMetro.openStation, {
-      stationName: originMetro.openStation.name,
+    getPedestrianWalkLeg(originCoords, chosenOriginStation, {
+      stationName: chosenOriginStation.name,
     }),
     getPedestrianWalkLeg(exitDecision.recommendedExit.coords, destCoords, {
       stationCenter: chosenDestStation,
@@ -3779,8 +3773,8 @@ export async function planDoorToDoorTrip(
     }),
   ]);
 
-  // Only fetch driving/feeder-bus legs when distance exceeds the 350 m walk-only threshold
-  const [firstMileDrive, firstMileBuses, lastMileDrive, pmpmlMatches] = await Promise.all([
+  // Fetch driving/feeder-bus legs concurrently ONLY for the winning plan legs
+  const [firstMileDrive, rawFirstMileBuses, lastMileDrive, rawPmpmlMatches] = await Promise.all([
     firstMileWalk.walkOnly
       ? Promise.resolve({
           distanceKm: firstMileWalk.distanceKm,
@@ -3789,15 +3783,10 @@ export async function planDoorToDoorTrip(
           source: 'estimated_haversine' as const,
           geometry: firstMileWalk.routeGeometry,
         })
-      : getRoutedDistance(originCoords, originMetro.openStation, 'driving'),
+      : getRoutedDistance(originCoords, chosenOriginStation, 'driving'),
     firstMileWalk.walkOnly
       ? Promise.resolve([] as PmpmlBusMatch[])
-      : findConnectingPmpmlBuses(
-          originCoords,
-          originMetro.openStation,
-          pmpmlIndex,
-          nowIST
-        ),
+      : findConnectingPmpmlBuses(originCoords, chosenOriginStation, pmpmlIndex, nowIST),
     lastMileWalk.walkOnly
       ? Promise.resolve({
           distanceKm: lastMileWalk.distanceKm,
@@ -3809,47 +3798,52 @@ export async function planDoorToDoorTrip(
       : getRoutedDistance(exitDecision.recommendedExit.coords, destCoords, 'driving'),
     lastMileWalk.walkOnly
       ? Promise.resolve([] as PmpmlBusMatch[])
-      : findConnectingPmpmlBuses(
-          exitDecision.recommendedExit.coords,
-          destCoords,
-          pmpmlIndex,
-          nowIST
-        ),
+      : findConnectingPmpmlBuses(exitDecision.recommendedExit.coords, destCoords, pmpmlIndex, nowIST),
   ]);
 
-  // Metro Tab Fallback (Confirmed Q3): ONLY when ZERO direct buses reach the station/destination,
-  // find verified 1-transfer Switch Bus fallback so the UI can show "No direct bus" -> Switch Bus -> Auto.
+  // Tag context-aware live GPS roles: first-mile bus = immediate, post-metro bus = downstream
+  const firstMileBuses: PmpmlBusMatch[] = rawFirstMileBuses.map((b) => ({
+    ...b,
+    timingRole: 'immediate',
+  }));
+  const pmpmlMatches: PmpmlBusMatch[] = rawPmpmlMatches.map((b) => ({
+    ...b,
+    timingRole: 'downstream',
+  }));
+
+  // 1-Transfer Switch Bus fallback when 0 direct buses serve first or last mile
   const { hour: nowHour } = getISTParts(nowIST);
   const isDaytimeNow = nowHour >= 6 && nowHour < 22;
-  const [firstMileTransferBuses, lastMileTransferBuses] = await Promise.all([
+  const [rawFirstMileTransferBuses, rawLastMileTransferBuses] = await Promise.all([
     !firstMileWalk.walkOnly && firstMileBuses.length === 0
-      ? findOneTransferPmpmlItineraries(originCoords, originMetro.openStation, pmpmlIndex, {
+      ? findOneTransferPmpmlItineraries(originCoords, chosenOriginStation, pmpmlIndex, {
           maxResults: 2,
           isDaytime: isDaytimeNow,
         })
       : Promise.resolve([] as DirectBusItinerary[]),
     !lastMileWalk.walkOnly && pmpmlMatches.length === 0
-      ? findOneTransferPmpmlItineraries(
-          exitDecision.recommendedExit.coords,
-          destCoords,
-          pmpmlIndex,
-          {
-            maxResults: 2,
-            isDaytime: isDaytimeNow,
-          }
-        )
+      ? findOneTransferPmpmlItineraries(exitDecision.recommendedExit.coords, destCoords, pmpmlIndex, {
+          maxResults: 2,
+          isDaytime: isDaytimeNow,
+        })
       : Promise.resolve([] as DirectBusItinerary[]),
   ]);
 
-  // Hard-Trip-Only Google Transit Gate (Max 1 Google Routes Essentials call per trip plan):
-  // Trigger ONLY when total local walking across all legs exceeds 1.5 km OR local Metro + PMPML GTFS
-  // finds 0 viable transit matches within 1.2 km of destination.
-  // Accept and display Google Transit ONLY when it actually reduces total walking vs. the local route.
+  const firstMileTransferBuses = rawFirstMileTransferBuses.map((it) =>
+    tagItineraryTimingRoles(it, 'immediate')
+  );
+  const lastMileTransferBuses = rawLastMileTransferBuses.map((it) =>
+    tagItineraryTimingRoles(it, 'downstream')
+  );
+
+  // 6. 4-Condition Deterministic Route Quality Gate + Strict "Must Beat Local" Google Transit Check
   const metroFirstMileWalkKm = firstMileWalk.walkOnly
     ? firstMileWalk.distanceKm
     : firstMileBuses[0]
       ? firstMileBuses[0].boardingWalkMeters / 1000
-      : firstMileWalk.distanceKm;
+      : firstMileTransferBuses[0]
+        ? firstMileTransferBuses[0].walkToFirstStopKm
+        : firstMileWalk.distanceKm;
   const metroLastMileDropWalkKm = lastMileWalk.walkOnly
     ? lastMileWalk.distanceKm
     : pmpmlMatches[0]
@@ -3866,71 +3860,141 @@ export async function planDoorToDoorTrip(
         : lastMileWalk.distanceKm;
   const metroTotalWalkKm = Math.round((metroFirstMileWalkKm + metroLastMileTotalWalkKm) * 100) / 100;
 
-  const hardTripEval = evaluateHardTripForGoogleTransit({
-    skipMetro: false,
-    directWalkKm: directWalk.distanceKm,
+  const localDirectBusWalks = [...directOnlyItineraries, ...transferOnlyItineraries].map(
+    (it) => Math.round((it.walkToFirstStopKm + it.walkFromLastStopKm) * 100) / 100
+  );
+  const actualBestLocalWalkKm = Math.min(
     metroTotalWalkKm,
-    metroDropWalkKm: metroLastMileDropWalkKm,
-    busItineraries: [...directOnlyItineraries, ...transferOnlyItineraries],
+    ...(localDirectBusWalks.length > 0 ? localDirectBusWalks : [Infinity])
+  );
+  const actualHasViableTransitWithin1_2Km =
+    metroLastMileDropWalkKm <= VIABLE_LOCAL_TRANSIT_DROP_WALK_KM ||
+    directOnlyItineraries.some((it) => it.walkFromLastStopKm <= VIABLE_LOCAL_TRANSIT_DROP_WALK_KM) ||
+    transferOnlyItineraries.some((it) => it.walkFromLastStopKm <= VIABLE_LOCAL_TRANSIT_DROP_WALK_KM);
+
+  const actualUnservedFirstMileGap =
+    !firstMileWalk.walkOnly &&
+    firstMileBuses.length === 0 &&
+    firstMileTransferBuses.length === 0 &&
+    firstMileWalk.distanceKm > 1.2;
+  const actualUnservedLastMileGap =
+    !lastMileWalk.walkOnly &&
+    pmpmlMatches.length === 0 &&
+    lastMileTransferBuses.length === 0 &&
+    lastMileWalk.distanceKm > 1.2;
+
+  const firstMileAutoPreview = calculatePuneAutoFare(firstMileDrive.distanceKm, {
+    currentTimeIST: nowIST,
+  });
+  const lastMileAutoPreview = calculatePuneAutoFare(lastMileDrive.distanceKm, {
+    durationMin: lastMileDrive.durationMin,
+    currentTimeIST: nowIST,
+    luggageCount: input.luggageCount,
+    distanceSource: lastMileDrive.source,
+    routeGeometry: lastMileDrive.geometry,
   });
 
-  if (hardTripEval.isHardTrip) {
+  const metroEstimatedTotalMin =
+    (firstMileWalk.walkOnly
+      ? firstMileWalk.durationMin
+      : firstMileBuses[0]?.estimatedRideMin ?? firstMileAutoPreview.durationMin) +
+    metroDetails.estimatedRideMin +
+    (lastMileWalk.walkOnly
+      ? lastMileWalk.durationMin
+      : pmpmlMatches[0]?.estimatedRideMin ?? lastMileAutoPreview.durationMin);
+
+  const localBestDurationCandidates = [
+    metroEstimatedTotalMin,
+    ...directOnlyItineraries.map((it) => it.totalDurationMin),
+    ...transferOnlyItineraries.map((it) => it.totalDurationMin),
+  ];
+  const actualBestLocalDurationMin = Math.min(...localBestDurationCandidates);
+
+  const qualityGate = evaluateUniversalRouteQualityGate({
+    scoring: universalScoring,
+    extraHelp,
+    directWalkKm: directWalk.distanceKm,
+    actualBestLocalWalkKm,
+    actualBestLocalDurationMin,
+    actualHasViableTransitWithin1_2Km,
+    actualUnservedFirstMileGap,
+    actualUnservedLastMileGap,
+  });
+
+  let googleTransitFallback: GoogleTransitFallbackInfo = {
+    triggered: false,
+    accepted: false,
+    skipReason: 'quality_gate_passed_locally',
+    qualityGateReasons: qualityGate.reasons,
+    googleMapsDeepLink,
+  };
+
+  if (qualityGate.shouldTriggerGoogleTransit) {
     const queryLastMileFromExit =
       !lastMileWalk.walkOnly &&
       metroFirstMileWalkKm <= 0.8 &&
       metroLastMileDropWalkKm > VIABLE_LOCAL_TRANSIT_DROP_WALK_KM;
 
-    if (queryLastMileFromExit) {
-      const googleLastMile = await fetchGoogleTransitBusItinerary(
-        exitDecision.recommendedExit.coords,
-        destCoords,
-        { nowMs: nowIST.getTime(), ...input.googleTransitOptions }
-      );
-      if (googleLastMile) {
-        const googleCombinedWalkKm =
-          metroFirstMileWalkKm +
-          googleLastMile.walkToFirstStopKm +
-          googleLastMile.walkFromLastStopKm;
-        if (
-          shouldAcceptGoogleTransitItinerary({
-            googleTotalWalkKm: googleCombinedWalkKm,
-            localBestTotalWalkKm: hardTripEval.localBestTotalWalkKm,
-          })
-        ) {
-          if (googleLastMile.kind === 'direct') {
+    const targetOrigin = queryLastMileFromExit ? exitDecision.recommendedExit.coords : originCoords;
+    const fetched = await fetchGoogleTransitBusItineraryWithMeta(targetOrigin, destCoords, {
+      nowMs: nowIST.getTime(),
+      clientKey: input.clientKey,
+      ...input.googleTransitOptions,
+    });
+
+    googleTransitFallback = {
+      triggered: !fetched.missingApiKey && !fetched.quotaDeniedReason,
+      accepted: false,
+      throttled: Boolean(fetched.quotaDeniedReason),
+      throttleReason: fetched.quotaDeniedReason,
+      skipReason: fetched.missingApiKey ? 'missing_api_key' : fetched.quotaDeniedReason,
+      qualityGateReasons: qualityGate.reasons,
+      googleMapsDeepLink,
+    };
+
+    if (fetched.itinerary) {
+      const googleWalkKm = queryLastMileFromExit
+        ? metroFirstMileWalkKm +
+          fetched.itinerary.walkToFirstStopKm +
+          fetched.itinerary.walkFromLastStopKm
+        : fetched.itinerary.walkToFirstStopKm + fetched.itinerary.walkFromLastStopKm;
+      const googleDurationMin = queryLastMileFromExit
+        ? (firstMileWalk.walkOnly ? firstMileWalk.durationMin : firstMileAutoPreview.durationMin) +
+          metroDetails.estimatedRideMin +
+          fetched.itinerary.totalDurationMin
+        : fetched.itinerary.totalDurationMin;
+
+      if (
+        shouldAcceptGoogleTransitItinerary({
+          googleTotalWalkKm: googleWalkKm,
+          googleDurationMin,
+          localBestTotalWalkKm: qualityGate.localBestTotalWalkKm,
+          localBestDurationMin: qualityGate.localBestDurationMin,
+        })
+      ) {
+        googleTransitFallback.accepted = true;
+        googleTransitFallback.card = buildGoogleFallbackCard(fetched.itinerary);
+
+        if (queryLastMileFromExit) {
+          if (fetched.itinerary.kind === 'direct') {
             const googleMatch = convertDirectGoogleItineraryToPmpmlMatch(
-              googleLastMile,
+              fetched.itinerary,
               exitDecision.recommendedExit.coords,
               destCoords
             );
             if (googleMatch) {
-              pmpmlMatches.unshift(googleMatch);
+              pmpmlMatches.unshift({ ...googleMatch, timingRole: 'downstream' });
             }
           } else {
-            lastMileTransferBuses.unshift(googleLastMile);
+            lastMileTransferBuses.unshift(tagItineraryTimingRoles(fetched.itinerary, 'downstream'));
           }
+        } else if (fetched.itinerary.kind === 'direct') {
+          directOnlyItineraries.unshift(tagItineraryTimingRoles(fetched.itinerary, 'immediate'));
+        } else {
+          transferOnlyItineraries.unshift(tagItineraryTimingRoles(fetched.itinerary, 'immediate'));
         }
-      }
-    } else {
-      const googleDirect = await fetchGoogleTransitBusItinerary(originCoords, destCoords, {
-        nowMs: nowIST.getTime(),
-        ...input.googleTransitOptions,
-      });
-      if (googleDirect) {
-        const googleTotalWalkKm =
-          googleDirect.walkToFirstStopKm + googleDirect.walkFromLastStopKm;
-        if (
-          shouldAcceptGoogleTransitItinerary({
-            googleTotalWalkKm,
-            localBestTotalWalkKm: hardTripEval.localBestTotalWalkKm,
-          })
-        ) {
-          if (googleDirect.kind === 'direct') {
-            directOnlyItineraries.unshift(googleDirect);
-          } else {
-            transferOnlyItineraries.unshift(googleDirect);
-          }
-        }
+      } else {
+        googleTransitFallback.skipReason = 'did_not_beat_local';
       }
     }
   }
@@ -3939,7 +4003,7 @@ export async function planDoorToDoorTrip(
 
   const firstMileNoDirectNote =
     !firstMileWalk.walkOnly && firstMileBuses.length === 0
-      ? `No direct PMPML bus reaches ${originMetro.openStation.name} Metro from your starting point.`
+      ? `No direct PMPML bus reaches ${chosenOriginStation.name} Metro from your starting point.`
       : undefined;
 
   const lastMileNoDirectNote =
@@ -3947,17 +4011,8 @@ export async function planDoorToDoorTrip(
       ? `No direct PMPML bus from ${chosenDestStation.name} Metro reaches ${destGeo.name}.`
       : undefined;
 
-  const firstMileAuto = calculatePuneAutoFare(firstMileDrive.distanceKm, {
-    currentTimeIST: nowIST,
-  });
-
-  const lastMileAuto = calculatePuneAutoFare(lastMileDrive.distanceKm, {
-    durationMin: lastMileDrive.durationMin,
-    currentTimeIST: nowIST,
-    luggageCount: input.luggageCount,
-    distanceSource: lastMileDrive.source,
-    routeGeometry: lastMileDrive.geometry,
-  });
+  const firstMileAuto = firstMileAutoPreview;
+  const lastMileAuto = lastMileAutoPreview;
 
   const leg1BusFare = firstMileWalk.walkOnly
     ? 0
@@ -3983,24 +4038,84 @@ export async function planDoorToDoorTrip(
     exitLabel: exitDecision.recommendedExit.label,
   });
 
-  // Smart default top tab: promote Direct Bus when a direct single bus is cheaper and avoids long Metro first/last-mile detours
-  const metroAccessMin = firstMileWalk.walkOnly ? firstMileWalk.durationMin : firstMileAuto.durationMin;
-  const metroEgressMin = lastMileWalk.walkOnly ? lastMileWalk.durationMin : lastMileAuto.durationMin;
+  // Determine winning top mode from Universal Generalized-Cost Scorer
+  const metroAccessMin = firstMileWalk.walkOnly
+    ? firstMileWalk.durationMin
+    : firstMileBuses[0]?.estimatedRideMin ?? firstMileAuto.durationMin;
+  const metroEgressMin = lastMileWalk.walkOnly
+    ? lastMileWalk.durationMin
+    : pmpmlMatches[0]?.estimatedRideMin ?? lastMileAuto.durationMin;
   const metroTotalMin = metroAccessMin + metroDetails.estimatedRideMin + metroEgressMin;
   const metroBaseTotalFare = metroDetails.estimatedMetroFareInr + leg1BusFare + leg3BusFare;
-  const topDirectBus = directOnlyItineraries[0] ?? null;
-  const directBusBeatsMetro = Boolean(
+  const topDirectBus = directOnlyItineraries[0] ?? transferOnlyItineraries[0] ?? null;
+
+  let recommendedTopMode: TopRouteMode = 'metro';
+  if (
+    universalScoring.winner.family === 'direct_bus' &&
+    directOnlyItineraries.length > 0
+  ) {
+    recommendedTopMode = 'direct_bus';
+  } else if (
+    universalScoring.winner.family === 'two_bus_transfer' &&
+    transferOnlyItineraries.length > 0 &&
+    !universalScoring.bestMetroPair
+  ) {
+    recommendedTopMode = 'direct_bus';
+  } else if (
     topDirectBus &&
-      topDirectBus.kind === 'direct' &&
-      topDirectBus.walkToFirstStopKm + topDirectBus.walkFromLastStopKm <= 1.1 &&
-      ((firstMileWalk.distanceKm >= 1.0 && topDirectBus.totalFareInr <= metroBaseTotalFare) ||
-        (topDirectBus.totalDurationMin <= metroTotalMin + 6 && topDirectBus.totalFareInr < metroBaseTotalFare))
-  );
-  const recommendedTopMode: TopRouteMode = directBusBeatsMetro ? 'direct_bus' : 'metro';
+    topDirectBus.kind === 'direct' &&
+    topDirectBus.walkToFirstStopKm + topDirectBus.walkFromLastStopKm <= 1.1 &&
+    ((firstMileWalk.distanceKm >= 1.0 && topDirectBus.totalFareInr <= metroBaseTotalFare) ||
+      (topDirectBus.totalDurationMin <= metroTotalMin + 6 &&
+        topDirectBus.totalFareInr < metroBaseTotalFare))
+  ) {
+    recommendedTopMode = 'direct_bus';
+  }
+
+  const metroTransfersCount =
+    (firstMileWalk.walkOnly ? 0 : firstMileBuses.length > 0 ? 1 : 0) +
+    (lastMileWalk.walkOnly ? 0 : pmpmlMatches.length > 0 ? 1 : 0) +
+    (metroDetails.requiresInterchange ? 1 : 0);
+
+  const goalOptions = buildGoalRouteOptions({
+    skipMetro: false,
+    recommendedTopMode,
+    metroMeta: {
+      linesUsed: metroDetails.linesUsed,
+      usesBus:
+        (!firstMileWalk.walkOnly && (firstMileBuses.length > 0 || firstMileTransferBuses.length > 0)) ||
+        (!lastMileWalk.walkOnly && (pmpmlMatches.length > 0 || lastMileTransferBuses.length > 0)),
+      usesWalk: firstMileWalk.walkOnly || lastMileWalk.walkOnly || metroTotalWalkKm > 0.05,
+      usesAuto:
+        (!firstMileWalk.walkOnly && firstMileBuses.length === 0) ||
+        (!lastMileWalk.walkOnly && pmpmlMatches.length === 0),
+      totalDurationMin: metroTotalMin,
+      totalFareInr: metroBaseTotalFare,
+      totalWalkKm: metroTotalWalkKm,
+      transfers: metroTransfersCount,
+    },
+    directBusMeta: topDirectBus
+      ? {
+          subTab: topDirectBus.kind === 'one_transfer' ? 'switch' : 'direct',
+          totalDurationMin: topDirectBus.totalDurationMin,
+          totalFareInr: topDirectBus.totalFareInr,
+          totalWalkKm: topDirectBus.walkToFirstStopKm + topDirectBus.walkFromLastStopKm,
+          transfers: topDirectBus.kind === 'one_transfer' ? 1 : 0,
+        }
+      : null,
+    autoWalkMeta: {
+      preferWalk: directAutoWalkOption.preferWalk,
+      totalDurationMin: directAutoWalkOption.preferWalk
+        ? directWalk.durationMin
+        : directAutoOption.durationMin,
+      totalFareInr: directAutoWalkOption.preferWalk ? 0 : directAutoOption.finalFareInr,
+      totalWalkKm: directAutoWalkOption.preferWalk ? directWalk.distanceKm : 0,
+    },
+  });
 
   const anchoredFirstMileRoad = firstMileWalk.walkOnly
     ? firstMileWalk.routeGeometry
-    : anchorPolylineEndpoints(firstMileDrive.geometry, originCoords, originMetro.openStation);
+    : anchorPolylineEndpoints(firstMileDrive.geometry, originCoords, chosenOriginStation);
   const anchoredLastMileRoad = lastMileWalk.walkOnly
     ? lastMileWalk.routeGeometry
     : anchorPolylineEndpoints(lastMileDrive.geometry, exitDecision.recommendedExit.coords, destCoords);
@@ -4034,7 +4149,7 @@ export async function planDoorToDoorTrip(
       walkGeometry: firstMileWalk.routeGeometry,
     },
     metroLeg: {
-      boardingStation: originMetro.openStation,
+      boardingStation: chosenOriginStation,
       alightingStation: chosenDestStation,
       closedStationWarnings,
       ...metroDetails,
@@ -4071,5 +4186,13 @@ export async function planDoorToDoorTrip(
     },
     journeys: raptorResult.journeys,
     planWarnings: raptorResult.warnings,
+    goalOptions,
+    googleTransitTriggered: googleTransitFallback.triggered,
+    googleTransitFallback,
+    scoringSummary: {
+      winnerFamily: universalScoring.winner.family,
+      scoringElapsedMs: universalScoring.scoringElapsedMs,
+      detourRatio: universalScoring.bestLocalTransit?.detourRatio ?? 1,
+    },
   };
 }

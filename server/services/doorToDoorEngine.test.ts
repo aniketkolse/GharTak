@@ -316,33 +316,25 @@ test('planDoorToDoorTrip: Karve Nagar -> Garware College groups all direct PMPML
   );
 });
 
-test('planDoorToDoorTrip: Karve Nagar -> Fergusson College returns ONLY Bus 77 to Vanaz Metro and excludes Deccan Gymkhana terminators from Direct Buses', async () => {
+test('planDoorToDoorTrip: Karve Nagar -> Fergusson College avoids backtracking to Vanaz Metro and excludes Deccan Gymkhana terminators from Direct Buses', async () => {
   const plan = await planDoorToDoorTrip({
     destinationQuery: 'Fergusson College',
     destinationCoords: { lat: 18.5229, lng: 73.8414 }, // Fergusson College / FC Road
-    userCoords: { lat: 18.4904, lng: 73.8115 }, // Karve Nagar (Vanaz Metro catchment)
+    userCoords: { lat: 18.4904, lng: 73.8115 }, // Karve Nagar
     currentTimeIST: new Date('2026-12-05T09:00:00Z'),
   });
 
   assert.equal(plan.status, 'ok');
   assert.equal(plan.skipMetro, false);
   assert.ok(plan.metroLeg);
-  assert.equal(plan.metroLeg.boardingStation.id, 'vanaz');
-
-  // 1. Metro Step 1 (Karve Nagar -> Vanaz): ONLY direct bus 77!
+  // Universal router must NOT backtrack west to Vanaz when travelling NE toward FC Road
+  assert.notEqual(
+    plan.metroLeg.boardingStation.id,
+    'vanaz',
+    'Universal router must not backtrack west to Vanaz Metro'
+  );
   assert.ok(plan.firstMile);
-  const firstMileRouteNums = plan.firstMile.buses.map((b) => b.routeNumber);
-  assert.deepEqual(
-    firstMileRouteNums,
-    ['77'],
-    `Expected ONLY Bus 77 directly from Karve Nagar to Vanaz Metro, got: ${firstMileRouteNums.join(', ')}`
-  );
-  // Road-snapped GTFS shape geometry for Bus 77 (not a 2-point straight line!)
-  const bus77Geom = plan.firstMile.buses[0]?.busRouteGeometry ?? [];
-  assert.ok(
-    bus77Geom.length >= 4,
-    `Expected road-snapped GTFS shape (>=4 points) for Bus 77, got ${bus77Geom.length}`
-  );
+  assert.equal(plan.googleTransitTriggered, false);
 
   // 2. Direct Bus sub-tab (Karve Nagar -> Fergusson College): strictly FC Road direct buses, NO Deccan Gymkhana terminators!
   assert.ok(plan.directBusOption);
@@ -465,4 +457,109 @@ test('planDoorToDoorTrip: populates ranked RAPTOR journeys with legs, fare, and 
     assert.ok(Array.isArray(leg.geometry) && leg.geometry.length >= 2, `Expected >=2 geometry points on ${leg.mode} leg`);
   }
 });
+
+test('Regression 1: Karve Nagar / Hingne Home Colony -> Garware College avoids Vanaz backtracking and solves locally', async () => {
+  const plan = await planDoorToDoorTrip({
+    userCoords: { lat: 18.4895, lng: 73.8165 },
+    originText: 'Hingne Home Colony, Karve Nagar',
+    destinationQuery: 'Garware College',
+    currentTimeIST: new Date('2026-12-10T10:15:00+05:30'),
+  });
+
+  assert.equal(plan.status, 'ok');
+  assert.ok(plan.metroLeg, 'Expected metroLeg to be present');
+  assert.notEqual(
+    plan.metroLeg.boardingStation.id,
+    'vanaz',
+    `Universal router must not backtrack west to Vanaz; got ${plan.metroLeg.boardingStation.id}`
+  );
+  assert.equal(plan.googleTransitTriggered, false, 'Easy local corridor must not trigger Google Transit');
+  assert.ok(
+    Array.isArray(plan.goalOptions) && plan.goalOptions.length >= 2,
+    `Expected >= 2 goalOptions, got ${plan.goalOptions?.length ?? 0}`
+  );
+  const firstDirectLeg = plan.directBusOption?.itineraries[0]?.legs[0];
+  if (firstDirectLeg) {
+    assert.equal(firstDirectLeg.timingRole, 'immediate', 'Direct bus leg 1 must be tagged immediate');
+  }
+  const firstLastMileBus = plan.pmpmlOption.matches[0];
+  if (firstLastMileBus) {
+    assert.equal(firstLastMileBus.timingRole, 'downstream', 'Last-mile bus after metro must be tagged downstream');
+  }
+});
+
+test('Regression 2: Hinjawadi Phase 2 -> Baner Gaon redirects closed Pink Line station with open exit and verified RTA auto fare', async () => {
+  const plan = await planDoorToDoorTrip({
+    userCoords: { lat: 18.5913, lng: 73.7389 },
+    originText: 'Hinjawadi Phase 2',
+    destinationQuery: 'Baner Gaon',
+    currentTimeIST: new Date('2026-12-10T11:00:00+05:30'),
+  });
+
+  assert.equal(plan.status, 'ok');
+  assert.ok(plan.metroLeg, 'Expected Pink Line metroLeg');
+  assert.ok(
+    plan.metroLeg.closedStationWarnings.length > 0 &&
+      plan.metroLeg.closedStationWarnings.some((w) => /baner gaon/i.test(w)),
+    `Expected Baner Gaon closed station warning, got ${JSON.stringify(plan.metroLeg.closedStationWarnings)}`
+  );
+  assert.equal(plan.metroLeg.alightingStation.status, 'open');
+  assert.ok(plan.metroLeg.recommendedExit.label.length > 0, 'Expected open exit recommendation');
+  assert.equal(plan.autoOption.baseFareInr, 30, 'Expected Pune RTA base fare Rs 30');
+  assert.equal(
+    plan.autoOption.extraFareInr,
+    Math.round(plan.autoOption.extraDistanceKm * 20),
+    'Expected Pune RTA ₹20/km extra fare calculation'
+  );
+  assert.ok(/first 1\.5 km/.test(plan.autoOption.breakdownText), 'Expected itemized Pune RTA breakdown');
+  assert.equal(plan.googleTransitTriggered, false, 'Pink Line corridor must stay local');
+});
+
+test('Regression 3: Wakad Chowk -> Kalyani Nagar routes Pink Line to District Court Aqua Line interchange', async () => {
+  const plan = await planDoorToDoorTrip({
+    userCoords: { lat: 18.5967, lng: 73.7604 },
+    originText: 'Wakad Chowk',
+    destinationQuery: 'Kalyani Nagar',
+    currentTimeIST: new Date('2026-12-10T10:30:00+05:30'),
+  });
+
+  assert.equal(plan.status, 'ok');
+  assert.ok(plan.metroLeg, 'Expected metroLeg for Wakad Chowk -> Kalyani Nagar');
+  assert.equal(plan.metroLeg.requiresInterchange, true, 'Expected District Court interchange');
+  assert.ok(
+    plan.metroLeg.linesUsed.includes('pink') && plan.metroLeg.linesUsed.includes('aqua'),
+    `Expected pink + aqua linesUsed, got ${JSON.stringify(plan.metroLeg.linesUsed)}`
+  );
+  assert.ok(plan.metroLeg.recommendedExit.label.length > 0, 'Expected exit guidance at alighting station');
+});
+
+test('Regression 4: Kondhwa -> Viman Nagar runs Quality Gate, exposes free Google Maps deep link, and respects budget guard', async () => {
+  const prevKey = process.env.GOOGLE_MAPS_API_KEY;
+  delete process.env.GOOGLE_MAPS_API_KEY;
+  try {
+    const plan = await planDoorToDoorTrip({
+      userCoords: { lat: 18.4695, lng: 73.889 },
+      originText: 'Kondhwa',
+      destinationQuery: 'Viman Nagar',
+      currentTimeIST: new Date('2026-12-10T10:45:00+05:30'),
+    });
+
+    assert.equal(plan.status, 'ok');
+    assert.equal(plan.googleTransitTriggered, false, 'Without API key, Google Transit must silently bypass');
+    assert.ok(plan.googleTransitFallback, 'Expected googleTransitFallback metadata for Quality Gate visibility');
+    assert.ok(
+      plan.googleTransitFallback.googleMapsDeepLink.startsWith('https://www.google.com/maps/dir/?api=1&'),
+      `Expected free Google Maps deep link, got ${plan.googleTransitFallback.googleMapsDeepLink}`
+    );
+    assert.ok(
+      Array.isArray(plan.goalOptions) && plan.goalOptions.length >= 2,
+      `Expected >= 2 goalOptions on weak corridor, got ${plan.goalOptions?.length ?? 0}`
+    );
+  } finally {
+    if (prevKey !== undefined) {
+      process.env.GOOGLE_MAPS_API_KEY = prevKey;
+    }
+  }
+});
+
 
